@@ -1,0 +1,20 @@
+# Tailscale Serve / Funnel 配置说明（模板，全部占位符）
+#
+# 复制本文件后按自己尾网的真实值填写，真实文件不要提交进仓库。
+#
+# Serve（仅尾网可达，1MCP 的入口）：
+#   https://<TAILNET_HOST>:9443  ->  127.0.0.1:3050
+#   命令示例（在 PC 上跑）：
+#     tailscale serve --https=9443 http://127.0.0.1:3050
+#
+# Funnel（公网可达，独立项目 muse-hub 的入口，不属于 MuseBridge，别动）：
+#   https://<TAILNET_HOST>  (即 :443)  ->  127.0.0.1:18791
+#   这条是别的项目的入口，本项目不经它走、不承诺它。
+#
+# 占位符：
+#   <TAILNET_HOST>   尾网主机名，如 <PC_HOSTNAME>.tailnet.ts.net 的形式
+#   <PC_HOSTNAME>    PC 主机名
+#
+# 查当前状态（只读）：
+#   tailscale serve status
+#   tailscale status
