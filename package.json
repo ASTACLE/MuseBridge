@@ -1,0 +1,1 @@
+{"description":"让云端的个人 Muse 像 Codex / Claude Code 那样读写 Windows PC 上的代码：主通道 1MCP，组网 Tailscale，备用 SSH。","license":"MIT","name":"musebridge","private":true,"version":"0.1.0"}
