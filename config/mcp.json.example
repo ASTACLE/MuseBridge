@@ -1,0 +1,86 @@
+{
+  "mcpServers": {
+    "files": {
+      "args": [
+        "<PATH>\\node_modules\\@modelcontextprotocol\\server-filesystem\\dist\\index.js",
+        "D:\\Workspace\\Muse"
+      ],
+      "command": "node",
+      "disabled": false,
+      "tags": [
+        "readonly"
+      ],
+      "type": "stdio"
+    },
+    "dc": {
+      "args": [
+        "<PATH>\\node_modules\\@wonderwhy-er\\desktop-commander\\dist\\index.js"
+      ],
+      "command": "node",
+      "disabled": false,
+      "tags": [
+        "code"
+      ],
+      "type": "stdio"
+    },
+    "serena": {
+      "args": [
+        "--python",
+        "3.13",
+        "--from",
+        "git+https://github.com/oraios/serena",
+        "serena",
+        "start-mcp-server",
+        "--context",
+        "desktop-app"
+      ],
+      "command": "uvx",
+      "disabled": false,
+      "tags": [
+        "code"
+      ],
+      "type": "stdio"
+    },
+    "ctx7": {
+      "args": [
+        "<PATH>\\node_modules\\@upstash\\context7-mcp\\dist\\index.js"
+      ],
+      "command": "node",
+      "disabled": false,
+      "tags": [
+        "docs"
+      ],
+      "type": "stdio"
+    },
+    "git": {
+      "args": [
+        "--python",
+        "3.13",
+        "mcp-server-git",
+        "--repository",
+        "D:\\Workspace\\Muse\\playground"
+      ],
+      "command": "uvx",
+      "disabled": false,
+      "tags": [
+        "code"
+      ],
+      "type": "stdio"
+    },
+    "win": {
+      "args": [
+        "--python",
+        "3.13",
+        "windows-mcp==0.6.9"
+      ],
+      "command": "uvx",
+      "disabled": false,
+      "tags": [
+        "desktop"
+      ],
+      "type": "stdio"
+    }
+  },
+  "serverDefaults": {},
+  "mcpTemplates": {}
+}
