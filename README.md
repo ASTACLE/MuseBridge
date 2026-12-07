@@ -1,6 +1,6 @@
 # MuseBridge
 
-> **版本：v0.1.0**（版本号唯一来源是 `package.json`）· 先私有仓库，脱敏验过再公开。
+> **版本：v0.1.0**（版本号唯一来源是 `package.json`）· 已公开（MIT 协议）。
 >
 > 让云端的个人 Muse 像 Codex / Claude Code 那样，读写 Windows PC 上的代码、跑命令、看报错再改。
 
