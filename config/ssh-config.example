@@ -1,0 +1,20 @@
+# SSH 配置模板（密钥-only，全部占位符）
+#
+# 复制为 ~/.ssh/config 后把占位符换成真实值，真实文件不要提交进仓库。
+#
+# Host pc
+#   HostName <PC_TAILNET_IP>
+#   User <WINDOWS_USER>
+#   IdentityFile ~/.ssh/id_ed25519
+#   IdentitiesOnly yes
+#   BatchMode yes
+#   StrictHostKeyChecking accept-new
+#   ConnectTimeout 30
+#   ProxyCommand python3 ~/workspace/ssh-setup/proxy-connect.py %h %p
+#
+# 说明：
+# - 密码登录已禁，只认密钥 ~/.ssh/id_ed25519。
+# - ProxyCommand 经运行时代理端口 3130 做 CONNECT 跳板进尾网，
+#   代理地址从环境变量 HTTPS_PROXY 读，不在命令行放凭据。
+# - 占位符：<PC_TAILNET_IP> 是 PC 的尾网 IP，<WINDOWS_USER> 是 Windows 用户名。
+# - 仓库里的入口脚本是 client/pc-ssh.sh，用法见 docs/setup-ssh.md。
