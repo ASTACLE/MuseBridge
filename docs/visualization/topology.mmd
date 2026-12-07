@@ -1,0 +1,30 @@
+flowchart LR
+    subgraph 人
+        XW[小文<br/>Windows PC 使用者]
+    end
+    subgraph 云端
+        VM[Muse VM<br/>个人 Muse<br/>内置 Tailscale 成员 muse]
+    end
+    subgraph 尾网
+        TN[Tailscale 尾网<br/>控制面 + DERP 中继<br/>节点 muse 与 PC_HOSTNAME]
+    end
+    subgraph PC["PC - PC_HOSTNAME - Windows"]
+        TS[Tailscale Serve / Funnel<br/>Serve :9443 → 3050<br/>Funnel :443 → 18791（独立项目，别动）]
+        MCP[1MCP 网关<br/>127.0.0.1:3050<br/>77 个工具 · 鉴权 OFF]
+        SSHD[SSH 服务<br/>:22 · 密钥-only]
+        DC[Desktop Commander 本地端<br/>1MCP dc 后端]
+        ML[MuseLink 实验<br/>已测试 · 未接通<br/>已清理 2026-12-07]
+        BACKENDS[六后端<br/>files / dc / serena<br/>ctx7 / git / win]
+    end
+
+    XW -->|使用 PC| PC
+    VM -->|1MCP 主通道 https://TAILNET_HOST:9443/mcp| TN
+    VM -->|SSH 备用 22 · 密钥-only<br/>经运行时代理 :3130| TN
+    TN -->|Serve :9443 → 127.0.0.1:3050| TS
+    TS --> MCP
+    MCP --> BACKENDS
+    MCP --> DC
+    SSHD -.->|备用入口| PC
+
+    classDef bad stroke:#c00,stroke-dasharray: 5 5,color:#c00;
+    class ML bad;
