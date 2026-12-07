@@ -1,0 +1,32 @@
+# 密钥、令牌、真实配置、日志一律不进仓库
+# Keys, tokens, real configs and logs never enter the repo.
+
+# 真实配置（只留 .example 模板）
+config/mcp.json
+config/tailscale-serve
+config/ssh-config
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+*.ppk
+
+# 令牌与凭据
+.env
+.env.*
+*.token
+credentials.json
+*authkey*
+*secret*
+
+# 日志
+*.log
+serve-task.log
+watchdog.log
+
+# 本地运行产物
+node_modules/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
