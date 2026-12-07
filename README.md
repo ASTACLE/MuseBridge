@@ -1,226 +1,256 @@
-# MuseBridge
+# MuseBridge 后端只读探测服务
 
-> **版本：v0.1.0**（版本号唯一来源是 `package.json`）· 已公开（MIT 协议）。
->
-> 让云端的个人 Muse 像 Codex / Claude Code 那样，读写 Windows PC 上的代码、跑命令、看报错再改。
+第 9.1 步的后端：把 `scripts/vm/check-status.sh` 的 7 项只读探测
+和 `scripts/vm/gen-tool-tables.py` 生成的工具表，用 HTTP 接口
+暴露出来，给第 9.2 步的前端页面用。
 
-## 1. 项目简介
+第 9.1b 步把它从单文件拆成了模块化完整版（还是 Python，
+不换 Rust）：接口和返回格式与 9.1 单文件版一模一样，
+只是代码分了家，好改、好测。
 
-一句话：MuseBridge 是小文的个人 Muse 连 Windows PC 的方案，主通道 1MCP，
-组网 Tailscale，备用 SSH。
+## 只读保证
 
-- 适用人：自己有 Windows PC、想让 Muse 直接操作电脑的人。
-- 不适用：只想聊天的用户、没有 Windows PC 的用户。
-- 先看拓扑图（第 4 节）再读文字。
+- 只用 Python 标准库（`http.server` 等），不引新依赖。
+- 服务本身不写盘、不改配置、不启停任何服务、不杀进程。
+- 探测只调用仓库里已有的只读客户端（1MCP `list-tools`、
+  Tailscale `list-devices`、SSH 只读命令），判断口径与
+  `check-status.sh` 完全一致，不另写一套。
+- 默认只绑 `127.0.0.1`，默认端口 `18080`。
+  18790/18791 是 muse-hub 的，3050 是 1MCP 的，9443 是
+  Tailscale Serve 的，都不占。
 
-## 2. 快速开始
+## 结构（9.1b 模块化之后）
 
-前置条件：Windows PC、Tailscale 账号、Muse VM（或任何能进尾网的客户端）、Python 3.13 / Node。
-
-五步走（每步都可复制、都有预期输出；`client/` 是脱敏骨架，endpoint 是占位符，
-直接跑会失败——下面用环境变量指向真实客户端，或先把占位符填成真实值）：
-
-1. PC 装 Tailscale 进尾网（见 `docs/setup-tailscale.md`）。
-   预期：`tailscale status` 看到 PC 与 Muse VM 共 2 台，均已授权。
-2. PC 装 1MCP、配 `mcp.json`、设计划任务（见 `docs/setup-1mcp.md`）。
-   预期：PC 上 `1MCP-Lab` 与 `1MCP-Watchdog` 两个计划任务都是 Ready，
-   `127.0.0.1:3050` 在监听。
-3. VM 配客户端连 `:9443/mcp`（`client/1mcp-client.py`，白名单 49 个工具）。
-   先指定真实客户端（下面三行按你自己的实际路径填）：
-   ```bash
-   export MCP_CLIENT=~/workspace/custom-connectors/custom.1mcp-lab/bin/client.py
-   export PC_SSH=~/workspace/ssh-setup/pc-ssh.sh
-   export TAILSCALE_CLIENT=~/workspace/custom-connectors/custom.tailscale/bin/tailscale_api.py
-   ```
-4. 跑 `list-tools` 验 77 个工具：
-   ```bash
-   python3 "$MCP_CLIENT" list-tools
-   ```
-   预期输出：`result.tools` 共 77 个（files 16 / dc 25 / win 17 / git 14 / serena 3 / ctx7 2）。
-   这一步通，也就证明了 Tailscale Serve `:9443` 通。
-5. 跑状态页探测，7 项全绿：
-   ```bash
-   bash scripts/vm/check-status.sh
-   ```
-   预期输出：`1mcp / tailscale / ssh / tasks / watchdog / muselink / pc` 七行都是 `● 绿`
-   （watchdog 绿是指“拉起机制在工作”，当天拉起记录与死因见 §5 注释，不是“从没死过”）。
-
-快速开始只讲主通道（1MCP），SSH 备用另见第 10 节。
-
-## 3. 架构总览
-
-三条链路：主通道 1MCP、组网 Tailscale、备用 SSH。
-
-| 链路 | 入口 | 协议 / 端口 | 鉴权 | 主备 / 适用 |
-|---|---|---|---|---|
-| 1MCP 主通道 | `https://<TAILNET_HOST>:9443/mcp` | HTTPS Serve `:9443` → `127.0.0.1:3050` | OFF（仅尾网；白名单只是客户端自我约束） | 主，日常读写 |
-| Tailscale 组网 | 尾网名 `<TAILNET_HOST>` | Serve `:9443` / Funnel `:443` | 尾网成员身份 | 地基，1MCP/SSH 都依赖它 |
-| SSH 备用 | `pc-ssh.sh` → `<WINDOWS_USER>@<PC_TAILNET_IP>` | SSH `:22`，经代理 `:3130` | 密钥-only | 备，装东西 / 修 1MCP / 查日志 |
-
-1MCP 六后端：
-
-| 后端 | 管什么 | 作用域 |
-|---|---|---|
-| files | 文件读写、目录、搜索 | 只限 `D:\Workspace\Muse` |
-| dc | Desktop Commander 本地版 | `D:\Workspace\Muse` |
-| serena | 语义代码工具 | `D:\Workspace\Muse` 下的项目 |
-| ctx7 | 查最新文档 | 公开文档库，不碰本地文件 |
-| git | git 操作 | 只限 `D:\Workspace\Muse\playground` 仓库 |
-| win | Windows 桌面控制 | PC 桌面（交互会话） |
-
-兜底链：1MCP 不通 → SSH 唤醒 → 再不通直接 SSH 干活并告知用户。
-详见 `docs/architecture.md`。
-
-## 4. 架构图
-
-主图源码在 `docs/visualization/topology.mmd`，下面是同一张图的渲染（与该文件保持一致）：
-
-```mermaid
-flowchart LR
-    subgraph 人
-        XW[小文<br/>Windows PC 使用者]
-    end
-    subgraph 云端
-        VM[Muse VM<br/>个人 Muse<br/>内置 Tailscale 成员 muse]
-    end
-    subgraph 尾网
-        TN[Tailscale 尾网<br/>控制面 + DERP 中继<br/>节点 muse 与 PC_HOSTNAME]
-    end
-    subgraph PC["PC - PC_HOSTNAME - Windows"]
-        TS[Tailscale Serve / Funnel<br/>Serve :9443 → 3050<br/>Funnel :443 → 18791（独立项目，别动）]
-        MCP[1MCP 网关<br/>127.0.0.1:3050<br/>77 个工具 · 鉴权 OFF]
-        SSHD[SSH 服务<br/>:22 · 密钥-only]
-        DC[Desktop Commander 本地端<br/>1MCP dc 后端]
-        ML[MuseLink 实验<br/>已测试 · 未接通<br/>已清理 2026-12-07 21:47]
-        BACKENDS[六后端<br/>files / dc / serena<br/>ctx7 / git / win]
-    end
-
-    XW -->|使用 PC| PC
-    VM -->|1MCP 主通道 https://TAILNET_HOST:9443/mcp| TN
-    VM -->|SSH 备用 22 · 密钥-only<br/>经运行时代理 :3130| TN
-    TN -->|Serve :9443 → 127.0.0.1:3050| TS
-    TS --> MCP
-    MCP --> BACKENDS
-    MCP --> DC
-    SSHD -.->|备用入口| PC
-
-    classDef bad stroke:#c00,stroke-dasharray: 5 5,color:#c00;
-    class ML bad;
+```
+server/
+├── status_server.py   入口，只剩启动：读配置、起缓存、起 HTTP 服务
+├── config.py          读配置（config.json + 环境变量）
+├── config.json        配置文件：端口、探测间隔、单项超时都在这里改
+├── cache.py           结果缓存：存 5 分钟、定时自动跑、手动重测走同一条路
+├── api.py             只收请求、回页面或 JSON（/、/static/*、/api/status、/api/tools、/api/activity）
+├── static/            前端仪表盘页面（第 9.2 步）：不引框架、不引新依赖
+│   ├── index.html     页面结构：7 项状态灯、历史、工具表、编程仪表盘空位
+│   ├── style.css      页面样式（含手机宽度单列、深色模式）
+│   └── app.js         页面逻辑：30 秒自动刷新、重新测、历史翻页、工具表搜索筛选
+├── probes/            7 项探测，每项一个小模块，各自能单独跑
+│   ├── __init__.py    总入口：按顺序跑全量 7 项
+│   ├── common.py      共用小工具：跑只读命令、拼一项结果、超时的处理
+│   ├── mcp.py         1MCP：list-tools 返回 77 个工具才判绿
+│   ├── tailscale.py   Tailscale：2 台设备且逐台 authorized=true 才判绿
+│   ├── ssh.py         SSH + PC：hostname/whoami 有回包判绿，pc 由它推导
+│   ├── tasks.py       计划任务：1MCP-Lab / 1MCP-Watchdog 均 Ready 才判绿
+│   ├── watchdog.py    看门狗：watchdog.log 最近一条非空才判绿
+│   └── muselink.py    MuseLink：任务与目录均已清理才判绿
+└── README.md          本文件
+tests/test_probes.py   自测脚本（仓库根目录的 tests/ 下）
 ```
 
-每条连线标协议、端口、鉴权方式（OFF / token / 密钥）、主备关系。
-MuseLink 用红色虚线标“未接通”，不画成通的；18790 曾冲突、现已随 MuseLink 清理解决，见 §6 端口表。
-详见 `docs/visualization/topology.md`。
+## 配置：为什么选 config.json，没选 config.yaml
 
-## 5. 可视化状态页
+二选一，选了 **JSON**：Python 标准库自带 `json`，
+不用装 PyYAML、不用手写一个脆弱的 YAML 解析器，
+“只用标准库、不引新依赖”这条规矩就保住了。
+想调参数只改 `server/config.json`，不用改代码：
 
-状态页是什么：一页看全链路通不通，每项一个状态灯（绿 / 红 / 灰）+ 最后检查时间 + 一键重测（只读探测）。
+```json
+{
+  "host": "127.0.0.1",
+  "port": 18080,
+  "cache_ttl_seconds": 300,
+  "probe_timeout_seconds": 60,
+  "expected_tool_count": 77,
+  "expected_allowlist_count": 49,
+  "mcp_client": "client/1mcp-client.py",
+  "tailscale_client": "client/tailscale-api.py",
+  "pc_ssh": "client/pc-ssh.sh",
+  "tool_tables_md": "docs/visualization/tool-tables.md"
+}
+```
 
-静态版检查项（2026-12-07 实测值写死；其中计划任务 LastRunTime 与看门狗拉起条数是第 6 步 22:20 复核值，其余是 21:12–21:25 实测值）：
+注意：单项超时默认是 **60 秒**（9.1 单文件版写死的是 90 秒，
+本步按任务要求改成 60 秒写进配置；实测单项约 20 秒、
+全量约半分钟到一分钟，60 秒够用）。环境变量照样能覆盖配置，
+和 9.1 的用法完全一致：`HOST` / `PORT` / `MCP_CLIENT` /
+`TAILSCALE_CLIENT` / `PC_SSH`。
 
-| 检查项 | 状态灯 | 实测值 |
-|---|---|---|
-| 1MCP | ● 绿 | 3050 监听中；`list-tools` 返回 77 个工具 |
-| Tailscale | ● 绿 | 尾网 2 台设备，均已授权（脚本逐台验 `authorized=true`，不只数数）；Serve `:9443` 与 Funnel `:443` 在 |
-| SSH | ● 绿 | `pc-ssh.sh` 能连上 |
-| 计划任务 | ● 绿 | `1MCP-Lab` / `1MCP-Watchdog` 均 Ready（LastRunTime 已核对：`1MCP-Lab` 2026-12-07 14:13:26、`1MCP-Watchdog` 2026-12-07 22:19:19，核对时间 2026-12-07 22:20 CST；Watchdog 每 2 分钟跑一次，LastRunTime 会一直往后走） |
-| 看门狗 | ● 绿* | 2026-12-07 当天 `watchdog.log` 有 5 条拉起记录（00:01、00:15、01:43、04:09、14:13），是否 5 次独立故障待核实，死因未查（* 不标纯绿：拉起机制在工作不等于通道稳定） |
-| MuseLink | ○ 灰 | 已清理（2026-12-07 21:47），不进主方案 |
-| PC 状态 | ● 绿 | 开机（睡了则全红，提示只能手动唤醒） |
+## 怎么跑
 
-先做静态版（本次实测值写死），再做动态版（定时只读探测，每 5 分钟，失败只标红不重试风暴）。
-规范见 `docs/visualization/status-page.md`，探测脚本见 `scripts/vm/check-status.sh`。
-
-## 6. 端口表
-
-| 端口 | 监听地址 | 进程 | 归属 / 备注 | 状态 |
-|---|---|---|---|---|
-| 3050 | 127.0.0.1 | node（1MCP serve） | 1MCP 本地入口 | 监听中 |
-| 9443 | 尾网 IP（tailscaled） | tailscaled | Tailscale Serve → 3050（仅尾网） | 监听中 |
-| 443 | 尾网 IP（tailscaled） | tailscaled | Tailscale Funnel → 127.0.0.1:18791（独立项目 muse-hub 的入口，别动） | 监听中 |
-| 18791 | 0.0.0.0 | node（独立项目 muse-hub server.js） | 独立项目 muse-hub 服务端口 | 监听中 |
-| 18790 | 127.0.0.1 | node（独立项目 muse-hub server.js，同 pid） | 独立项目 muse-hub 占着；曾冲突，现 MuseLink 已清理，端口仍被独立项目 hub 占着 | 监听中 |
-| 22 | 尾网 IP（经代理 :3130 到达） | SSH 服务 | SSH 备用通道 | 可连（密钥-only） |
-
-端口图见 `docs/visualization/ports-diagram.md`，详解见 `docs/ports.md`。
-
-## 7. 工具表
-
-两张表：① 1MCP 全量 77 个（分组 files 16 / dc 25 / win 17 / git 14 / serena 3 / ctx7 2，含读写属性）；
-② VM 客户端白名单 49 个（Tier 1/2 + 拦的项，第 6 步起 `force_terminate` 与 `kill_process` 同等待遇，已删出白名单）。
-
-每行：工具名、分组、读/写、VM 白名单（是/否）、备注（临时放开的标红 + 到期时间，如 win Click 等）。
-工具表从 `list-tools` 自动生成，别手抄（`client/` 是脱敏骨架，直接跑会失败；
-先填真实 endpoint，或用真实客户端）：
 ```bash
-MCP_CLIENT=<真实客户端路径> python3 scripts/vm/gen-tool-tables.py --out docs/visualization/tool-tables.md
-# 或先抓 list-tools 再生成：
-python3 scripts/vm/gen-tool-tables.py --tools-json /tmp/tools.json --out docs/visualization/tool-tables.md
+# 仓库根目录
+python3 server/status_server.py
 ```
-详见 `docs/tools.md` 与 `docs/visualization/tool-tables.md`，生成脚本见 `scripts/vm/gen-tool-tables.py`。
 
-## 8. 安全与脱敏
+服务起来后（先别急着 curl，第一次探测要跑全量 7 项，约半分钟）：
 
-- 安全边界：1MCP 鉴权 OFF，当前真正的防线只有尾网成员身份——尾网外够不到 `:9443`，
-  但尾网内任何成员直接调 `:9443/mcp` 都能用全部 77 个工具，网关侧不鉴权、不拦。
-  VM 客户端白名单只是自我约束（客户端代码里自己检查），不是防线：换个客户端、
-  改一行白名单，拦的工具就全放行了。所以别把“白名单拦着”说成“调不到”。
-  长期不接 OAuth 的风险敞口一直都在：尾网新设备免批（`devicesApprovalOn=false`）、
-  密钥有效期 180 天，任一尾网成员失守就等于 1MCP 失守。详见 `docs/security.md`。
-- 白名单原则：VM 侧 Tier 1 只读 + Tier 2 细编辑，win 只开 Snapshot + Wait；一直拦着的：
-  `set_config_value`、`write_pdf`、`kill_process`、`force_terminate`（第 6 步起与 kill 同等待遇）、
-  files copy/move/append、git reset/merge/checkout/remote、win 桌面控制类。完整 13 项见 `docs/tools.md`。
-- 临时放开规则：为测试临时加的工具（如 win Click 等）用完即删，并在工具表里标红跟踪。
-- 脱敏规则：密钥、令牌、真实尾网主机名、真实内网 IP、邮箱、PC 用户名一律不进仓库；
-  统一用占位符 `<TAILNET_HOST>`、`<PC_TAILNET_IP>`、`<VM_TAILNET_IP>`、
-  `<PC_HOSTNAME>`、`<WINDOWS_USER>`、`<TAILNET_OWNER>`。
+```bash
+curl http://127.0.0.1:18080/
+curl http://127.0.0.1:18080/api/status
+curl "http://127.0.0.1:18080/api/status?refresh=1"   # 手动重测一次
+curl http://127.0.0.1:18080/api/tools
+```
 
-公开前脱敏检查清单（12 项，全部通过才公开，任一项不过就停下来修好再验）：
+### 用真实客户端实测
 
-- [ ] 无密钥 / 令牌
-- [ ] 无真实尾网名
-- [ ] 无真实内网 IP
-- [ ] 无邮箱
-- [ ] 无 PC 用户名
-- [ ] 无真实 PC 主机名
-- [ ] 配置全是模板（`config/` 下只有 `.example` 文件）
-- [ ] 日志已脱敏
-- [ ] 截图已脱敏
-- [ ] 工具表无敏感参数
-- [ ] 提交历史干净
-- [ ] 占位符规则一致
+仓库里的 `client/*` 是脱敏骨架（endpoint 是占位符），
+不指真实客户端时探测项会判 `skip`（灰灯）或 `fail`，
+这是正常的——先把占位符换成真实值再跑，和 `check-status.sh`
+的用法一样。例外：仓库里的 `client/tailscale-api.py` 本身
+就是能跑的真实客户端（走连接器凭据），不指环境变量时
+tailscale 一项也能是绿的；1MCP 和 SSH 两项必须指真实客户端。
 
-详见 `docs/security.md`。
+```bash
+MCP_CLIENT=<真实 1MCP 客户端路径> \
+TAILSCALE_CLIENT=<真实 Tailscale 客户端路径> \
+PC_SSH=<真实 pc-ssh.sh 路径> \
+python3 server/status_server.py
+```
 
-## 9. 故障排查
+### 单独跑一项探测
 
-- 1MCP 死了：看 `watchdog.log` 当天拉起次数 → 手动 `Start-ScheduledTask 1MCP-Lab` → 再查死因
-  （2026-12-07 当天 `watchdog.log` 有 5 条拉起记录，是否 5 次独立故障待核实，死因未查）。
-- 看门狗没拉起来：2026-12-06 曾有一次，手动拉起约 20 秒恢复，原因未查；先走按需唤醒兜底。
-- 18790 冲突：曾是 MuseLink 的预期端口，被独立项目 muse-hub 占着；MuseLink 已于 2026-12-07 21:47 清理，
-  换端口还是停测已不用再定，18790 仍被 hub 占着（与本项目无关，不动）。
-- PC 睡了全断：WOL 未配，只能手动唤醒；状态页全红时先看 PC 状态。
-- 断联（非睡眠）：怀疑 FlClash TUN，未证实，先不用管，除非复现。
-- 桌面程序闪退：SSH 会话无交互桌面，有界面程序走 `dc_1mcp_start_process` 起；
-  火狐崩溃后删 `parent.lock` 与 `.startup-incomplete` 再起。
+每个探针模块都能单独跑，输出一项结果的 JSON，
+哪项不通直接看哪项，不用把整个服务起来：
 
-详见 `docs/troubleshooting.md`。
+```bash
+python3 server/probes/mcp.py        # 只测 1MCP
+python3 server/probes/tailscale.py  # 只测 Tailscale
+python3 server/probes/ssh.py        # 测 SSH + PC（一次出两项）
+python3 server/probes/tasks.py
+python3 server/probes/watchdog.py
+python3 server/probes/muselink.py
+```
 
-## 10. 备用通道与扩展
+环境变量和正式服务一样（`MCP_CLIENT` / `TAILSCALE_CLIENT` /
+`PC_SSH`），超时、失败都有明确报错（见下面“自测”）。
 
-- SSH 备用：密钥-only，经代理 3130，装东西、修 1MCP、查任务/端口/日志走它，日常读写优先走 1MCP
-  （一次实测中更快，仅供参考：2026-12-06 测到 1MCP 冷调用约 4.5 秒、SSH `whoami` 约 9.0 秒，
-  是不同操作对比，不是同操作计时）。
-- Desktop Commander 远程版：离线未用，实验性质，要接回先跑 `list_devices` / `who_am_i` 验活。
-- MuseLink：实验品，未接通，不进主方案；小文已决定清理，已于 2026-12-07 21:47 清理完毕（步骤 2.7 已验）。详见 `docs/setup-ssh.md`、`docs/muselink-experiment.md`。
+## 自测
 
-## 11. 贡献与版本
+```bash
+# 仓库根目录，不用装 pytest（有 pytest 也能跑：python3 -m pytest tests/）
+python3 tests/test_probes.py
+```
 
-- 语义化版本：新功能升中间位，修 bug 升末位，大改/不兼容升首位；版本号在 `package.json`，改动记 `CHANGELOG.md`。
-- 每完成一步：提交 → 推送 → 打 tag 并推 tag → CHANGELOG 记一笔。
-- PR 模板强制勾选脱敏自查；推前确认分支和仓库（`git remote -v` + 当前分支）。
-- git 命令行没认证时走 GitHub API 按文件推，token 不进文件、日志、汇报。
+21 个测试，全是假客户端（不碰真实 PC、不碰真实 1MCP）：
+每个探针的 ok / fail / skip / 超时、缓存“第一次测、第二次
+直接给缓存、refresh 再测”、HTTP 的 `/`、`/api/status`、
+`/api/tools`、404、POST 405，以及每个探针模块单独跑一遍。
 
-## 12. 许可证
+## 接口
 
-默认 MIT，全文见 `LICENSE`。
+### `GET /`
+
+前端仪表盘页面（第 9.2 步，`server/static/index.html`）：
+7 项探测各一个灯（绿/红/灰），点开看详情、耗时、上次检查时间；
+每 30 秒自动刷新一次；“重新测”按钮手动重测一次；
+探测历史存在浏览器里，能往前翻；工具表能搜、能按分组和白名单筛；
+还留了一块“编程仪表盘（以后做）”的空位。
+页面本身不引框架、不引新依赖，打开就能看。
+
+### `GET /static/style.css`、`/static/app.js`
+
+页面用的样式和逻辑，只认这两个文件名，其它路径 404。
+
+### `GET /api/status`
+
+7 项探测结果，每项含 `ok`（true/false，`skip` 时为 null）、
+`status`（ok/fail/skip）、`detail`（说明）、`duration_ms`（耗时）、
+`checked_at`（检查时间）。外层含全量探测耗时和缓存信息。
+
+```json
+{
+  "checked_at": "2026-12-07T14:54:59Z",
+  "mode": "read-only",
+  "probe_duration_ms": 34000,
+  "checks": {
+    "1mcp":      {"ok": true, "status": "ok", "detail": "list-tools 返回 77 个工具", "duration_ms": 1234, "checked_at": "2026-12-07T14:54:59Z"},
+    "tailscale": {"ok": true, "status": "ok", "detail": "尾网 2 台设备，均已授权", "duration_ms": 2345, "checked_at": "2026-12-07T14:54:59Z"},
+    "ssh":       {"ok": true, "status": "ok", "detail": "SSH 能连上，hostname/whoami 有回包", "duration_ms": 3456, "checked_at": "2026-12-07T14:54:59Z"},
+    "tasks":     {"ok": true, "status": "ok", "detail": "1MCP-Lab / 1MCP-Watchdog 均 Ready", "duration_ms": 4567, "checked_at": "2026-12-07T14:54:59Z"},
+    "watchdog":  {"ok": true, "status": "ok", "detail": "最近一条 …；当天拉起 N 条（死因未查）", "duration_ms": 5678, "checked_at": "2026-12-07T14:54:59Z"},
+    "muselink":  {"ok": true, "status": "ok", "detail": "已清理（2026-12-07 21:47），任务与目录均无", "duration_ms": 6789, "checked_at": "2026-12-07T14:54:59Z"},
+    "pc":        {"ok": true, "status": "ok", "detail": "开机（SSH 有回包；睡了则 SSH 不通）", "duration_ms": 3456, "checked_at": "2026-12-07T14:54:59Z"}
+  },
+  "cache": {"age_seconds": 0, "ttl_seconds": 300, "source": "initial", "probe_running": false}
+}
+```
+
+探测每 5 分钟自动跑一次，结果缓存；`?refresh=1` 手动重测一次
+（重测时若另一路已在测，直接返回旧缓存并标 `probe_running`，
+不让两个全量探测同时跑）。手动重测是同步等全量跑完的，
+约半分钟到一分钟，点完“重新测”请等约半分钟再看结果，
+页面上会显示“正在测，大约等半分钟”。
+
+### `GET /api/tools`
+
+工具表：全量 77 个工具，白名单 49 个，分组
+files 16 / dc 25 / win 17 / git 14 / serena 3 / ctx7 2。
+数据直接解析 `docs/visualization/tool-tables.md`——那是
+`scripts/vm/gen-tool-tables.py` 生成的，不另起一份；
+想更新数字就重跑那个脚本，本接口每次请求现解析。
+
+```json
+{
+  "generated_from": "docs/visualization/tool-tables.md",
+  "generated_by": "scripts/vm/gen-tool-tables.py",
+  "generated_date": "2026-12-07",
+  "total": 77,
+  "expected_total": 77,
+  "allowlist_total": 49,
+  "expected_allowlist_total": 49,
+  "groups": {"files": 16, "dc": 25, "win": 17, "git": 14, "serena": 3, "ctx7": 2},
+  "allowlist_by_group": {"files": 13, "dc": 19, "win": 2, "git": 10, "serena": 3, "ctx7": 2},
+  "tools": [{"name": "files_1mcp_read_file", "group": "files", "read_write": "读", "allowlisted": true, "note": ""}]
+}
+```
+
+### `GET /api/activity`
+
+占位接口，给以后要做的编程仪表盘留位置，现在只返回：
+
+```json
+{"status": "todo"}
+```
+
+以后接真实数据（Muse 编程时候的状态：正在干什么、调了什么工具、
+有没有审批等你、改了什么文件）。
+
+## 探测口径对照（与 check-status.sh 一一对应）
+
+| 接口里的项 | check-status.sh 里的函数 | 判绿条件 |
+|---|---|---|
+| 1mcp | `probe_1mcp` | `list-tools` 返回 77 个工具 |
+| tailscale | `probe_tailscale` | 2 台设备且逐台 `authorized=true` |
+| ssh | `probe_ssh` | `hostname; whoami` 有回包 |
+| tasks | `probe_tasks` | `1MCP-Lab` / `1MCP-Watchdog` 均 Ready |
+| watchdog | `probe_watchdog` | `watchdog.log` 最近一条非空（附当天拉起条数；死因未查是已知遗留） |
+| muselink | `probe_muselink` | 任务与目录均已清理 |
+| pc | `probe_ssh` 推导 | SSH 通 = 开机；睡了则 SSH 不通 |
+
+失败只标红，不重试风暴；单项探测超时（60 秒，见 config.json）判 fail。
+
+## 9.1b 相对 9.1 单文件版，什么没变、什么变了
+
+没变：三个接口的路径、返回字段、每项的 `ok/status/detail`
+文案、判绿口径、缓存 5 分钟 + `?refresh=1` 的行为、
+启动时的打印文案、环境变量用法。
+变了三处，都是任务里写明的：
+
+1. 单文件拆成模块（上面“结构”一节），`status_server.py`
+   只剩启动；`probes/` 每项一个模块，各自能单独跑；
+   加了 `config.py` / `cache.py` / `api.py`。
+2. 配置从代码里挪到 `server/config.json`（选 JSON 不选 YAML，
+   原因见上面“配置”一节）；单项超时默认从 90 秒改成 60 秒。
+3. 加了 `tests/test_probes.py` 自测脚本（21 个测试，
+   `python3 tests/test_probes.py` 一遍跑完）。
+
+另外两个沿用下来的小特点，本步没改（免得返回值悄悄变了）：
+`pc-ssh.sh` 不在时 `/api/status` 里 `pc` 是 `null`（不是 skip 项）；
+后台自动重测后 `cache.source` 标的是 `"manual"` 而不是 `"auto"`，
+因为自动重测走的也是 `refresh=True` 那条路。
+
+## 遗留
+
+- 前端页面已在第 9.2 步做完（`GET /` 返回仪表盘页面），
+  编程仪表盘只留了空位和 `/api/activity` 占位接口，不做功能。
+- `watchdog.log` 当天拉起 5 次的死因未查（第 1 步遗留），本服务
+  只如实报条数，不改判。
+- 令牌、审批、沙箱不在这步做，是下一步 B 的事。
