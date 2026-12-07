@@ -1,0 +1,12 @@
+{
+  "cache_ttl_seconds": 300,
+  "expected_allowlist_count": 49,
+  "expected_tool_count": 77,
+  "host": "127.0.0.1",
+  "mcp_client": "client/1mcp-client.py",
+  "pc_ssh": "client/pc-ssh.sh",
+  "port": 18080,
+  "probe_timeout_seconds": 60,
+  "tailscale_client": "client/tailscale-api.py",
+  "tool_tables_md": "docs/visualization/tool-tables.md"
+}
