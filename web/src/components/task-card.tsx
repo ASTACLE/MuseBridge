@@ -355,7 +355,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
       setBusy(false);
     }
   };
-  if (task.status === "done" || task.status === "stopped") return null;
+  if (task.status === "done" || task.status === "stopped" || task.status === "stalled") return null;
   return (
     <div className="flex flex-col gap-1.5 border-t pt-3">
       <div className="flex items-center gap-2">
@@ -420,7 +420,8 @@ export function TaskCard({
   const statusWord =
     task.status === "done" ? "已完成"
     : task.status === "stopped" ? "已停止"
-    : task.status === "paused" ? "已暂停"
+     : task.status === "paused" ? "已暂停"
+    : task.status === "stalled" ? "已停滞（长时间没动静，不再计入进行中）"
     : "正在处理";
   return (
     <section className="flex flex-col gap-2 px-1 py-2">
@@ -465,7 +466,7 @@ export function TaskCard({
                 {step.status === "done" ? (
                   <CheckIcon className="size-4 shrink-0 text-ok" />
                 ) : step.status === "in_progress" ? (
-                  <LoaderIcon className="size-4 shrink-0 animate-spin text-primary" />
+                  <LoaderIcon className={cn("size-4 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
                 ) : (
                   <CircleIcon className="size-4 shrink-0 text-muted-foreground/40" />
                 )}

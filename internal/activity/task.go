@@ -18,6 +18,7 @@ import (
 const (
 	TaskRunning = "running"
 	TaskDone    = "done"
+	TaskStalled = "stalled"
 )
 
 const (
@@ -56,7 +57,7 @@ type Task struct {
 	CurrentStep    int             `json:"current_step"` // 1-based, 0 = none
 	Doing          string          `json:"doing"`
 	Purpose        string          `json:"purpose"`
-	Status         string          `json:"status"` // running | done
+	Status         string          `json:"status"` // running | paused | done | stopped | stalled
 	Waiting        string          `json:"waiting,omitempty"`
 	Warning        string          `json:"warning,omitempty"`
 	Checkpoint     *CheckpointInfo `json:"checkpoint,omitempty"`
@@ -67,6 +68,7 @@ type Task struct {
 	PausedAt       *time.Time      `json:"paused_at,omitempty"`
 	PausedTotalMs  int64           `json:"paused_total_ms,omitempty"`
 	Directives     []Directive     `json:"directives,omitempty"`
+	IsTest         bool            `json:"is_test,omitempty"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.
@@ -129,6 +131,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		Project: project, Workspace: workspace,
 		Plan: normalizePlan(planTitles), Doing: doing, Purpose: purpose,
 		Status: TaskRunning, StartedAt: now, LastReportAt: now, LastActivityAt: now,
+		IsTest: strings.Contains(project, "测试") || strings.Contains(project, "验收") || strings.Contains(strings.ToLower(project), "test"),
 	}
 	if len(t.Plan) > 0 {
 		t.CurrentStep = 1
@@ -209,6 +212,10 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		return Task{}, false
 	}
 	now := time.Now().UTC()
+	if t.Status == TaskStalled && !finish {
+		t.Status = TaskRunning
+		t.FinishedAt = nil
+	}
 	if len(planTitles) > 0 {
 		t.Plan = normalizePlan(planTitles)
 	}
@@ -307,8 +314,54 @@ func (s *Store) ClaimFile(taskID, path string) (owner string, ok bool) {
 	return taskID, true
 }
 
+// StalledAfter: a running task with no activity this long is not
+// running anymore (agent finished without reporting, or died).
+// It is marked stalled and its clock freezes at last activity,
+// instead of showing fake "进行中" forever (2026-12-09).
+const StalledAfter = 10 * time.Minute
+
+func (s *Store) sweepStalledLocked(now time.Time) {
+	changed := false
+	for id, t := range s.tasks {
+		if t.Status == TaskRunning && now.Sub(t.LastActivityAt) > StalledAfter {
+			if t.IsTest {
+				delete(s.tasks, id)
+				kept := s.events[:0]
+				for _, e := range s.events {
+					if e.TaskID != id {
+						kept = append(kept, e)
+					}
+				}
+				s.events = kept
+				for path, owner := range s.fileClaims {
+					if owner == id {
+						delete(s.fileClaims, path)
+					}
+				}
+				changed = true
+				continue
+			}
+			t.Status = TaskStalled
+			fin := t.LastActivityAt
+			t.FinishedAt = &fin
+			t.Waiting = ""
+			for path, owner := range s.fileClaims {
+				if owner == t.ID {
+					delete(s.fileClaims, path)
+				}
+			}
+			changed = true
+		}
+	}
+	if changed {
+		s.version++
+		s.persistLocked()
+	}
+}
+
 // tasksSnapshotLocked returns tasks newest-first (running first).
 func (s *Store) tasksSnapshotLocked() []Task {
+	s.sweepStalledLocked(time.Now().UTC())
 	out := make([]Task, 0, len(s.tasks))
 	for _, t := range s.tasks {
 		out = append(out, *t)

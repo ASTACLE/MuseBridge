@@ -1,6 +1,9 @@
 package activity
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestStartTaskIssuesIDAndPlan(t *testing.T) {
 	s := NewStore(t.TempDir())
@@ -102,5 +105,34 @@ func TestSnapshotCarriesTasksAndCategories(t *testing.T) {
 	}
 	if len(snap.Events) != 1 || snap.Events[0].Category != "write" || snap.Events[0].TaskID != task.ID {
 		t.Fatalf("snapshot events wrong: %+v", snap.Events)
+	}
+}
+
+func TestStalledSweepFreezesAndCleansTestTasks(t *testing.T) {
+	s := &Store{tasks: map[string]*Task{}, fileClaims: map[string]string{}}
+	real := s.StartTask("tok", "真实项目", "ws", []string{"第一步"}, "干活", "目的")
+	test := s.StartTask("tok", "验收测试", "ws2", []string{"第一步"}, "干活", "目的")
+	s.mu.Lock()
+	old := time.Now().UTC().Add(-42 * time.Minute)
+	s.tasks[real.ID].LastActivityAt = old
+	s.tasks[test.ID].LastActivityAt = old
+	s.fileClaims["a.txt"] = real.ID
+	s.mu.Unlock()
+	snap := s.Snapshot(10)
+	if len(snap.Tasks) != 1 || snap.Tasks[0].Status != TaskStalled {
+		t.Fatalf("want one stalled task, got %+v", snap.Tasks)
+	}
+	if snap.Tasks[0].FinishedAt == nil || !snap.Tasks[0].FinishedAt.Equal(old) {
+		t.Fatalf("clock must freeze at last activity, got %v", snap.Tasks[0].FinishedAt)
+	}
+	if len(s.fileClaims) != 0 {
+		t.Fatalf("claims must be released, got %v", s.fileClaims)
+	}
+	// heartbeat revives a stalled task
+	if _, ok := s.UpdateTask(real.ID, nil, 0, 0, "继续干活", "目的", false); !ok {
+		t.Fatal("revive failed")
+	}
+	if got, _ := s.TaskByID(real.ID); got.Status != TaskRunning || got.FinishedAt != nil {
+		t.Fatalf("want revived running, got %+v", got)
 	}
 }

@@ -64,7 +64,7 @@ export interface TaskInfo {
   current_step: number;
   doing: string;
   purpose: string;
-  status: "running" | "done" | "paused" | "stopped";
+  status: "running" | "done" | "paused" | "stopped" | "stalled";
   directives?: { text: string; at: string }[];
   waiting?: string;
   warning?: string;

@@ -26,6 +26,7 @@ const STATUS_LABEL: Record<TaskInfo["status"], string> = {
   paused: "已暂停",
   done: "已完成",
   stopped: "已停止",
+  stalled: "已停滞",
 };
 
 const STATUS_DOT: Record<TaskInfo["status"], string> = {
@@ -33,6 +34,7 @@ const STATUS_DOT: Record<TaskInfo["status"], string> = {
   paused: "bg-warn",
   done: "bg-primary/60",
   stopped: "bg-muted-foreground/40",
+  stalled: "bg-warn",
 };
 
 const FOLD_AFTER = 6;
@@ -45,7 +47,7 @@ export default function Tasks() {
   const [selected, setSelected] = useState<string>("");
   const [expanded, setExpanded] = useState(false);
   const current = tasks.find((t) => t.id === selected) ?? tasks[0];
-  const finished = tasks.filter((t) => t.status === "done" || t.status === "stopped");
+  const finished = tasks.filter((t) => t.status === "done" || t.status === "stopped" || t.status === "stalled");
   const visible = expanded ? tasks : tasks.slice(0, FOLD_AFTER);
 
   if (tasks.length === 0) {
@@ -80,7 +82,7 @@ export default function Tasks() {
                 {STATUS_LABEL[t.status]}
               </span>
             </button>
-            {(t.status === "done" || t.status === "stopped" || t.status === "paused") && (
+            {(t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "paused") && (
               <button
                 aria-label="删除这个历史任务"
                 title="删除这个历史任务"
