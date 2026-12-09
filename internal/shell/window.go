@@ -40,7 +40,12 @@ func (s *Shell) Ready() error {
 		Height:    720,
 		MinWidth:  800,
 		MinHeight: 500,
+		Frameless: true,
 		URL:       s.backendURL,
+		// The page draws its own title bar and drives the window
+		// through window.mygo.window, which only trusted pages
+		// may call; the loopback backend origin is the app itself.
+		Page: mygo.PageOptions{TrustedOrigins: []string{s.backendURL}},
 	})
 	s.win.OnClose(func(e *mygo.CloseEvent) {
 		if !s.quitting {

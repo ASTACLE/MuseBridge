@@ -26,6 +26,7 @@ import {
 import { timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/confirm-dialog";
 
 /* Feedback stream (2026-12-09, Codex/Claude style): a task reads
  * as a narrative ledger, not a dashboard card. Header "已处理
@@ -195,6 +196,7 @@ function splitDiff(diff: string): { path: string; body: string }[] {
 }
 
 function Changes({ task }: { task: TaskInfo }) {
+  const confirm = useConfirm();
   const [changes, setChanges] = useState<TaskChange[] | null>(null);
   const [diff, setDiff] = useState("");
   const [open, setOpen] = useState(false);
@@ -284,10 +286,14 @@ function Changes({ task }: { task: TaskInfo }) {
           disabled={busy}
           onClick={async () => {
             const active = task.status === "running" || task.status === "paused";
-            const warn = active
-              ? "任务还在运行。撤销会先停止这个任务，再把文件退回任务开始前。确定吗？"
-              : "把文件退回任务开始前的状态？";
-            if (!window.confirm(warn)) return;
+            const ok = await confirm({
+              key: "undo-task",
+              title: active ? "任务还在运行，确定撤销？" : "把文件退回任务开始前的状态？",
+              description: active ? "撤销会先停止这个任务，再把文件退回任务开始前。" : undefined,
+              confirmLabel: "撤销",
+              destructive: true,
+            });
+            if (!ok) return;
             setBusy(true);
             try {
               if (active) await controlTask(task.id, "stop");
@@ -337,6 +343,7 @@ function Changes({ task }: { task: TaskInfo }) {
 }
 
 function ControlBar({ task }: { task: TaskInfo }) {
+  const confirm = useConfirm();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -384,8 +391,8 @@ function ControlBar({ task }: { task: TaskInfo }) {
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm("停止这个任务？后续写文件/跑命令会被拒绝。")) void act("stop");
+          onClick={async () => {
+            if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
           }}
         >
           <SquareIcon className="size-3.5" /> 停止

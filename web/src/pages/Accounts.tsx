@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useConfirm } from "@/components/confirm-dialog";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -171,6 +172,7 @@ const TERMINAL_TEXT: Record<string, string> = {
 };
 
 export default function Accounts() {
+  const confirm = useConfirm();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [workspace, setWorkspace] = useState("");
@@ -257,7 +259,7 @@ export default function Accounts() {
   };
 
   const copyAccessKey = async (a: Account, reset = false) => {
-    if (reset && !confirm(`重置「${a.name}」的接入密钥？旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。`)) return;
+    if (reset && !(await confirm({ key: "reset-key", title: `重置「${a.name}」的接入密钥？`, description: "旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。", confirmLabel: "重置", destructive: true }))) return;
     try {
       const r = await post(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
       await navigator.clipboard.writeText(r.access_key);
@@ -267,7 +269,7 @@ export default function Accounts() {
   };
 
   const removeAccount = async (a: Account) => {
-    if (!confirm(`移除账号「${a.name}」？它立刻连不上，需要重新发邀请接入。`)) return;
+    if (!(await confirm({ key: "remove-account", title: `移除账号「${a.name}」？`, description: "它立刻连不上，需要重新发邀请接入。", confirmLabel: "移除", destructive: true }))) return;
     try {
       await post(`/local/v1/accounts/${a.id}/remove`, undefined, "DELETE");
       toast.success("已移除");

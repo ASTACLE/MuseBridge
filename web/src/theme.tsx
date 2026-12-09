@@ -99,9 +99,21 @@ export function ThemeToggle() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" aria-label="切换主题" />}
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="切换主题"
+            title="切换主题"
+            className="size-8 shrink-0 rounded-lg text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-95"
+          />
+        }
       >
-        {effective === "dark" ? <MoonIcon /> : <SunIcon />}
+        {effective === "dark" ? (
+          <MoonIcon className="size-[18px]" strokeWidth={1.8} />
+        ) : (
+          <SunIcon className="size-[18px]" strokeWidth={1.8} />
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         {OPTIONS.map((o) => (

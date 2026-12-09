@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/confirm-dialog";
 
 /* 插件市场（抄 MCPDock/MCPHub 形状）：卡片目录 → 搜索筛选 →
  * 安装/启用/停用/卸载 → 点开看工具清单 → 一键测试。
@@ -97,6 +98,7 @@ async function post(url: string, body: unknown) {
 }
 
 export default function Tools() {
+  const confirm = useConfirm();
   const [market, setMarket] = useState<Market | null>(null);
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("全部");
@@ -200,7 +202,7 @@ export default function Tools() {
     } catch { toast.error("同步没启动，再试一次"); }
   };
   const ghDisconnect = async () => {
-    if (!confirm("断开 GitHub 同步？这台电脑上存的 GitHub 登录凭据会被删除，之后自动同步会停。")) return;
+    if (!(await confirm({ key: "github-disconnect", title: "断开 GitHub 同步？", description: "这台电脑上存的 GitHub 登录凭据会被删除，之后自动同步会停。", confirmLabel: "断开", destructive: true }))) return;
     try {
       const r = await post("/local/v1/github-sync/disconnect", {});
       toast.success(r.message);
@@ -346,7 +348,7 @@ export default function Tools() {
                           else install(c);
                         }}>安装</Button>
                       ) : (
-                        <Button size="sm" variant="destructive" onClick={() => { if (confirm(`卸载「${c.name}」？它的工具会从 1MCP 移除，Muse 立刻调不了。`)) uninstall(c); }}>卸载</Button>
+                        <Button size="sm" variant="destructive" onClick={async () => { if (await confirm({ key: "uninstall-plugin", title: `卸载「${c.name}」？`, description: "它的工具会从 1MCP 移除，Muse 立刻调不了。", confirmLabel: "卸载", destructive: true })) uninstall(c); }}>卸载</Button>
                       )}
                     </div>
                   </CardContent>
@@ -361,7 +363,7 @@ export default function Tools() {
               <Input placeholder="启动命令，如 npx" className="w-36" value={custom.command} onChange={(e) => setCustom({ ...custom, command: e.target.value })} />
               <Input placeholder="参数，空格分隔" className="min-w-52 flex-1" value={custom.args} onChange={(e) => setCustom({ ...custom, args: e.target.value })} />
               <Button size="sm" variant="outline" onClick={async () => {
-                if (!confirm("自定义插件会以你的权限在电脑上跑命令，只添加你信任来源的插件。继续？")) return;
+                if (!(await confirm({ key: "custom-plugin", title: "添加自定义插件？", description: "它会以你的权限在电脑上跑命令，只添加你信任来源的插件。", confirmLabel: "继续" }))) return;
                 try {
                   await post("/local/v1/plugins/install", { name: custom.name, description: "自定义插件", command: custom.command, args: custom.args.split(/\s+/).filter(Boolean) });
                   toast.success("已添加，等 1MCP 加载");

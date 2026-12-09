@@ -2,6 +2,9 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   KeyRoundIcon,
+  MinusIcon,
+  SquareIcon,
+  XIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
   PanelLeftIcon,
@@ -24,6 +27,8 @@ import { ThemeProvider, ThemeToggle } from "./theme";
 import { StatusProvider, useStatus } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
+import { ConfirmProvider } from "@/components/confirm-dialog";
+import logoUrl from "@/assets/logo.png";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
   CommandPalette,
@@ -64,20 +69,55 @@ const TITLES: Record<Page, string> = {
 };
 
 function Logo() {
+  return <img src={logoUrl} alt="" className="size-6 shrink-0 rounded-md" draggable={false} />;
+}
+
+type MyGoWindow = {
+  minimize: () => void;
+  toggleMaximize: () => void;
+  isMaximized: () => Promise<boolean> | boolean;
+  close: () => void;
+};
+
+function mygoWindow(): MyGoWindow | null {
+  const w = (window as unknown as { mygo?: { window?: MyGoWindow } }).mygo?.window;
+  return w ?? null;
+}
+
+/* Window controls for the frameless shell. In a plain browser
+ * there is no mygo runtime, so nothing renders. Close goes
+ * through the shell's OnClose, which hides to the tray. */
+function WindowControls() {
+  const [maximized, setMaximized] = useState(false);
+  const win = mygoWindow();
+  if (!win) return null;
+  const btn =
+    "app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10";
   return (
-    <span className="flex size-7 items-center justify-center rounded-[9px] border bg-white shadow-xs">
-      <svg width="18" height="18" viewBox="0 0 100 100" aria-hidden>
-        <path
-          d="M22 74a28 28 0 0 1 56 0"
-          fill="none"
-          stroke="#0a64d8"
-          strokeWidth="13"
-          strokeLinecap="round"
-        />
-        <circle cx="22" cy="74" r="13" fill="#0a64d8" />
-        <circle cx="78" cy="74" r="13" fill="#0a64d8" />
-      </svg>
-    </span>
+    <div className="flex h-full items-stretch">
+      <button className={btn} title="最小化" aria-label="最小化" onClick={() => win.minimize()}>
+        <MinusIcon className="size-4" />
+      </button>
+      <button
+        className={btn}
+        title={maximized ? "还原" : "最大化"}
+        aria-label={maximized ? "还原" : "最大化"}
+        onClick={async () => {
+          win.toggleMaximize();
+          setMaximized(Boolean(await win.isMaximized()));
+        }}
+      >
+        <SquareIcon className="size-3.5" />
+      </button>
+      <button
+        className="app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-[#e81123] hover:text-white"
+        title="关闭（收进托盘）"
+        aria-label="关闭（收进托盘）"
+        onClick={() => win.close()}
+      >
+        <XIcon className="size-4" />
+      </button>
+    </div>
   );
 }
 
@@ -188,17 +228,54 @@ function Shell() {
   const quiet = page === "tasks";
   return (
     <div className="flex h-full flex-col bg-sidebar">
-      <div className="flex min-h-0 flex-1">
-        <aside className={cn("flex shrink-0 flex-col px-3 py-4 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
-          <div className="flex items-center gap-2.5 px-2 pb-5">
-            <Logo />
-            {!collapsed && (
-              <div className="leading-tight">
-                <div className="text-sm font-semibold">MuseBridge</div>
-                <div className="text-xs text-muted-foreground">把 Muse 连到这台电脑</div>
-              </div>
-            )}
+      {/* Integrated title bar: full width, drag on blank areas only. */}
+      <header className="flex h-10 shrink-0 items-stretch select-none">
+        <div className="app-drag flex items-center gap-2 pl-3">
+          <Logo />
+          <span className="text-sm font-semibold tracking-tight">MuseBridge</span>
+        </div>
+        <div className="flex items-center pl-1">
+          <button
+            onClick={toggleSidebar}
+            title={collapsed ? "展开侧栏" : "收起侧栏"}
+            aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+            aria-expanded={!collapsed}
+            className="app-no-drag flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10"
+          >
+            <PanelLeftIcon className="size-4" />
+          </button>
+        </div>
+        <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
+          <span className="truncate text-[13px] text-muted-foreground">{TITLES[page]}</span>
+          {connection && !connection.mcp.reachable && (
+            <span className="rounded-md bg-bad-bg px-2 py-0.5 text-xs font-medium text-bad">
+              1MCP 未连接，文件和工具暂时不可用
+            </span>
+          )}
+        </div>
+        {!quiet && (
+          <div className="flex items-center pr-1">
+            <button
+              onClick={() => setPaletteOpen(true)}
+              className="app-no-drag flex h-7 w-48 items-center gap-2 rounded-md border bg-background/60 px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-background"
+            >
+              <SearchIcon className="size-3.5" />
+              搜索或跳转
+              <span className="ml-auto flex gap-1">
+                <kbd className="rounded border bg-background px-1 text-[11px]">Ctrl</kbd>
+                <kbd className="rounded border bg-background px-1 text-[11px]">K</kbd>
+              </span>
+            </button>
           </div>
+        )}
+        <div className="app-no-drag flex items-center px-1">
+          <ThemeToggle />
+        </div>
+        <WindowControls />
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <aside className={cn("flex shrink-0 flex-col px-3 pb-3 pt-1 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
           <nav className="flex flex-col gap-0.5">
             {NAV.map((item) => (
               <NavButton
@@ -224,61 +301,28 @@ function Shell() {
           </nav>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col py-2 pr-2">
+        <div className="flex min-w-0 flex-1 flex-col pb-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background shadow-panel">
-          <header className={cn("flex shrink-0 items-center gap-3 px-6", quiet ? "h-10" : "h-14 border-b")}>
-            <button
-              onClick={toggleSidebar}
-              title={collapsed ? "展开侧栏" : "收起侧栏"}
-              aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
-              aria-expanded={!collapsed}
-              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <PanelLeftIcon className="size-4.5" />
-            </button>
-            {!quiet && <h1 className="text-base font-semibold">{TITLES[page]}</h1>}
-            {connection && !connection.mcp.reachable && (
-              <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad">
-                1MCP 未连接，文件和工具暂时不可用
-              </span>
-            )}
-            <div className="flex-1" />
-            {!quiet && (
-            <button
-              onClick={() => setPaletteOpen(true)}
-              className="flex h-8 w-56 items-center gap-2 rounded-lg border bg-muted/50 px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted"
-            >
-              <SearchIcon className="size-4" />
-              搜索或跳转
-              <span className="ml-auto flex gap-1">
-                <kbd className="rounded border bg-background px-1 text-[11px]">Ctrl</kbd>
-                <kbd className="rounded border bg-background px-1 text-[11px]">K</kbd>
-              </span>
-            </button>
-            )}
-            <ThemeToggle />
-          </header>
-
-          <main className="min-h-0 flex-1 overflow-y-auto">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={page}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-                className={cn("mx-auto w-full px-6 py-6", quiet ? "max-w-4xl" : "max-w-5xl")}
-              >
-                {page === "tasks" && <Tasks />}
-                {page === "dashboard" && <Dashboard onNavigate={setPage} />}
-                {page === "accounts" && <Accounts />}
-                {page === "tools" && <Tools />}
-                {page === "access" && <Access />}
-                {page === "logs" && <Logs />}
-                {page === "settings" && <Settings />}
-              </motion.div>
-            </AnimatePresence>
-          </main>
+            <main className="min-h-0 flex-1 overflow-y-auto">
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={page}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                  className={cn("mx-auto w-full px-6 py-6", quiet ? "max-w-4xl" : "max-w-5xl")}
+                >
+                  {page === "tasks" && <Tasks />}
+                  {page === "dashboard" && <Dashboard onNavigate={setPage} />}
+                  {page === "accounts" && <Accounts />}
+                  {page === "tools" && <Tools />}
+                  {page === "access" && <Access />}
+                  {page === "logs" && <Logs />}
+                  {page === "settings" && <Settings />}
+                </motion.div>
+              </AnimatePresence>
+            </main>
           </div>
         </div>
       </div>
@@ -294,7 +338,7 @@ export default function App() {
   return (
     <ThemeProvider>
       <StatusProvider>
-        <TooltipProvider>{mini ? <Mini /> : <Shell />}</TooltipProvider>
+        <TooltipProvider><ConfirmProvider>{mini ? <Mini /> : <Shell />}</ConfirmProvider></TooltipProvider>
       </StatusProvider>
     </ThemeProvider>
   );
