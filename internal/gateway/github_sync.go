@@ -84,7 +84,7 @@ func invalidateGHProbe() {
 func probeGitHub() (loggedIn bool, repo string) {
 	ghProbe.mu.Lock()
 	defer ghProbe.mu.Unlock()
-	if ghProbe.valid && time.Since(ghProbe.at) < 30*time.Second {
+	if ghProbe.valid && time.Since(ghProbe.at) < 5*time.Minute {
 		return ghProbe.loggedIn, ghProbe.repo
 	}
 	ghProbe.loggedIn = githubCredentialExists()
