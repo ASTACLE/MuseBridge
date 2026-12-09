@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   CircleIcon,
   EyeIcon,
   FilePenIcon,
@@ -431,58 +433,114 @@ export function TaskCard({
     : task.status === "stalled" ? "已停滞（超过 5 分钟没心跳，不再计入进行中）"
     : task.status === "closeable" ? "可关闭（空闲超过 1 小时）"
     : "正在处理";
+  const finished = task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable";
+  const [manual, setManual] = useState<string | null>(() => {
+    try { return localStorage.getItem(`mb-plan-collapsed-${task.id}`); } catch { return null; }
+  });
+  const [showDone, setShowDone] = useState(false);
+  const prevFinished = useRef(finished);
+  useEffect(() => {
+    // 任务刚完成时自动折叠（清掉运行中的手动展开）；完成后手动展开再记住。
+    if (finished && !prevFinished.current) {
+      setManual(null);
+      try { localStorage.removeItem(`mb-plan-collapsed-${task.id}`); } catch { /* ignore */ }
+    }
+    prevFinished.current = finished;
+  }, [finished, task.id]);
+  const collapsed = manual !== null ? manual === "1" : finished;
+  const toggleCollapsed = () => {
+    const next = collapsed ? "0" : "1";
+    setManual(next);
+    try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, next); } catch { /* ignore */ }
+  };
+  const currentStep = task.plan.find((x) => x.status === "in_progress");
+  const doneSteps = task.plan.filter((x) => x.status === "done");
+  const restSteps = task.plan.filter((x) => x.status !== "done");
+  const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
+  const elapsedWord = `${task.status === "running" && !silent ? "正在处理" : "已处理"} ${elapsed(task, endMs)}`;
+  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" ? "bg-warn" : "bg-muted-foreground/50";
+  const progress = task.plan.length > 0 && (
+    <div className="flex gap-0.5">
+      {task.plan.map((step, i) => (
+        <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
+      ))}
+    </div>
+  );
+  const stepRow = (step: (typeof task.plan)[number], i: number) => (
+    <li key={i} className={cn("flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] leading-5", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
+      {step.status === "done" ? (
+        <CheckIcon className="size-3.5 shrink-0 text-ok" />
+      ) : step.status === "in_progress" ? (
+        <LoaderIcon className={cn("size-3.5 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
+      ) : (
+        <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
+      )}
+      <span className={cn("min-w-0 truncate", step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
+      {step.status === "in_progress" && <span className="ml-auto shrink-0 text-[11px] text-primary">当前步</span>}
+    </li>
+  );
   return (
     <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
-      <div className="flex shrink-0 items-baseline gap-3">
-        <h2 className="text-2xl font-semibold tracking-tight">
-          {task.status === "running" && !silent
-            ? `正在处理 ${elapsed(task, endMs)}`
-            : `已处理 ${elapsed(task, endMs)}`}
-        </h2>
-        <span className="min-w-0 truncate text-sm text-foreground/70">
-          {task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务"}
-        </span>
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm text-foreground/70">
-        <span>
-          {statusWord}
-          {task.status === "paused" && "（时长已冻结，恢复后继续计）"}
-          {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
-          {task.waiting && ` · 等待中：${task.waiting}`}
-        </span>
-        {silent && (
-          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">
-            超过 1 分钟没动静，可能卡住了
+      {collapsed ? (
+        <button
+          onClick={toggleCollapsed}
+          title="展开计划"
+          className="relative flex shrink-0 items-center gap-2 overflow-hidden rounded-full border bg-muted/40 py-1.5 pr-3 pl-3.5 text-left text-[13px] hover:bg-muted/70"
+        >
+          <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
+          <span className="min-w-0 flex-1 truncate font-medium">
+            {currentStep?.title ?? (finished ? `${statusWord} · ${projectName}` : task.doing || projectName)}
           </span>
-        )}
-      </div>
-
-      {task.plan.length > 0 && (
-        <div className="shrink-0 rounded-xl border bg-muted/40 px-3.5 py-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-semibold">计划</span>
-            <span className="text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步完成</span>
+          {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length}</span>}
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
+          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
+          {task.plan.length > 0 && (
+            <span className="absolute right-0 bottom-0 left-0 flex gap-0.5 px-3">
+              {task.plan.map((step, i) => (
+                <span key={i} className={cn("h-[3px] flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
+              ))}
+            </span>
+          )}
+        </button>
+      ) : (
+        <div className="flex shrink-0 flex-col gap-1.5 rounded-xl border bg-muted/40 px-3 py-2">
+          <div className="flex items-center gap-2">
+            <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
+            <span className="shrink-0 text-sm font-semibold tabular-nums">{elapsedWord}</span>
+            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground/70">{projectName}</span>
+            <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+              {statusWord}
+              {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
+              {task.waiting && ` · 等待中：${task.waiting}`}
+            </span>
+            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步</span>}
+            <button onClick={toggleCollapsed} title="折叠计划" className="shrink-0 rounded-md p-0.5 text-muted-foreground hover:bg-muted">
+              <ChevronUpIcon className="size-4" />
+            </button>
           </div>
-          <div className="mb-2.5 flex gap-1">
-            {task.plan.map((step, i) => (
-              <span key={i} className={cn("h-1.5 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
-            ))}
-          </div>
-          <ol className="flex flex-col gap-1">
-            {task.plan.map((step, i) => (
-              <li key={i} className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-sm", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
-                {step.status === "done" ? (
-                  <CheckIcon className="size-4 shrink-0 text-ok" />
-                ) : step.status === "in_progress" ? (
-                  <LoaderIcon className={cn("size-4 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
-                ) : (
-                  <CircleIcon className="size-4 shrink-0 text-muted-foreground/40" />
-                )}
-                <span className={cn(step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
-                {step.status === "in_progress" && <span className="ml-auto text-xs text-primary">当前步</span>}
-              </li>
-            ))}
-          </ol>
+          {silent && (
+            <span className="w-fit rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
+          )}
+          {progress}
+          {task.plan.length > 0 && (
+            <ol className="flex flex-col">
+              {doneSteps.length > 0 && !showDone && (
+                <li>
+                  <button onClick={() => setShowDone(true)} className="flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] leading-5 text-muted-foreground hover:bg-muted/60">
+                    <CheckIcon className="size-3.5 shrink-0 text-ok" /> 已完成 {doneSteps.length} 步
+                    <ChevronRightIcon className="size-3.5" />
+                  </button>
+                </li>
+              )}
+              {showDone && doneSteps.map(stepRow)}
+              {showDone && doneSteps.length > 0 && (
+                <li>
+                  <button onClick={() => setShowDone(false)} className="px-1.5 py-0.5 text-xs text-muted-foreground hover:underline">收起已完成</button>
+                </li>
+              )}
+              {restSteps.map(stepRow)}
+            </ol>
+          )}
         </div>
       )}
 
