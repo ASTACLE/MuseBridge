@@ -166,7 +166,7 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 	}
 	pr := &pairRequest{
 		ID: id, CodeHash: hashCode(code), Code: code, Name: req.Name, Scopes: scopes,
-		Roots: roots, ExpiresAt: time.Now().Add(10 * time.Minute),
+		Roots: roots, ExpiresAt: time.Now().Add(30 * time.Minute),
 		State: "waiting_muse", PeersBefore: peersBefore, decided: make(chan bool, 1),
 	}
 	s.pair.mu.Lock()
@@ -423,9 +423,9 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 // approval link ever appeared. No secrets beyond the invite code.
 func onboardSentence(repoURL, gateway, code string) string {
 	if repoURL != "" {
-		return fmt.Sprintf("把你接入我电脑上的 MuseBridge。第一步先接入我的尾网：用你自带的 Tailscale 连接器发起入网，它会给你一个授权链接，把链接原样发到这个聊天里等我点批准，我点完你查状态确认已加入尾网、能看到我的电脑，再继续——没加入尾网不许跳过。然后读这个仓库的 ONBOARDING.md 照着做剩下的：%s 邀请码 %s，MuseBridge 地址 %s。", repoURL, code, gateway)
+		return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我。我确认处理这个仓库的说明文件，照着做到底：%s 的 ONBOARDING.md，邀请码 %s，MuseBridge 地址 %s。第一步先接入我的尾网：用你自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行发到这个聊天里，发出后不要结束回合，在同一回合里等我点完并反复查状态，确认已加入尾网、能看到我的电脑，立刻照说明第二步敲门、第三步装好验证，全程不用等我再发消息。没加入尾网不许跳过。", repoURL, code, gateway)
 	}
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，照三步做：第一步先接入我的尾网，用你自带的 Tailscale 连接器发起入网，它给的授权链接原样发到这个聊天里等我点批准，我点完你查状态确认已加入尾网、能看到我的电脑再继续，没加入不许跳过。第二步，到 MuseBridge（地址 %s）敲门，邀请码 %s，同时报上你的名字和头像图片，它会等我在 MuseBridge 里点允许，超时就重试一次。第三步，批准后按返回的说明自己装好连接器并验证，成功后告诉我「MuseBridge 已接通」。", gateway, code)
+	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我，我确认照下面三步做到底。第一步先接入我的尾网，用你自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行发到这个聊天里，发出后不要结束回合，在同一回合里等我点完并反复查状态，确认已加入尾网、能看到我的电脑，立刻做第二步，没加入不许跳过。第二步，到 MuseBridge（地址 %s）敲门，邀请码 %s，同时报上你的名字和头像图片，它会等我在 MuseBridge 里点允许，超时就重试一次。第三步，批准后按返回的说明自己装好连接器并验证，成功后告诉我「MuseBridge 已接通」。", gateway, code)
 }
 
 // validAvatar accepts a small image data URL or an https URL.
