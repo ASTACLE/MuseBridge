@@ -1,0 +1,184 @@
+@import "tailwindcss";
+@import "./assets/fonts/harmonyos.css";
+
+/* Fonts: HarmonyOS Sans SC (Chinese, subset embedded, chosen
+ * 2026-12-08) + Inter (Latin/digits, variable) + JetBrains Mono
+ * (commands/code). Rare characters outside the subset fall back to
+ * the system UI font. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./assets/fonts/InterVariable.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("./assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("./assets/fonts/JetBrainsMono-Medium.woff2") format("woff2");
+}
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* Colors (2026-12-08, Xiaowen's pick): warm gray base generated
+ * Linear-style, bridge blue from the logo as the single accent,
+ * AxonHub density: 12px radius, dim warm canvas with lighter
+ * floating panel/cards, soft diffuse shadows. --sidebar is the
+ * canvas the panel floats on; --background is the panel itself.
+ * --ok/--warn/--bad and --terminal are status/output additions. */
+:root[data-theme="light"] {
+  --background: oklch(0.985 0.003 90);
+  --foreground: oklch(0.25 0.012 80);
+  --card: oklch(0.998 0.0015 90);
+  --card-foreground: oklch(0.25 0.012 80);
+  --popover: oklch(0.998 0.0015 90);
+  --popover-foreground: oklch(0.25 0.012 80);
+  --primary: oklch(0.52 0.19 258);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.94 0.007 90);
+  --secondary-foreground: oklch(0.32 0.015 80);
+  --muted: oklch(0.955 0.006 90);
+  --muted-foreground: oklch(0.52 0.014 80);
+  --accent: oklch(0.93 0.01 90);
+  --accent-foreground: oklch(0.3 0.015 80);
+  --destructive: oklch(0.58 0.21 25);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.9 0.008 90);
+  --input: oklch(0.88 0.009 90);
+  --ring: oklch(0.52 0.19 258);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.94 0.007 90);
+  --sidebar-foreground: oklch(0.32 0.015 80);
+  --sidebar-primary: oklch(0.52 0.19 258);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.905 0.009 90);
+  --sidebar-accent-foreground: oklch(0.25 0.012 80);
+  --sidebar-border: oklch(0.88 0.009 90);
+  --sidebar-ring: oklch(0.52 0.19 258);
+  --ok: oklch(0.6 0.16 160);
+  --ok-bg: oklch(0.95 0.045 160);
+  --warn: oklch(0.68 0.15 80);
+  --warn-bg: oklch(0.96 0.055 85);
+  --bad: oklch(0.58 0.21 25);
+  --bad-bg: oklch(0.96 0.045 25);
+  --terminal-bg: oklch(0.24 0.012 80);
+  --terminal-fg: oklch(0.94 0.005 90);
+}
+
+:root[data-theme="dark"] {
+  --background: oklch(0.21 0.007 80);
+  --foreground: oklch(0.93 0.006 90);
+  --card: oklch(0.245 0.008 80);
+  --card-foreground: oklch(0.93 0.006 90);
+  --popover: oklch(0.26 0.008 80);
+  --popover-foreground: oklch(0.93 0.006 90);
+  --primary: oklch(0.64 0.17 258);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.27 0.008 80);
+  --secondary-foreground: oklch(0.9 0.006 90);
+  --muted: oklch(0.24 0.007 80);
+  --muted-foreground: oklch(0.7 0.01 85);
+  --accent: oklch(0.3 0.01 80);
+  --accent-foreground: oklch(0.93 0.006 90);
+  --destructive: oklch(0.66 0.19 25);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.31 0.009 80);
+  --input: oklch(0.34 0.01 80);
+  --ring: oklch(0.64 0.17 258);
+  --radius: 0.75rem;
+  --sidebar: oklch(0.175 0.006 80);
+  --sidebar-foreground: oklch(0.85 0.008 90);
+  --sidebar-primary: oklch(0.64 0.17 258);
+  --sidebar-primary-foreground: oklch(1 0 0);
+  --sidebar-accent: oklch(0.26 0.009 80);
+  --sidebar-accent-foreground: oklch(0.95 0.005 90);
+  --sidebar-border: oklch(0.27 0.008 80);
+  --sidebar-ring: oklch(0.64 0.17 258);
+  --ok: oklch(0.72 0.15 160);
+  --ok-bg: oklch(0.3 0.07 160);
+  --warn: oklch(0.8 0.14 85);
+  --warn-bg: oklch(0.32 0.07 85);
+  --bad: oklch(0.7 0.18 25);
+  --bad-bg: oklch(0.32 0.07 25);
+  --terminal-bg: oklch(0.15 0.005 80);
+  --terminal-fg: oklch(0.9 0.005 90);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-ok: var(--ok);
+  --color-ok-bg: var(--ok-bg);
+  --color-warn: var(--warn);
+  --color-warn-bg: var(--warn-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-terminal: var(--terminal-bg);
+  --color-terminal-foreground: var(--terminal-fg);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --shadow-card: 0 1px 2px rgba(60, 50, 30, 0.05),
+    0 12px 32px -16px rgba(60, 50, 30, 0.14);
+  --shadow-panel: 0 1px 3px rgba(60, 50, 30, 0.06),
+    0 24px 48px -24px rgba(60, 50, 30, 0.18);
+  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC",
+    "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "HarmonyOS Sans SC", ui-monospace, Consolas,
+    monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-sidebar text-foreground font-sans antialiased;
+    font-size: 14px;
+    line-height: 1.55;
+    transition: background-color 0.3s ease, color 0.3s ease;
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 25%, transparent);
+  }
+}

@@ -1,0 +1,5 @@
+# pnpm 12 build approvals live here (not in package.json).
+# `pnpm approve-builds esbuild` writes this entry; esbuild needs its
+# postinstall script to fetch its platform binary.
+allowBuilds:
+  esbuild: true

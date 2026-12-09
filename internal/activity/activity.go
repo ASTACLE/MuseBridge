@@ -1,0 +1,402 @@
+// Package activity is the live-work layer that replaced in-app
+// approval (2026-12-08): Muse must report progress before it may
+// call tools, the gateway records every call as an activity event,
+// and the floating window / dashboard render from this store.
+// Approval itself belongs to the Muse app; the gateway keeps the
+// hard boundaries (token switches, authorized directories) plus
+// per-tool tiers and the report-or-no-call rule.
+package activity
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+// Modes: the global strictness selector. It controls how long a
+// progress report stays fresh.
+const (
+	ModeStrict   = "strict"
+	ModeStandard = "standard"
+	ModeLoose    = "loose"
+)
+
+// Tool tiers, Claude-style: always allow / needs approval / blocked.
+// "Needs approval" maps to the report rule: the call needs a fresh
+// progress report and is highlighted in the floating window.
+const (
+	TierAllow = "allow"
+	TierAsk   = "ask"
+	TierBlock = "block"
+)
+
+// Gateway tools Muse can call. Report is always allowed (it is the
+// bootstrap); the rest carry a tier.
+var Tools = []string{"list", "read", "search", "write", "mkdir", "exec"}
+
+func defaultTiers() map[string]string {
+	return map[string]string{
+		"list": TierAllow, "read": TierAllow, "search": TierAllow,
+		"write": TierAsk, "mkdir": TierAsk, "exec": TierAsk,
+	}
+}
+
+// Report is one progress report from a Muse token.
+type Report struct {
+	TokenID  string    `json:"token_id"`
+	Project  string    `json:"project"`
+	Progress int       `json:"progress"`
+	Doing    string    `json:"doing"`
+	Purpose  string    `json:"purpose"`
+	At       time.Time `json:"at"`
+}
+
+// Event is one recorded tool call.
+type Event struct {
+	ID           int64     `json:"id"`
+	At           time.Time `json:"at"`
+	TokenID      string    `json:"token_id"`
+	Tool         string    `json:"tool"`
+	Target       string    `json:"target"`
+	Bytes        int64     `json:"bytes,omitempty"`
+	LinesAdded   int       `json:"lines_added,omitempty"`
+	LinesRemoved int       `json:"lines_removed,omitempty"`
+	DurationMs   int64     `json:"duration_ms"`
+	Status       string    `json:"status"` // ok | error | blocked
+	Highlight    bool      `json:"highlight,omitempty"`
+	TaskID       string    `json:"task_id,omitempty"`
+	Category     string    `json:"category,omitempty"`
+	Detail       string    `json:"detail,omitempty"`
+	JobID        string    `json:"job_id,omitempty"`
+	Output       string    `json:"output,omitempty"`
+}
+
+// Settings persists mode + tool tiers in the data directory.
+type Settings struct {
+	Mode  string            `json:"mode"`
+	Tiers map[string]string `json:"tiers"`
+	// RepoURL is where ONBOARDING.md lives (the published project
+	// repo). Empty until the repo is published; the wizard then
+	// falls back to short human steps in the copied sentence.
+	RepoURL string `json:"repo_url,omitempty"`
+}
+
+const maxEvents = 300
+
+// Store holds reports, events and settings. Reports and events are
+// in-memory (a restart means Muse reports again, the safe
+// direction); settings persist to disk.
+// Seen is the sticky per-token onboarding evidence: first report
+// and first successful list. It persists across restarts and is
+// not evicted by the activity ring, so the wizard step-4 check
+// cannot lose a connection that already happened.
+type Seen struct {
+	Reported bool      `json:"reported"`
+	Listed   bool      `json:"listed"`
+	At       time.Time `json:"at"`
+}
+
+type Store struct {
+	mu         sync.Mutex
+	reports    map[string]Report
+	events     []Event
+	nextID     int64
+	settings   Settings
+	path       string
+	seen       map[string]Seen
+	seenPath   string
+	version    int64
+	tasks      map[string]*Task
+	taskSeq    int64
+	fileClaims map[string]string
+	tasksPath  string
+}
+
+// NewStore loads settings from dir/settings.json (defaults when
+// missing or unreadable).
+func NewStore(dir string) *Store {
+	s := &Store{
+		reports:    map[string]Report{},
+		settings:   Settings{Mode: ModeStandard, Tiers: defaultTiers()},
+		path:       filepath.Join(dir, "settings.json"),
+		seen:       map[string]Seen{},
+		seenPath:   filepath.Join(dir, "seen.json"),
+		tasksPath:  filepath.Join(dir, "tasks.json"),
+		tasks:      map[string]*Task{},
+		fileClaims: map[string]string{},
+	}
+	s.loadPersisted()
+	if data, err := os.ReadFile(s.seenPath); err == nil {
+		_ = json.Unmarshal(data, &s.seen)
+	}
+	if data, err := os.ReadFile(s.path); err == nil {
+		var loaded Settings
+		if json.Unmarshal(data, &loaded) == nil {
+			if loaded.Mode != "" {
+				s.settings.Mode = loaded.Mode
+			}
+			for k, v := range loaded.Tiers {
+				s.settings.Tiers[k] = v
+			}
+			s.settings.RepoURL = loaded.RepoURL
+		}
+	}
+	return s
+}
+
+func (s *Store) saveLocked() {
+	data, err := json.MarshalIndent(s.settings, "", "  ")
+	if err != nil {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(s.path), 0o755)
+	_ = os.WriteFile(s.path, data, 0o600)
+}
+
+// ReportTTL is how long a report stays fresh under the current mode.
+func (s *Store) ReportTTL() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch s.settings.Mode {
+	case ModeStrict:
+		return 5 * time.Minute
+	case ModeLoose:
+		return 30 * time.Minute
+	default:
+		return 10 * time.Minute
+	}
+}
+
+// SetReport records a progress report and returns it.
+func (s *Store) SetReport(r Report) Report {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r.At = time.Now().UTC()
+	if r.Progress < 0 {
+		r.Progress = 0
+	}
+	if r.Progress > 100 {
+		r.Progress = 100
+	}
+	s.reports[r.TokenID] = r
+	s.markSeenLocked(r.TokenID, true, false)
+	s.version++
+	return r
+}
+
+// markSeenLocked records sticky onboarding evidence and persists it.
+func (s *Store) markSeenLocked(tokenID string, reported, listed bool) {
+	if tokenID == "" {
+		return
+	}
+	cur := s.seen[tokenID]
+	changed := (reported && !cur.Reported) || (listed && !cur.Listed)
+	cur.Reported = cur.Reported || reported
+	cur.Listed = cur.Listed || listed
+	cur.At = time.Now().UTC()
+	s.seen[tokenID] = cur
+	if changed {
+		if data, err := json.MarshalIndent(s.seen, "", "  "); err == nil {
+			_ = os.MkdirAll(filepath.Dir(s.seenPath), 0o755)
+			_ = os.WriteFile(s.seenPath, data, 0o600)
+		}
+	}
+}
+
+// SeenFor returns the sticky onboarding evidence for one token.
+func (s *Store) SeenFor(tokenID string) Seen {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen[tokenID]
+}
+
+// FreshReport returns the token's report and whether it is fresh
+// enough to allow tool calls.
+func (s *Store) FreshReport(tokenID string) (Report, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.reports[tokenID]
+	if !ok {
+		return Report{}, false
+	}
+	ttl := 10 * time.Minute
+	switch s.settings.Mode {
+	case ModeStrict:
+		ttl = 5 * time.Minute
+	case ModeLoose:
+		ttl = 30 * time.Minute
+	}
+	return r, time.Since(r.At) <= ttl
+}
+
+// Tier returns the tier for one gateway tool (allow when unknown).
+func (s *Store) Tier(tool string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.settings.Tiers[tool]; ok {
+		return t
+	}
+	return TierAllow
+}
+
+// Settings returns a copy of the current settings.
+func (s *Store) Settings() Settings {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tiers := map[string]string{}
+	for k, v := range s.settings.Tiers {
+		tiers[k] = v
+	}
+	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL}
+}
+
+// SetRepoURL sets the published repo URL (may be empty) and persists.
+func (s *Store) SetRepoURL(url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.RepoURL = url
+	s.version++
+	s.saveLocked()
+}
+
+// SetMode changes the strictness mode and persists it.
+func (s *Store) SetMode(mode string) bool {
+	if mode != ModeStrict && mode != ModeStandard && mode != ModeLoose {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.Mode = mode
+	s.version++
+	s.saveLocked()
+	return true
+}
+
+// SetTier changes one tool's tier and persists it.
+func (s *Store) SetTier(tool, tier string) bool {
+	if tier != TierAllow && tier != TierAsk && tier != TierBlock {
+		return false
+	}
+	known := false
+	for _, t := range Tools {
+		if t == tool {
+			known = true
+		}
+	}
+	if !known {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.Tiers[tool] = tier
+	s.version++
+	s.saveLocked()
+	return true
+}
+
+// Record appends one activity event and returns its id.
+func (s *Store) Record(e Event) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextID++
+	e.ID = s.nextID
+	if e.At.IsZero() {
+		e.At = time.Now().UTC()
+	}
+	if e.Category == "" {
+		e.Category = CategoryOf(e.Tool, e.Status)
+	}
+	s.events = append(s.events, e)
+	if e.TaskID != "" {
+		if t, ok := s.tasks[e.TaskID]; ok {
+			t.LastActivityAt = e.At
+		}
+	}
+	if e.Tool == "list" && e.Status == "ok" {
+		s.markSeenLocked(e.TokenID, false, true)
+	}
+	if len(s.events) > maxEvents {
+		s.events = s.events[len(s.events)-maxEvents:]
+	}
+	s.version++
+	s.persistLocked()
+	return e.ID
+}
+
+// UpdateEventOutput refreshes a running command event's output
+// tail (incremental exec output in the feedback stream).
+func (s *Store) UpdateEventOutput(id int64, output, status string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.events {
+		if s.events[i].ID == id {
+			if len(output) > 8192 {
+				output = output[len(output)-8192:]
+			}
+			s.events[i].Output = output
+			if status != "" {
+				s.events[i].Status = status
+			}
+			s.version++
+			s.persistLocked()
+			return
+		}
+	}
+}
+
+// Snapshot is what the floating window and dashboard poll.
+type Snapshot struct {
+	Mode     string   `json:"mode"`
+	TTLMin   int      `json:"report_ttl_min"`
+	Reports  []Report `json:"reports"`
+	Events   []Event  `json:"events"`
+	Version  int64    `json:"version"`
+	BytesMin int64    `json:"bytes_last_min"`
+	Tasks    []Task   `json:"tasks"`
+}
+
+// Snapshot returns reports (newest first), the last n events
+// (newest first) and the transfer volume of the last minute.
+func (s *Store) Snapshot(n int) Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reports := make([]Report, 0, len(s.reports))
+	for _, r := range s.reports {
+		reports = append(reports, r)
+	}
+	for i := 0; i < len(reports); i++ {
+		for j := i + 1; j < len(reports); j++ {
+			if reports[j].At.After(reports[i].At) {
+				reports[i], reports[j] = reports[j], reports[i]
+			}
+		}
+	}
+	if n <= 0 || n > len(s.events) {
+		n = len(s.events)
+	}
+	events := make([]Event, 0, n)
+	for i := len(s.events) - 1; i >= len(s.events)-n; i-- {
+		events = append(events, s.events[i])
+	}
+	var bytesMin int64
+	cutoff := time.Now().Add(-time.Minute)
+	for _, e := range s.events {
+		if e.At.After(cutoff) {
+			bytesMin += e.Bytes
+		}
+	}
+	ttl := 10
+	switch s.settings.Mode {
+	case ModeStrict:
+		ttl = 5
+	case ModeLoose:
+		ttl = 30
+	}
+	return Snapshot{
+		Mode: s.settings.Mode, TTLMin: ttl, Reports: reports,
+		Events: events, Version: s.version, BytesMin: bytesMin,
+		Tasks: s.tasksSnapshotLocked(),
+	}
+}

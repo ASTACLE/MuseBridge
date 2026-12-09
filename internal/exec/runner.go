@@ -1,0 +1,357 @@
+package exec
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/ASTACLE/MuseBridge/internal/audit"
+)
+
+// maxOutputBytes caps one job's stored output (stdout plus stderr).
+// A job that prints more is truncated with a note; the cap keeps a
+// runaway command from eating the gateway's memory.
+const maxOutputBytes = 1 << 20
+
+// Runner starts approved jobs and remembers their results. It
+// holds one launcher process per running job; killing the launcher
+// closes the Job Object handle, which kills the whole tree.
+type Runner struct {
+	mu           sync.Mutex
+	results      map[string]*Result
+	cmds         map[string]*exec.Cmd
+	launcherPath string
+	launcherHash string
+	audit        *audit.Logger
+	notify       func()
+}
+
+// NewRunner records the launcher binary's SHA-256 at startup. The
+// hash is re-checked before every run: a launcher that changed
+// after the gateway started is refused, never silently run.
+func NewRunner(launcherPath string, aud *audit.Logger, notify func()) *Runner {
+	r := &Runner{
+		results:      map[string]*Result{},
+		cmds:         map[string]*exec.Cmd{},
+		launcherPath: launcherPath,
+		audit:        aud,
+		notify:       notify,
+	}
+	if data, err := os.ReadFile(launcherPath); err == nil {
+		sum := sha256.Sum256(data)
+		r.launcherHash = hex.EncodeToString(sum[:])
+	}
+	return r
+}
+
+// LauncherHash returns the SHA-256 recorded at startup ("" when the
+// launcher was missing at startup).
+func (r *Runner) LauncherHash() string { return r.launcherHash }
+
+// RunnerAvailable reports whether an execution may start: the
+// launcher binary must exist and still match the hash recorded at
+// startup. Anything else is a refusal, never a bare run.
+func (r *Runner) RunnerAvailable() (bool, string) {
+	data, err := os.ReadFile(r.launcherPath)
+	if err != nil {
+		return false, "launcher is missing"
+	}
+	if r.launcherHash == "" {
+		return false, "launcher was missing when the gateway started"
+	}
+	sum := sha256.Sum256(data)
+	if hex.EncodeToString(sum[:]) != r.launcherHash {
+		return false, "launcher changed since the gateway started"
+	}
+	return true, ""
+}
+
+// Start begins an approved job. It returns an error only when the
+// job could not be started at all (launcher unavailable, bad
+// arguments, launcher spawn failure); the failure is also recorded
+// as the job's result, so a query sees it.
+func (r *Runner) Start(job *Job) error {
+	r.mu.Lock()
+	if _, exists := r.results[job.ID]; exists {
+		r.mu.Unlock()
+		return nil
+	}
+	res := &Result{JobID: job.ID, Status: StatusRunning, StartedAt: time.Now().UTC()}
+	r.results[job.ID] = res
+	r.mu.Unlock()
+
+	// fail records a job that could not be started at all. A
+	// cancel that arrived while the job was still being set up
+	// (before the launcher existed) is reported as cancelled,
+	// not failed, so the cancel answer and the job view agree.
+	fail := func(msg string) error {
+		r.mu.Lock()
+		cancelled := res.cancelling
+		r.mu.Unlock()
+		if cancelled {
+			r.finish(job, res, StatusCancelled, nil, msg, false)
+		} else {
+			r.finish(job, res, StatusFailed, nil, msg, false)
+		}
+		return errors.New(msg)
+	}
+
+	if ok, why := r.RunnerAvailable(); !ok {
+		if r.audit != nil {
+			r.audit.Log(job.TokenID, audit.OpExecSubmit, "job "+job.ID+" refused: "+why, "refused")
+		}
+		return fail("launcher unavailable: " + why)
+	}
+	program, args, scriptPath, err := translateJob(job)
+	if err != nil {
+		return fail(err.Error())
+	}
+	argv := []string{"--root", job.Root, "--cwd", job.Cwd, "--", program}
+	argv = append(argv, args...)
+	cmd := exec.Command(r.launcherPath, argv...)
+	cmd.Dir = job.Cwd
+	var stdout, stderr bytes.Buffer
+	outBuf := &lockedBuffer{buf: &stdout}
+	errBuf := &lockedBuffer{buf: &stderr}
+	cmd.Stdout = outBuf
+	cmd.Stderr = errBuf
+	res.stdout = outBuf
+	res.stderr = errBuf
+	if err := cmd.Start(); err != nil {
+		if scriptPath != "" {
+			_ = os.Remove(scriptPath)
+		}
+		return fail("start launcher: " + err.Error())
+	}
+	r.mu.Lock()
+	r.cmds[job.ID] = cmd
+	// A cancel that arrived before the launcher existed asked
+	// for this job to die: kill it now that there is a process
+	// to kill; wait() records it as cancelled.
+	cancelled := res.cancelling
+	r.mu.Unlock()
+	if cancelled {
+		_ = cmd.Process.Kill()
+	}
+	if r.audit != nil {
+		r.audit.Log(job.TokenID, audit.OpExecStart,
+			fmt.Sprintf("job %s %s", job.ID, jobSummary(job)), "started")
+	}
+	go r.wait(job, res, cmd, &stdout, &stderr, scriptPath)
+	return nil
+}
+
+// jobSummary is the audit-safe command text: the first 120
+// characters of the command or program plus args.
+func jobSummary(job *Job) string {
+	text := job.Command
+	if text == "" {
+		text = job.Program
+		if len(job.Args) > 0 {
+			text += " " + joinArgs(job.Args)
+		}
+	}
+	if len(text) > 120 {
+		text = text[:120] + "..."
+	}
+	return text
+}
+
+func joinArgs(args []string) string {
+	out := ""
+	for i, a := range args {
+		if i > 0 {
+			out += " "
+		}
+		out += a
+	}
+	return out
+}
+
+// wait watches one launcher process to its end and records the
+// result: done (exit 0), failed (any other exit, or the launcher
+// failing), cancelled (Cancel asked for it), or timeout (the job's
+// timeout_sec ran out). Killing the launcher is what kills the
+// tree — the launcher's death closes the Job Object handle.
+func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *bytes.Buffer, scriptPath string) {
+	defer func() {
+		if scriptPath != "" {
+			_ = os.Remove(scriptPath)
+		}
+	}()
+	timeout := time.Duration(job.TimeoutSec) * time.Second
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	timer := time.NewTimer(timeout)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	timedOut := false
+	select {
+	case <-done:
+		timer.Stop()
+	case <-timer.C:
+		r.mu.Lock()
+		res.timingOut = true
+		r.mu.Unlock()
+		_ = cmd.Process.Kill()
+		<-done
+		timedOut = true
+	}
+	code := cmd.ProcessState.ExitCode()
+	out := combineOutput(stdout.String(), stderr.String())
+	r.mu.Lock()
+	cancelled := res.cancelling
+	r.mu.Unlock()
+	switch {
+	case timedOut:
+		r.finish(job, res, StatusTimeout, nil, out, false)
+		if r.audit != nil {
+			r.audit.Log(job.TokenID, audit.OpExecTimeout,
+				fmt.Sprintf("job %s timed out after %ds", job.ID, job.TimeoutSec), "timeout")
+		}
+	case cancelled:
+		r.finish(job, res, StatusCancelled, nil, out, false)
+		if r.audit != nil {
+			r.audit.Log(job.TokenID, audit.OpExecCancel, "job "+job.ID, "cancelled")
+		}
+	case code == 0:
+		r.finish(job, res, StatusDone, &code, out, false)
+		if r.audit != nil {
+			r.audit.Log(job.TokenID, audit.OpExecEnd,
+				fmt.Sprintf("job %s exit 0", job.ID), "done")
+		}
+	default:
+		failed := LauncherFailed(code, stderr.String())
+		r.finish(job, res, StatusFailed, &code, out, failed)
+		if r.audit != nil {
+			result := "failed"
+			if failed {
+				result = "launcher_error"
+			}
+			r.audit.Log(job.TokenID, audit.OpExecEnd,
+				fmt.Sprintf("job %s exit %d", job.ID, code), result)
+		}
+	}
+}
+
+// finish records a terminal result, drops the process handle, and
+// wakes pollers so a waiting caller sees
+// the job finish.
+func (r *Runner) finish(job *Job, res *Result, status string, code *int, output string, launcherError bool) {
+	r.mu.Lock()
+	res.Status = status
+	res.ExitCode = code
+	res.Output = output
+	res.LauncherError = launcherError
+	res.FinishedAt = time.Now().UTC()
+	delete(r.cmds, job.ID)
+	notify := r.notify
+	r.mu.Unlock()
+	if notify != nil {
+		notify()
+	}
+}
+
+// combineOutput joins stdout and stderr, capped at maxOutputBytes.
+func combineOutput(stdout, stderr string) string {
+	out := stdout
+	if stderr != "" {
+		out += stderr
+	}
+	if len(out) > maxOutputBytes {
+		out = out[:maxOutputBytes] + "\n[output truncated at 1 MiB]"
+	}
+	return out
+}
+
+// Get returns a snapshot of one job's result, or nil. While a
+// job runs, the snapshot's Output is the output so far, read
+// live from the stdout/stderr buffers; a finished job's Output
+// is the full output recorded by finish.
+func (r *Runner) Get(id string) *Result {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	res := r.results[id]
+	if res == nil {
+		return nil
+	}
+	snap := res.Snapshot()
+	if snap.Status == StatusRunning && res.stdout != nil {
+		snap.Output = combineOutput(res.stdout.String(), res.stderr.String())
+	}
+	return snap
+}
+
+// WaitTerminal blocks until the job reaches a terminal status or
+// the timeout passes, and returns the latest snapshot (nil when
+// the job does not exist).
+func (r *Runner) WaitTerminal(id string, timeout time.Duration) *Result {
+	deadline := time.Now().Add(timeout)
+	for {
+		if res := r.Get(id); res != nil {
+			if IsTerminal(res.Status) {
+				return res
+			}
+			if time.Now().After(deadline) {
+				return res
+			}
+		} else {
+			return nil
+		}
+		left := time.Until(deadline)
+		if left > 100*time.Millisecond {
+			left = 100 * time.Millisecond
+		}
+		if left <= 0 {
+			return r.Get(id)
+		}
+		time.Sleep(left)
+	}
+}
+
+// Cancel kills a running job's launcher; the Job Object then kills
+// the whole tree. It reports whether a running job was found. A
+// cancel that arrives before the launcher process exists is still
+// recorded: Start kills the launcher as soon as it registers, so
+// the cancel is never lost in the gap between "running" and spawn.
+func (r *Runner) Cancel(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	res, ok := r.results[id]
+	if !ok || res.Status != StatusRunning {
+		return false
+	}
+	res.cancelling = true
+	cmd := r.cmds[id]
+	if cmd == nil || cmd.Process == nil {
+		return true
+	}
+	_ = cmd.Process.Kill()
+	return true
+}
+
+// lockedBuffer is a bytes.Buffer safe for concurrent writes from
+// the launcher's stdout and stderr pipes.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}

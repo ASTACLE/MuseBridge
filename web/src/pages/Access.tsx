@@ -1,0 +1,261 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import {
+  getOnboardStatus,
+  listTools,
+  onboardServe,
+  type OnboardStatus,
+  setMode,
+  setToolTier,
+  type GatewayTool,
+  type Mode,
+  type ToolInfo,
+  type ToolTier,
+} from "@/lib/api";
+import { MODE_DESC, MODE_LABEL, TIER_LABEL, TOOL_DESC, TOOL_LABEL } from "@/lib/format";
+import { useStatus } from "@/lib/status";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/utils";
+
+/* Tool catalog, Claude-style: the gateway tools Muse can call are
+ * grouped read vs write, each row carries a plain-language
+ * description and a three-tier permission control （始终允许 /
+ * 需要批准 / 禁止）. "需要批准" means the call needs a fresh
+ * progress report and is highlighted live; approval itself happens
+ * in the Muse app. Below, the underlying 1MCP tools are listed
+ * read-only, grouped by backend. */
+const READ_TOOLS = ["report", "list", "read", "search"];
+
+export default function Access() {
+  const { activity, refresh } = useStatus();
+  const [gateway, setGateway] = useState<GatewayTool[] | null>(null);
+  const [, setTools] = useState<ToolInfo[]>([]);
+  const [error, setError] = useState("");
+  const [conn, setConn] = useState<OnboardStatus | null>(null);
+  const loadConn = () => getOnboardStatus().then(setConn).catch(() => {});
+  useEffect(() => {
+    loadConn();
+    const id = setInterval(loadConn, 5000);
+    return () => clearInterval(id);
+  }, []);
+  const act = async (url: string, ok: string) => {
+    try {
+      await fetch(url, { method: "POST" });
+      toast.success(ok);
+      loadConn();
+    } catch {
+      toast.error("操作失败");
+    }
+  };
+
+  const load = () => {
+    listTools()
+      .then((r) => {
+        setGateway(r.gateway);
+        setTools(r.tools);
+        setError("");
+      })
+      .catch((e) => setError(String(e)));
+  };
+  useEffect(load, []);
+
+  const mode = activity?.mode ?? "standard";
+  const changeMode = async (m: Mode) => {
+    try {
+      await setMode(m);
+      refresh();
+      toast.success(`已切换到${MODE_LABEL[m]}模式`);
+    } catch (e) {
+      toast.error(`切换失败：${e}`);
+    }
+  };
+  const changeTier = async (tool: string, tier: ToolTier) => {
+    setGateway((prev) =>
+      prev?.map((t) => (t.name === tool ? { ...t, tier } : t)) ?? prev,
+    );
+    try {
+      await setToolTier(tool, tier);
+      toast.success(`${TOOL_LABEL[tool]}：${TIER_LABEL[tier]}`);
+    } catch (e) {
+      toast.error(`设置失败：${e}`);
+      load();
+    }
+  };
+
+  const readTools = gateway?.filter((t) => READ_TOOLS.includes(t.name)) ?? [];
+  const writeTools =
+    gateway?.filter((t) => !READ_TOOLS.includes(t.name)) ?? [];
+
+  const ts = conn?.tailscale;
+  return (
+    <div className="flex flex-col gap-5">
+      <Card>
+        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+          <div className="font-medium">尾网接入（Tailscale）</div>
+          <div className="text-muted-foreground">
+            {!ts
+              ? "检查中…"
+              : !ts.installed
+                ? "没装 Tailscale，先装好并登录，Muse 才能通过内网连进来。"
+                : !ts.running
+                  ? "Tailscale 没在运行，打开它并登录。"
+                  : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
+          </div>
+          <div>
+            <Button variant="outline" size="sm" onClick={async () => {
+              try { await onboardServe(); toast.success("映射已挂好"); loadConn(); }
+              catch { toast.error("挂映射失败，确认 Tailscale 已登录"); }
+            }}>
+              重新挂载内网映射
+            </Button>
+          </div>
+          <div className="font-medium pt-2">1MCP 接入</div>
+          <div className="text-muted-foreground">
+            {conn?.mcp.reachable
+              ? `已连接，${conn.mcp.tools} 个工具`
+              : "未连接，点下面拉起打包的 1MCP"}
+            {conn?.mcp.upgrade === "running" && " · 正在升级…"}
+            {conn?.mcp.upgrade === "ok" && " · 上次升级完成"}
+            {conn?.mcp.upgrade?.startsWith("error") &&
+              ` · 升级失败：${conn.mcp.upgrade.slice(7)}`}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={() => act("/local/v1/mcp/restart", "已尝试拉起 1MCP")}>
+              拉起 / 重连 1MCP
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => act("/local/v1/mcp/upgrade", "升级已开始，稍等看状态")}>
+              升级 1MCP
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+
+      <Card>
+        <CardContent className="flex flex-wrap items-center gap-3 pt-4">
+          <div className="min-w-48 flex-1">
+            <div className="font-medium">审批强度</div>
+            <div className="text-sm text-muted-foreground">
+              {MODE_DESC[mode]}。批准本身在 Muse 里完成，这里管汇报和工具档位。
+            </div>
+          </div>
+          <Segmented
+            options={(Object.keys(MODE_LABEL) as Mode[]).map((m) => ({
+              value: m,
+              label: MODE_LABEL[m],
+            }))}
+            value={mode}
+            onChange={(v) => changeMode(v as Mode)}
+          />
+        </CardContent>
+      </Card>
+
+      {gateway === null && !error && <Skeleton className="h-40 w-full" />}
+      {error && (
+        <Card>
+          <CardContent className="pt-4 text-sm text-bad">
+            工具列表加载失败：{error}（1MCP 没连上时这里会空着）
+          </CardContent>
+        </Card>
+      )}
+
+      {gateway && (
+        <>
+          <ToolGroup
+            title="只读工具"
+            tools={readTools}
+            onTier={changeTier}
+          />
+          <ToolGroup
+            title="写入与执行工具"
+            tools={writeTools}
+            onTier={changeTier}
+          />
+        </>
+      )}
+
+    </div>
+  );
+}
+
+function ToolGroup({
+  title,
+  tools,
+  onTier,
+}: {
+  title: string;
+  tools: GatewayTool[];
+  onTier: (tool: string, tier: ToolTier) => void;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      <Card className="py-1">
+        <CardContent className="flex flex-col px-2 py-1">
+          {tools.map((t) => (
+            <div
+              key={t.name}
+              className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-accent/40"
+            >
+              <div className="min-w-56 flex-1">
+                <div className="flex items-center gap-2 font-medium">
+                  {TOOL_LABEL[t.name] ?? t.name}
+                  <span className="font-mono text-xs text-muted-foreground">
+                    {t.name}
+                  </span>
+                  {t.locked && <Badge variant="secondary">必须开启</Badge>}
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  {TOOL_DESC[t.name] ?? ""}
+                </div>
+              </div>
+              {t.locked ? (
+                <span className="text-sm text-muted-foreground">始终允许</span>
+              ) : (
+                <Segmented
+                  options={(Object.keys(TIER_LABEL) as ToolTier[]).map(
+                    (tier) => ({ value: tier, label: TIER_LABEL[tier] }),
+                  )}
+                  value={t.tier}
+                  onChange={(v) => onTier(t.name, v as ToolTier)}
+                />
+              )}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+    </section>
+  );
+}
+
+function Segmented({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div className="flex rounded-lg border bg-muted/50 p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          onClick={() => onChange(o.value)}
+          className={cn(
+            "rounded-md px-2.5 py-1 text-[13px] transition-colors",
+            value === o.value
+              ? "bg-background font-medium shadow-xs"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}

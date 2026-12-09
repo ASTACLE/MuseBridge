@@ -1,0 +1,252 @@
+package gateway
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/ASTACLE/MuseBridge/internal/activity"
+	"github.com/ASTACLE/MuseBridge/internal/audit"
+	"github.com/ASTACLE/MuseBridge/internal/config"
+	"github.com/ASTACLE/MuseBridge/internal/token"
+)
+
+// activity_handlers.go: the progress-report route Muse calls, and
+// the local activity/settings routes the floating window, dashboard
+// and tool catalog poll. Approval belongs to the Muse app; what
+// the gateway enforces is the report-or-no-call rule and tool tiers.
+
+// auditLog is a tiny helper so handlers record the security events
+// the design calls for without repeating the nil check.
+func (s *Server) auditLog(tokenID, op, detail, result string) {
+	if s.audit != nil {
+		s.audit.Log(tokenID, op, detail, result)
+	}
+}
+
+// recordCall appends one activity event for a gateway tool call.
+func (s *Server) recordCall(tok *token.Token, tool, target string, start time.Time, bytes int64, added, removed int, status string) {
+	s.recordCallTask(tok, "", tool, target, start, bytes, added, removed, status, "")
+}
+
+func (s *Server) recordCallTask(tok *token.Token, taskID, tool, target string, start time.Time, bytes int64, added, removed int, status, detail string) int64 {
+	return s.act.Record(activity.Event{
+		TokenID: tok.ID, TaskID: taskID, Tool: tool, Target: target, Bytes: bytes, Detail: detail,
+		LinesAdded: added, LinesRemoved: removed,
+		DurationMs: time.Since(start).Milliseconds(), Status: status,
+		Highlight: s.act.Tier(tool) == activity.TierAsk,
+	})
+}
+
+type reportRequest struct {
+	Project     string   `json:"project"`
+	Progress    int      `json:"progress"`
+	Doing       string   `json:"doing"`
+	Purpose     string   `json:"purpose"`
+	TaskID      string   `json:"task_id"`
+	Workspace   string   `json:"workspace"`
+	Plan        []string `json:"plan"`
+	CurrentStep int      `json:"current_step"`
+	DoneStep    int      `json:"done_step"`
+	Finish      bool     `json:"finish"`
+}
+
+// reportHandler answers POST /api/v1/report. Three shapes:
+//   - {project, workspace, plan, doing, purpose}: start a task,
+//     returns its task_id (write/exec calls must carry it).
+//   - {task_id, doing, purpose, current_step/done_step/finish}:
+//     update the task (step change, checklist tick, finish).
+//   - legacy {project, progress, doing, purpose}: plain report,
+//     unlocks read-only calls; write/exec still need a task_id.
+func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req reportRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Doing) == "" && !req.Finish {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error": "doing is required: say what you are doing right now",
+		})
+		return
+	}
+	rep := s.act.SetReport(activity.Report{
+		TokenID: tok.ID, Project: req.Project, Progress: req.Progress,
+		Doing: req.Doing, Purpose: req.Purpose,
+	})
+	out := map[string]any{
+		"ok": true, "progress": rep.Progress,
+		"report_ttl_min": int(s.act.ReportTTL().Minutes()),
+	}
+	switch {
+	case req.TaskID != "":
+		task, ok := s.act.UpdateTask(req.TaskID, req.Plan, req.CurrentStep, req.DoneStep, req.Doing, req.Purpose, req.Finish)
+		if !ok || task.TokenID != tok.ID {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "unknown task_id " + req.TaskID + ": report a plan to start a task and get a task_id",
+			})
+			return
+		}
+		out["task_id"] = task.ID
+		out["task"] = task
+		if dirs := s.act.TakeDirectives(task.ID); len(dirs) > 0 {
+			texts := make([]string, len(dirs))
+			for i, d := range dirs {
+				texts[i] = d.Text
+			}
+			out["user_directives"] = texts
+		}
+		if task.Status == activity.TaskPaused {
+			out["task_paused"] = true
+		}
+		if task.Status == activity.TaskStopped {
+			out["task_stopped"] = true
+		}
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok"})
+	case len(req.Plan) > 0 || req.Workspace != "":
+		task := s.act.StartTask(tok.ID, req.Project, req.Workspace, req.Plan, req.Doing, req.Purpose)
+		s.attachCheckpoint(tok, &task)
+		out["task_id"] = task.ID
+		out["task"] = task
+		if task.Warning != "" {
+			out["warning"] = task.Warning
+		}
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: "task started"})
+	default:
+		out["hint"] = "write/exec calls need a task_id: report with {project, workspace, plan:[...], doing, purpose} to start a task"
+		s.act.Record(activity.Event{TokenID: tok.ID, Tool: "report", Target: req.Doing, Status: "ok"})
+	}
+	s.auditLog(tok.ID, audit.OpReport, req.Project+" "+req.Doing, "ok")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// localActivityHandler answers GET /local/v1/activity: reports,
+// recent events and the last minute's transfer volume, for the
+// floating window and dashboard.
+func (s *Server) localActivityHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.act.Snapshot(300))
+}
+
+type settingsRequest struct {
+	Mode    string `json:"mode"`
+	Tool    string `json:"tool"`
+	Tier    string `json:"tier"`
+	RepoURL *string `json:"repo_url"`
+}
+
+// localSettingsHandler answers GET/POST /local/v1/settings: the
+// strictness mode and per-tool tiers. POST sets the mode (when
+// mode is given) or one tool's tier (when tool+tier are given).
+func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, s.act.Settings())
+	case http.MethodPost:
+		var req settingsRequest
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if req.Mode != "" && !s.act.SetMode(req.Mode) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "mode must be strict, standard or loose"})
+			return
+		}
+		if req.RepoURL != nil {
+			s.act.SetRepoURL(*req.RepoURL)
+		}
+		if req.Tool != "" && !s.act.SetTier(req.Tool, req.Tier) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown tool or tier (allow, ask, block)"})
+			return
+		}
+		writeJSON(w, http.StatusOK, s.act.Settings())
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// lineDiff counts added/removed lines between two texts with an LCS
+// diff, capped: very large files fall back to the line-count delta
+// so a write never pays quadratic time.
+func lineDiff(oldText, newText string) (added, removed int) {
+	oldLines := splitLines(oldText)
+	newLines := splitLines(newText)
+	if len(oldLines) > 2000 || len(newLines) > 2000 {
+		if d := len(newLines) - len(oldLines); d > 0 {
+			return d, 0
+		} else {
+			return 0, -d
+		}
+	}
+	// LCS length via rolling rows.
+	prev := make([]int, len(newLines)+1)
+	cur := make([]int, len(newLines)+1)
+	for i := 1; i <= len(oldLines); i++ {
+		for j := 1; j <= len(newLines); j++ {
+			if oldLines[i-1] == newLines[j-1] {
+				cur[j] = prev[j-1] + 1
+			} else if prev[j] >= cur[j-1] {
+				cur[j] = prev[j]
+			} else {
+				cur[j] = cur[j-1]
+			}
+		}
+		prev, cur = cur, prev
+		for j := range cur {
+			cur[j] = 0
+		}
+	}
+	common := prev[len(newLines)]
+	return len(newLines) - common, len(oldLines) - common
+}
+
+func splitLines(s string) []string {
+	if s == "" {
+		return nil
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	lines := strings.Split(s, "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+// localWindowMainHandler answers POST /local/v1/window/main: the
+// floating window's expand button. The shell does the showing.
+func (s *Server) localWindowMainHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.OpenMainWindow != nil {
+		s.OpenMainWindow()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// localPortHandler saves the gateway port for the next start
+// (Settings page). Takes effect on restart; startup also falls
+// back to nearby ports when the chosen one is busy.
+func (s *Server) localPortHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Port int `json:"port"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := config.SavePort(s.cfg.DataDir, req.Port); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "port": req.Port, "restart_required": true})
+}

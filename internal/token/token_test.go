@@ -1,0 +1,172 @@
+package token
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func testStore(t *testing.T) *Store {
+	t.Helper()
+	return NewStore(filepath.Join(t.TempDir(), "tokens.json"))
+}
+
+func TestCreateStoresHashOnly(t *testing.T) {
+	s := testStore(t)
+	tok, plaintext, err := s.Create("test-muse", Scopes{Search: true, Read: true}, []string{`D:\Workspace\Muse\MuseBridge-v03`})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if plaintext == "" || !strings.HasPrefix(plaintext, "mbt_") {
+		t.Fatalf("plaintext has wrong shape: %q", plaintext)
+	}
+	// The disk file must contain the hash but never the plaintext.
+	data, err := os.ReadFile(s.Path())
+	if err != nil {
+		t.Fatalf("read token file: %v", err)
+	}
+	if strings.Contains(string(data), plaintext) {
+		t.Fatalf("token file contains the plaintext")
+	}
+	if !strings.Contains(string(data), tok.Hash) {
+		t.Fatalf("token file does not contain the hash")
+	}
+	if tok.Hash == plaintext {
+		t.Fatalf("stored hash equals the plaintext")
+	}
+	// The plaintext authenticates; a wrong one does not.
+	got, err := s.Authenticate(plaintext)
+	if err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+	if got.ID != tok.ID {
+		t.Fatalf("Authenticate returned %s, want %s", got.ID, tok.ID)
+	}
+	if _, err := s.Authenticate("mbt_wrong"); err != ErrUnknownToken {
+		t.Fatalf("wrong token: got %v, want ErrUnknownToken", err)
+	}
+}
+
+func TestConstantTimeCompare(t *testing.T) {
+	tok := &Token{Hash: HashPlaintext("mbt_example")}
+	if !tok.Matches("mbt_example") {
+		t.Fatalf("matching plaintext did not match")
+	}
+	if tok.Matches("mbt_examplf") {
+		t.Fatalf("one-char-off plaintext matched")
+	}
+	if tok.Matches("") {
+		t.Fatalf("empty plaintext matched")
+	}
+}
+
+func TestScopesAndPaths(t *testing.T) {
+	tok := &Token{
+		Status: StatusActive,
+		Scopes: Scopes{Read: true},
+		Roots:  []string{`D:\Workspace\Muse\MuseBridge-v03`},
+	}
+	if !tok.AllowsOp(OpRead) {
+		t.Fatalf("read-only token should allow read")
+	}
+	if tok.AllowsOp(OpWrite) || tok.AllowsOp(OpSearch) || tok.AllowsOp(OpExec) {
+		t.Fatalf("read-only token allowed something else")
+	}
+	if !tok.AllowsPath(`D:\Workspace\Muse\MuseBridge-v03\version.txt`) {
+		t.Fatalf("path under the token root was refused")
+	}
+	if !tok.AllowsPath(`d:\workspace\muse\musebridge-v03\version.txt`) {
+		t.Fatalf("path check should be case-insensitive")
+	}
+	if tok.AllowsPath(`D:\Workspace\Muse\1mcp-lab\watchdog.log`) {
+		t.Fatalf("path outside the token root was allowed")
+	}
+	if tok.AllowsPath(`D:\Workspace\Muse\MuseBridge-v03-evil\version.txt`) {
+		t.Fatalf("sibling directory with a shared prefix was allowed")
+	}
+	tok.Status = StatusDisabled
+	if tok.AllowsOp(OpRead) {
+		t.Fatalf("disabled token allowed read")
+	}
+}
+
+func TestRotateInvalidatesOld(t *testing.T) {
+	s := testStore(t)
+	tok, oldPlain, err := s.Create("rot", Scopes{Read: true}, []string{`D:\Workspace\Muse`})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	_, newPlain, err := s.Rotate(tok.ID)
+	if err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+	if newPlain == oldPlain {
+		t.Fatalf("rotation returned the same plaintext")
+	}
+	if _, err := s.Authenticate(oldPlain); err != ErrUnknownToken {
+		t.Fatalf("old token after rotate: got %v, want ErrUnknownToken", err)
+	}
+	if _, err := s.Authenticate(newPlain); err != nil {
+		t.Fatalf("new token after rotate: %v", err)
+	}
+	data, _ := os.ReadFile(s.Path())
+	if strings.Contains(string(data), oldPlain) || strings.Contains(string(data), newPlain) {
+		t.Fatalf("token file contains a plaintext after rotate")
+	}
+}
+
+func TestDisableAndRevoke(t *testing.T) {
+	s := testStore(t)
+	tok, plaintext, err := s.Create("off", Scopes{Read: true}, []string{`D:\Workspace\Muse`})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if _, err := s.SetStatus(tok.ID, StatusDisabled); err != nil {
+		t.Fatalf("SetStatus: %v", err)
+	}
+	if _, err := s.Authenticate(plaintext); err != ErrTokenDisabled {
+		t.Fatalf("disabled token: got %v, want ErrTokenDisabled", err)
+	}
+	if _, err := s.SetStatus(tok.ID, StatusActive); err != nil {
+		t.Fatalf("re-enable: %v", err)
+	}
+	if _, err := s.Authenticate(plaintext); err != nil {
+		t.Fatalf("re-enabled token: %v", err)
+	}
+	if err := s.Revoke(tok.ID); err != nil {
+		t.Fatalf("Revoke: %v", err)
+	}
+	if _, err := s.Authenticate(plaintext); err != ErrUnknownToken {
+		t.Fatalf("revoked token: got %v, want ErrUnknownToken", err)
+	}
+	list, err := s.List()
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, p := range list {
+		if p.ID == tok.ID {
+			t.Fatalf("revoked token still listed")
+		}
+	}
+	data, _ := os.ReadFile(s.Path())
+	if strings.Contains(string(data), tok.ID) {
+		t.Fatalf("token file still contains the revoked token id")
+	}
+}
+
+func TestCreateValidation(t *testing.T) {
+	s := testStore(t)
+	if _, _, err := s.Create("", Scopes{Read: true}, []string{`D:\Workspace\Muse`}); err == nil {
+		t.Fatalf("empty name was accepted")
+	}
+	if _, _, err := s.Create("x", Scopes{}, []string{`D:\Workspace\Muse`}); err == nil {
+		t.Fatalf("all scopes off was accepted")
+	}
+	if _, _, err := s.Create("x", Scopes{Read: true}, nil); err == nil {
+		t.Fatalf("no roots was accepted")
+	}
+	if _, _, err := s.Create("x", Scopes{Read: true}, []string{`relative\path`}); err == nil {
+		t.Fatalf("relative root was accepted")
+	}
+}

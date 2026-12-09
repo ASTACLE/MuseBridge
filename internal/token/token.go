@@ -1,0 +1,133 @@
+// Package token is one token per Muse: create, rotate, disable,
+// revoke. The disk file stores only SHA-256 hashes; the plaintext is
+// shown once when a token is created or rotated and never again
+// (design doc section 1.5 and section 3 item 1). Comparison uses
+// constant-time comparison of the hashes, never == on strings.
+package token
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Status values for a token. Revoke deletes the token instead of
+// marking it: a revoked token is gone from disk entirely.
+const (
+	StatusActive   = "active"
+	StatusDisabled = "disabled"
+)
+
+// Token is one Muse's credential. Hash is the SHA-256 hex of the
+// plaintext token; the plaintext itself is never stored anywhere.
+type Token struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Hash      string    `json:"hash"`
+	Scopes    Scopes    `json:"scopes"`
+	Roots     []string  `json:"roots"`
+	Status    string    `json:"status"`
+	// Avatar is the account avatar as reported by Muse at knock
+	// time: a local filename under <data>/avatars/, or an https URL.
+	Avatar    string    `json:"avatar,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Public is the token as the local UI may show it: everything except
+// the hash. The hash never leaves the store, not even to the local UI.
+type Public struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Scopes    Scopes    `json:"scopes"`
+	Roots     []string  `json:"roots"`
+	Status    string    `json:"status"`
+	Avatar    string    `json:"avatar,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Public returns the token without its hash.
+func (t *Token) Public() Public {
+	roots := make([]string, len(t.Roots))
+	copy(roots, t.Roots)
+	return Public{
+		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
+		Status: t.Status, Avatar: t.Avatar, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+	}
+}
+
+// NewID returns a random token id ("tok_" + 16 hex chars).
+func NewID() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("random token id: %w", err)
+	}
+	return "tok_" + hex.EncodeToString(b[:]), nil
+}
+
+// GeneratePlaintext returns a fresh token plaintext ("mbt_" + 32
+// random bytes, base64url). The caller stores only its hash.
+func GeneratePlaintext() (string, error) {
+	var b [32]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", fmt.Errorf("random token: %w", err)
+	}
+	return "mbt_" + base64.RawURLEncoding.EncodeToString(b[:]), nil
+}
+
+// HashPlaintext returns the SHA-256 hex of the plaintext. This is the
+// only form of a token that ever reaches disk, logs, or API responses.
+func HashPlaintext(plaintext string) string {
+	sum := sha256.Sum256([]byte(plaintext))
+	return hex.EncodeToString(sum[:])
+}
+
+// Matches reports whether plaintext hashes to the token's stored hash.
+// The comparison is constant-time over the decoded hash bytes; the
+// plaintext itself is never compared with == and never logged.
+func (t *Token) Matches(plaintext string) bool {
+	sum := sha256.Sum256([]byte(plaintext))
+	want, err := hex.DecodeString(t.Hash)
+	if err != nil || len(want) != len(sum) {
+		return false
+	}
+	return subtle.ConstantTimeCompare(sum[:], want) == 1
+}
+
+// AllowsOp reports whether this token may perform op. A disabled
+// token allows nothing.
+func (t *Token) AllowsOp(op Op) bool {
+	return t.Status == StatusActive && t.Scopes.Allows(op)
+}
+
+// AllowsPath reports whether abs (already resolved through the path
+// guard) sits inside one of this token's allowed directory subtrees.
+// Comparison is case-insensitive, the way Windows paths are.
+func (t *Token) AllowsPath(abs string) bool {
+	for _, root := range t.Roots {
+		if insidePath(abs, root) {
+			return true
+		}
+	}
+	return false
+}
+
+// insidePath reports whether abs is base itself or below it, comparing
+// case-insensitively. Both paths must already be clean.
+func insidePath(abs, base string) bool {
+	abs = strings.TrimRight(abs, `\`)
+	base = strings.TrimRight(base, `\`)
+	if strings.EqualFold(abs, base) {
+		return true
+	}
+	if !strings.HasSuffix(base, `\`) {
+		base += `\`
+	}
+	return len(abs) > len(base) && strings.EqualFold(abs[:len(base)], base)
+}

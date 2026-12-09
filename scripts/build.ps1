@@ -1,0 +1,93 @@
+# build.ps1: build MuseBridge and assemble the clean delivery package.
+# Run from the repo root in PowerShell: scripts/build.ps1
+# Steps: pnpm install -> pnpm build (frontend) -> copy web/dist into
+# internal/gateway/dist (go:embed) -> go mod tidy -> embed the app
+# icon (rsrc) -> go build the process runner (launcher), the windowed
+# app, and the console app (dev only, same binary without the
+# windowsgui flag) -> assemble release/MuseBridge-<version>/ with
+# only the shippable files: musebridge.exe, musebridge-launcher.exe,
+# README.md, LICENSE, version.txt. The console build, sources, and
+# step evidence never enter the package.
+#
+# pnpm writes its build echo to stderr, and PowerShell 5.1 with
+# $ErrorActionPreference="Stop" treats that as a terminating
+# NativeCommandError even when pnpm succeeds. So the two pnpm calls
+# run with the preference temporarily at Continue, and the real
+# failure signal — pnpm's exit code — is checked by hand right
+# after each call instead of being trusted to stderr.
+$ErrorActionPreference = "Stop"
+
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+# The PC reaches the internet through the local proxy.
+$env:HTTPS_PROXY = "http://127.0.0.1:7890"
+$env:HTTP_PROXY = "http://127.0.0.1:7890"
+
+go version
+node --version
+pnpm --version
+
+Set-Location "$root\web"
+$ErrorActionPreference = "Continue"
+pnpm install
+if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit $LASTEXITCODE" }
+pnpm build
+if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit $LASTEXITCODE" }
+$ErrorActionPreference = "Stop"
+
+# Embed the frontend into the Go binary.
+$dist = "$root\internal\gateway\dist"
+if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
+Copy-Item "$root\web\dist" $dist -Recurse
+
+Set-Location $root
+go mod tidy
+if ($LASTEXITCODE -ne 0) { throw "go mod tidy failed ($LASTEXITCODE)" }
+
+# Embed the app icon into musebridge.exe (window, taskbar, and file
+# icon). rsrc turns cmd/musebridge/musebridge.ico into a .syso the Go
+# linker picks up from the main package directory. The .syso is a
+# build artifact (gitignored); the .ico is the checked-in source.
+$rsrc = Join-Path $env:USERPROFILE "go\bin\rsrc.exe"
+if (-not (Test-Path $rsrc)) {
+    $cmd = Get-Command rsrc -ErrorAction SilentlyContinue
+    if ($cmd) { $rsrc = $cmd.Source }
+}
+if (-not (Test-Path $rsrc)) {
+    throw "rsrc not found; install it once with: go install github.com/akavel/rsrc@latest"
+}
+& $rsrc -ico "$root\cmd\musebridge\musebridge.ico" -o "$root\cmd\musebridge\rsrc.syso"
+if ($LASTEXITCODE -ne 0) { throw "rsrc failed ($LASTEXITCODE)" }
+
+go build -o musebridge-launcher.exe ./cmd/launcher
+if ($LASTEXITCODE -ne 0) { throw "go build launcher failed ($LASTEXITCODE)" }
+go build -ldflags "-H windowsgui" -o musebridge.exe ./cmd/musebridge
+if ($LASTEXITCODE -ne 0) { throw "go build gui failed ($LASTEXITCODE)" }
+go build -o musebridge-console.exe ./cmd/musebridge
+if ($LASTEXITCODE -ne 0) { throw "go build console failed ($LASTEXITCODE)" }
+Write-Host "built musebridge-launcher.exe, musebridge.exe, musebridge-console.exe (dev)"
+
+# Assemble the clean delivery package. Only shippable files go in;
+# the console build and everything else stay in the dev tree.
+$version = (Get-Content "$root\version.txt" -Raw).Trim()
+$pkg = "$root\release\MuseBridge-$version"
+if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
+New-Item -ItemType Directory -Path $pkg -Force | Out-Null
+Copy-Item "$root\musebridge.exe" $pkg
+Copy-Item "$root\musebridge-launcher.exe" $pkg
+Copy-Item "$root\README.md" $pkg
+Copy-Item "$root\LICENSE" $pkg
+Copy-Item "$root\version.txt" $pkg
+# Bundle the slim 1MCP (agent + filesystem server + node runtime)
+# so a fresh user installs nothing else. Built once into
+# bundle-staging/1mcp by scripts/bundle-1mcp.ps1.
+$bundle = "$root\bundle-staging\1mcp"
+if (Test-Path "$bundle\node.exe") {
+  Copy-Item $bundle "$pkg\1mcp" -Recurse
+  Write-Host "bundled slim 1MCP from $bundle"
+} else {
+  throw "bundled 1MCP missing at $bundle - run scripts/bundle-1mcp.ps1 first; refusing to assemble a package without its engine"
+}
+Write-Host "package assembled: $pkg"
+Get-ChildItem $pkg | Select-Object Name, @{N='KB';E={[math]::Round($_.Length/1KB)}} | Format-Table -HideTableHeaders | Out-String | Write-Host

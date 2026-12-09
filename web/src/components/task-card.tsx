@@ -1,0 +1,521 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CircleIcon,
+  EyeIcon,
+  FilePenIcon,
+  LoaderIcon,
+  PauseIcon,
+  PlayIcon,
+  SearchIcon,
+  SquareIcon,
+  TerminalIcon,
+  Undo2Icon,
+  WrenchIcon,
+} from "lucide-react";
+import {
+  controlTask,
+  getTaskChanges,
+  retryCheckpoint,
+  undoTask,
+  type ActivityEvent,
+  type TaskChange,
+  type TaskInfo,
+} from "@/lib/api";
+import { timeAgo } from "@/lib/format";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+/* Feedback stream (2026-12-09, Codex/Claude style): a task reads
+ * as a narrative ledger, not a dashboard card. Header "已处理
+ * X分Y秒", the agent's purpose reports as human sentences, action
+ * groups folded into grey summary lines （已探索 N 个文件 / 已运行
+ * N 条命令 / N 个文件已更改 +a -b), plan as a quiet checklist
+ * section, and a steering bar at the bottom （纠偏 / 暂停 / 停止）. */
+
+export function useNow(intervalMs = 1000): number {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(t);
+  }, [intervalMs]);
+  return now;
+}
+
+function elapsed(task: TaskInfo, toMs: number): string {
+  let ms = toMs - new Date(task.started_at).getTime() - (task.paused_total_ms ?? 0);
+  if (task.paused_at) ms -= toMs - new Date(task.paused_at).getTime();
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  if (sec < 60) return `${sec} 秒`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} 分 ${sec % 60} 秒`;
+  return `${Math.floor(min / 60)} 小时 ${min % 60} 分`;
+}
+
+const SUMMARY: Record<string, (n: number) => string> = {
+  read: (n) => `已探索 ${n} 个文件`,
+  search: (n) => `已搜索 ${n} 次`,
+  write: (n) => `已写入 ${n} 个文件`,
+  command: (n) => `已运行 ${n} 条命令`,
+  other: (n) => `已调用 ${n} 个工具`,
+};
+
+const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
+  read: EyeIcon,
+  search: SearchIcon,
+  write: FilePenIcon,
+  command: TerminalIcon,
+  other: WrenchIcon,
+};
+
+type StreamItem =
+  | { kind: "narration"; key: string; text: string; at: string }
+  | { kind: "directive"; key: string; text: string; at: string }
+  | { kind: "blocked"; key: string; e: ActivityEvent }
+  | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
+
+function buildStream(events: ActivityEvent[]): StreamItem[] {
+  const chronological = [...events].sort((a, b) => a.id - b.id);
+  const items: StreamItem[] = [];
+  for (const e of chronological) {
+    if (e.tool === "report") {
+      items.push({ kind: "narration", key: String(e.id), text: e.target, at: e.at });
+      continue;
+    }
+    if (e.category === "directive" || e.tool === "directive") {
+      items.push({ kind: "directive", key: String(e.id), text: e.target, at: e.at });
+      continue;
+    }
+    if (e.status === "blocked") {
+      items.push({ kind: "blocked", key: String(e.id), e });
+      continue;
+    }
+    const category = e.category ?? "other";
+    const last = items[items.length - 1];
+    if (last?.kind === "group" && last.category === category) {
+      last.events.push(e);
+    } else {
+      items.push({ kind: "group", key: String(e.id), category, events: [e] });
+    }
+  }
+  return items;
+}
+
+function EventDetail({ e }: { e: ActivityEvent }) {
+  return (
+    <div className="py-0.5">
+      <div className="flex items-center gap-2 text-[13px]">
+        <span
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            e.status === "ok" ? "bg-ok" : e.status === "running" ? "bg-primary animate-pulse" : "bg-bad",
+          )}
+        />
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={e.detail || e.target}>
+          {e.target}
+          {e.detail ? ` · ${e.detail}` : ""}
+        </span>
+        {(e.lines_added || e.lines_removed) ? (
+          <span className="shrink-0 text-xs tabular-nums">
+            <span className="text-ok">+{e.lines_added ?? 0}</span>{" "}
+            <span className="text-bad">-{e.lines_removed ?? 0}</span>
+          </span>
+        ) : null}
+        <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
+      </div>
+      {e.output && (
+        <pre className="mt-1 ml-3.5 max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+          {e.output}
+        </pre>
+      )}
+    </div>
+  );
+}
+
+function GroupLine({ category, events }: { category: string; events: ActivityEvent[] }) {
+  const runningCmd = category === "command" && events.some((e) => e.status === "running");
+  const [open, setOpen] = useState(false);
+  const shown = open || runningCmd;
+  const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
+  const running = events.some((e) => e.status === "running");
+  const label = running && category === "command"
+    ? `正在运行命令…`
+    : (SUMMARY[category] ?? SUMMARY.other)(events.length);
+  return (
+    <div>
+      <button
+        className="flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-sm text-foreground/70 hover:bg-muted/50"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Icon className="size-4 shrink-0" />
+        <span className={cn(running && "text-foreground")}>{label}</span>
+        <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
+      </button>
+      {shown && (
+        <div className="ml-2 border-l pl-3">
+          {events.map((e) => (
+            <EventDetail key={e.id} e={e} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const TOOL_CN: Record<string, string> = {
+  write: "写入文件", mkdir: "建目录", exec: "运行命令",
+  read: "读取文件", list: "列目录", search: "搜索",
+};
+
+function blockedText(e: ActivityEvent): string {
+  const what = TOOL_CN[e.tool] ?? "一次操作";
+  const d = e.detail || "";
+  const why = d.includes("claimed")
+    ? "另一个任务正在写同一个文件"
+    : d.includes("paused")
+      ? "任务已被你暂停"
+      : d.includes("stopped")
+        ? "任务已被你停止"
+        : d.includes("directive") || d.includes("纠偏")
+          ? "先送达你的纠偏指令"
+          : d.includes("task")
+            ? "它还没报计划领任务"
+            : "不符合当前规则";
+  return `已拦下${what}：${why}。`;
+}
+
+function splitDiff(diff: string): { path: string; body: string }[] {
+  if (!diff) return [];
+  const parts = diff.split(/(?=^diff --git )/m).filter(Boolean);
+  return parts.map((body) => {
+    const m = body.match(/^diff --git a\/(.+?) b\//m);
+    return { path: m ? m[1] : "diff", body };
+  });
+}
+
+function Changes({ task }: { task: TaskInfo }) {
+  const [changes, setChanges] = useState<TaskChange[] | null>(null);
+  const [diff, setDiff] = useState("");
+  const [open, setOpen] = useState(false);
+  const [openFile, setOpenFile] = useState<string>("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const loadedFor = useRef("");
+
+  const load = async () => {
+    setBusy(true);
+    try {
+      const res = await getTaskChanges(task.id);
+      setChanges(res.changes);
+      setDiff(res.diff ?? "");
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "读取改动失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (task.checkpoint?.undoable && loadedFor.current !== task.id + task.last_activity_at) {
+      loadedFor.current = task.id + task.last_activity_at;
+      void load();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [task.id, task.last_activity_at, task.checkpoint?.undoable]);
+
+  if (!task.checkpoint?.undoable) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="text-[13px] text-foreground/70">
+          {task.checkpoint?.note ?? "未留存档点，改动不可撤销。"}
+          {" "}现在补留的话，存档点是此刻的状态，之后撤销只退回补留这一刻，退不回任务开始前。
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const res = await retryCheckpoint(task.id);
+              setMsg(res.ok ? "存档点补上了：撤销将退回补留这一刻（不是任务开始前）。" : res.note ?? "还是没留上，稍后再试。");
+              if (res.ok) await load();
+            } catch {
+              setMsg("重试失败，稍后再试。");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          现在补留存档点
+        </Button>
+        {msg && <p className="text-xs">{msg}</p>}
+      </div>
+    );
+  }
+  const added = (changes ?? []).reduce((a, c) => a + c.added, 0);
+  const removed = (changes ?? []).reduce((a, c) => a + c.removed, 0);
+  const files = splitDiff(diff);
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] text-muted-foreground hover:bg-muted/50"
+          onClick={() => { setOpen((v) => !v); if (!open) void load(); }}
+        >
+          <FilePenIcon className="size-3.5" />
+          {changes === null
+            ? "查看文件改动"
+            : changes.length === 0
+              ? "暂无文件改动"
+              : `${changes.length} 个文件已更改`}
+          {changes && changes.length > 0 && (
+            <span className="tabular-nums">
+              <span className="text-ok">+{added}</span> <span className="text-bad">-{removed}</span>
+            </span>
+          )}
+          <ChevronRightIcon className={cn("size-3 transition-transform", open && "rotate-90")} />
+        </button>
+        {changes !== null && changes.length > 0 && (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={async () => {
+            const active = task.status === "running" || task.status === "paused";
+            const warn = active
+              ? "任务还在运行。撤销会先停止这个任务，再把文件退回任务开始前。确定吗？"
+              : "把文件退回任务开始前的状态？";
+            if (!window.confirm(warn)) return;
+            setBusy(true);
+            try {
+              if (active) await controlTask(task.id, "stop");
+              await undoTask(task.id);
+              setMsg("已退回任务开始前。");
+              await load();
+            } catch (err) {
+              setMsg(err instanceof Error ? err.message : "撤销失败");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <Undo2Icon className="size-3.5" /> 撤销
+        </Button>
+        )}
+      </div>
+      {msg && <p className="text-xs">{msg}</p>}
+      {open && changes && (
+        <div className="flex flex-col">
+          {changes.map((c) => {
+            const fileDiff = files.find((f) => f.path === c.path || f.path.endsWith(c.path));
+            return (
+              <div key={c.path}>
+                <button
+                  className="flex w-full items-center gap-2 px-1 py-0.5 text-left text-[13px] hover:bg-muted/50"
+                  onClick={() => setOpenFile(openFile === c.path ? "" : c.path)}
+                >
+                  <span className="min-w-0 flex-1 truncate font-mono text-xs">{c.path}</span>
+                  {c.new && <span className="text-xs text-ok">新建</span>}
+                  <span className="text-xs tabular-nums">
+                    <span className="text-ok">+{c.added}</span> <span className="text-bad">-{c.removed}</span>
+                  </span>
+                </button>
+                {openFile === c.path && fileDiff && (
+                  <pre className="max-h-80 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                    {fileDiff.body}
+                  </pre>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ControlBar({ task }: { task: TaskInfo }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const act = async (action: "directive" | "pause" | "resume" | "stop") => {
+    setBusy(true);
+    setMsg("");
+    try {
+      await controlTask(task.id, action, text.trim());
+      if (action === "directive") {
+        setText("");
+        setMsg("纠偏已排队：等它下次汇报进度或调用工具时会被强制拦下送达，在那之前它还不知道。");
+      }
+    } catch (err) {
+      setMsg(err instanceof Error ? err.message : "操作失败");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (task.status === "done" || task.status === "stopped") return null;
+  return (
+    <div className="flex flex-col gap-1.5 border-t pt-3">
+      <div className="flex items-center gap-2">
+        <input
+          className="min-w-0 flex-1 rounded-full border bg-background px-3.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+          placeholder="要求后续变更，或纠偏…"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && text.trim()) void act("directive");
+          }}
+        />
+        <Button size="sm" disabled={busy || !text.trim()} onClick={() => void act("directive")}>
+          发送
+        </Button>
+        {task.status === "paused" ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("resume")}>
+            <PlayIcon className="size-3.5" /> 恢复
+          </Button>
+        ) : (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("pause")}>
+            <PauseIcon className="size-3.5" /> 暂停
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm("停止这个任务？后续写文件/跑命令会被拒绝。")) void act("stop");
+          }}
+        >
+          <SquareIcon className="size-3.5" /> 停止
+        </Button>
+      </div>
+      {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      {(task.directives?.length ?? 0) > 0 && (
+        <p className="text-xs text-warn">
+          有 {task.directives!.length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function TaskCard({
+  task,
+  events,
+  now,
+  compact = false,
+}: {
+  task: TaskInfo;
+  events: ActivityEvent[];
+  now: number;
+  compact?: boolean;
+}) {
+  const lastAgeSec = Math.floor((now - new Date(task.last_activity_at).getTime()) / 1000);
+  const silent = task.status === "running" && lastAgeSec > 60;
+  const endMs = task.finished_at ? new Date(task.finished_at).getTime() : now;
+  const doneCount = task.plan.filter((s) => s.status === "done").length;
+  const stream = buildStream(events);
+  const statusWord =
+    task.status === "done" ? "已完成"
+    : task.status === "stopped" ? "已停止"
+    : task.status === "paused" ? "已暂停"
+    : "正在处理";
+  return (
+    <section className="flex flex-col gap-2 px-1 py-2">
+      <div className="flex items-baseline gap-3">
+        <h2 className="text-2xl font-semibold tracking-tight">
+          {task.status === "running" && !silent
+            ? `正在处理 ${elapsed(task, endMs)}`
+            : `已处理 ${elapsed(task, endMs)}`}
+        </h2>
+        <span className="min-w-0 truncate text-sm text-foreground/70">
+          {task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务"}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-foreground/70">
+        <span>
+          {statusWord}
+          {task.status === "paused" && "（时长已冻结，恢复后继续计）"}
+          {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
+          {task.waiting && ` · 等待中：${task.waiting}`}
+        </span>
+        {silent && (
+          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">
+            超过 1 分钟没动静，可能卡住了
+          </span>
+        )}
+      </div>
+
+      {task.warning && <p className="rounded-md bg-warn-bg/60 px-2 py-1 text-xs">{task.warning}</p>}
+
+      {compact ? (
+        <p className="truncate text-sm">
+          {task.doing || "（未汇报）"}
+          {task.plan.length > 0 && (
+            <span className="ml-2 text-xs text-muted-foreground">{doneCount}/{task.plan.length} 步</span>
+          )}
+        </p>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1">
+            {stream.length === 0 && (
+              <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
+            )}
+            {stream.map((item) => {
+              switch (item.kind) {
+                case "narration":
+                  return (
+                    <p key={item.key} className="py-1 text-sm leading-relaxed">
+                      {item.text}
+                    </p>
+                  );
+                case "directive":
+                  return (
+                    <p key={item.key} className="py-1 text-sm">
+                      <span className="mr-1.5 rounded bg-warn-bg px-1.5 py-0.5 text-xs">你的指令</span>
+                      {item.text}
+                    </p>
+                  );
+                case "blocked":
+                  return (
+                    <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-[13px]">
+                      {blockedText(item.e)}
+                    </p>
+                  );
+                case "group":
+                  return <GroupLine key={item.key} category={item.category} events={item.events} />;
+              }
+            })}
+          </div>
+
+          {task.plan.length > 0 && (
+            <ol className="flex flex-col gap-0.5 border-t pt-2.5">
+              {task.plan.map((step, i) => (
+                <li key={i} className="flex items-center gap-2 text-[13px]">
+                  {step.status === "done" ? (
+                    <CheckIcon className="size-3.5 shrink-0 text-ok" />
+                  ) : step.status === "in_progress" ? (
+                    <LoaderIcon className="size-3.5 shrink-0 animate-spin text-primary" />
+                  ) : (
+                    <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
+                  )}
+                  <span className={cn(step.status === "done" && "text-muted-foreground line-through")}>
+                    {step.title}
+                  </span>
+                </li>
+              ))}
+              <li className="pl-5.5 text-xs text-muted-foreground">
+                {doneCount}/{task.plan.length} 步
+              </li>
+            </ol>
+          )}
+
+          <Changes task={task} />
+          <ControlBar task={task} />
+        </>
+      )}
+    </section>
+  );
+}

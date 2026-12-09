@@ -1,0 +1,144 @@
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { useStatus } from "@/lib/status";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { MODE_DESC, MODE_LABEL } from "@/lib/format";
+import { Card, CardContent } from "@/components/ui/card";
+
+/* Settings: real facts only, no fake switches. Mode and tool tiers
+ * live on the Tools page; theme lives in the header toggle. */
+export default function Settings() {
+  const { connection, activity } = useStatus();
+  const [port, setPort] = useState("");
+  const [repo, setRepo] = useState("");
+  useEffect(() => {
+    fetch("/local/v1/settings").then((r) => r.json())
+      .then((d) => setRepo(d.repo_url ?? "")).catch(() => {});
+  }, []);
+  const saveRepo = async () => {
+    const r = await fetch("/local/v1/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repo_url: repo.trim() }),
+    });
+    if (r.ok) toast.success(repo.trim() ? "已保存，添加账号时会让 Muse 读仓库里的接入说明" : "已清空，添加账号时用内置的简短步骤");
+    else toast.error("保存失败");
+  };
+  const savePort = async () => {
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1024 || n > 65535) {
+      toast.error("端口填 1024–65535 之间的数字");
+      return;
+    }
+    const r = await fetch("/local/v1/settings/port", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ port: n }),
+    });
+    if (r.ok) toast.success(`已保存，重启 MuseBridge 后用 ${n} 端口`);
+    else toast.error("保存失败");
+  };
+
+  const rows: [string, string][] = [
+    ["版本", connection?.version ?? "…"],
+    ["接口版本", connection?.api_version ?? "…"],
+    ["网关地址", connection?.gateway_addr ?? "…"],
+    ["数据目录", connection?.data_dir ?? "…"],
+    ["工作区", connection?.roots.join("、") ?? "…"],
+    [
+      "1MCP",
+      connection
+        ? connection.mcp.reachable
+          ? `已连接，${connection.mcp.tools ?? 0} 个工具`
+          : `未连接${connection.mcp.error ? "：" + connection.mcp.error : ""}`
+        : "…",
+    ],
+    [
+      "审批强度",
+      activity
+        ? `${MODE_LABEL[activity.mode]}（${MODE_DESC[activity.mode]}，在工具页改）`
+        : "…",
+    ],
+  ];
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Card>
+        <CardContent className="flex flex-col pt-4">
+          {rows.map(([k, v]) => (
+            <div
+              key={k}
+              className="flex gap-4 border-b py-2.5 text-sm last:border-0"
+            >
+              <span className="w-24 shrink-0 text-muted-foreground">{k}</span>
+              <span className="min-w-0 font-mono break-all">{v}</span>
+            </div>
+          ))}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+          <div className="font-medium">网关端口</div>
+          <p className="text-muted-foreground">
+            现在用的是 {connection?.gateway_addr ?? "…"}。端口被别的程序占了可以改一个，保存后重启生效；启动时端口被占也会自动往后找空闲的。
+          </p>
+          <div className="flex gap-2">
+            <Input
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+              placeholder="比如 18081"
+              className="w-36"
+              inputMode="numeric"
+            />
+            <Button variant="outline" onClick={savePort}>
+              保存端口
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+          <div className="font-medium">接入说明仓库</div>
+          <p className="text-muted-foreground">
+            项目仓库发布后把地址填这里，添加账号时只给 Muse 一句话，让它读仓库里的
+            ONBOARDING.md 照着接入。留空则用内置的简短步骤。
+          </p>
+          <div className="flex gap-2">
+            <Input value={repo} onChange={(e) => setRepo(e.target.value)}
+              placeholder="比如 https://github.com/ASTACLE/MuseBridge" className="max-w-md" />
+            <Button variant="outline" onClick={saveRepo}>保存</Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-1.5 pt-4 text-sm">
+          <div className="font-medium">窗口与托盘</div>
+          <p className="text-muted-foreground">
+            关掉窗口不会退出程序，托盘还留着。点托盘图标看小浮窗（连接状态、Muse
+            的进度和正在干什么），右键托盘可以打开大窗口或退出。
+          </p>
+          <p className="text-muted-foreground">
+            开机自启和通知还没有后端，所以这里不放假开关。
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-1.5 pt-4 text-sm">
+          <div className="font-medium">关于</div>
+          <p className="text-muted-foreground">
+            MuseBridge 把任意一个 Muse 账号连到这台电脑：Tailscale
+            是私密通道，网关是唯一的门，1MCP 是本地的手。批准在 Muse
+            里完成；网关管账号、授权目录、工具档位和强制汇报。
+          </p>
+          <p className="text-muted-foreground">
+            字体：HarmonyOS Sans SC（华为，免费商用）、Inter、JetBrains Mono。
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

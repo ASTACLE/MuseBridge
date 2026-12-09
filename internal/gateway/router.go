@@ -1,0 +1,144 @@
+package gateway
+
+import (
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"strings"
+
+	"github.com/ASTACLE/MuseBridge/internal/config"
+	"github.com/ASTACLE/MuseBridge/internal/token"
+)
+
+// registerRoutes wires the route table: health (unauthenticated, it
+// returns only ok and the API version), the progress-report route
+// (any valid token; it is the bootstrap for the report-or-no-call
+// rule), the file/exec gateway behind token auth + operation switch
+// + tool tier + fresh report, the local routes under /local/v1/
+// (never under /api/v1/: a Muse asking /api/v1/ for token
+// management gets 404), and the embedded frontend.
+func (s *Server) registerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/health", healthHandler)
+	mux.HandleFunc("/api/v1/report", s.requireAuth(s.reportHandler))
+	mux.HandleFunc("/api/v1/roots", s.requireAuth(s.rootsHandler))
+	mux.HandleFunc("/api/v1/list", s.requireOp(token.OpRead, "list", s.listHandler))
+	mux.HandleFunc("/api/v1/read", s.requireOp(token.OpRead, "read", s.readHandler))
+	mux.HandleFunc("/api/v1/write", s.requireOp(token.OpWrite, "write", s.writeHandler))
+	mux.HandleFunc("/api/v1/mkdir", s.requireOp(token.OpWrite, "mkdir", s.mkdirHandler))
+	mux.HandleFunc("/api/v1/search", s.requireOp(token.OpSearch, "search", s.searchHandler))
+	mux.HandleFunc("/api/v1/exec", s.requireOp(token.OpExec, "exec", s.execSubmitHandler))
+	// Checking and cancelling a running job only need a valid
+	// token with the exec switch: cancel is a safety control and
+	// must not be trapped by tool tiers or a stale report.
+	mux.HandleFunc("/api/v1/exec/{job_id}", s.requireScope(token.OpExec, s.execGetHandler))
+	mux.HandleFunc("/api/v1/exec/{job_id}/cancel", s.requireScope(token.OpExec, s.execCancelHandler))
+	mux.HandleFunc("/local/v1/tokens", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			s.tokensListHandler(w, r)
+		case http.MethodPost:
+			s.tokensCreateHandler(w, r)
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	})
+	mux.HandleFunc("/local/v1/tokens/{id}/rotate", s.tokensRotateHandler)
+	mux.HandleFunc("/local/v1/tokens/{id}/disable", s.tokensDisableHandler)
+	mux.HandleFunc("/local/v1/tokens/{id}/enable", s.tokensEnableHandler)
+	mux.HandleFunc("/local/v1/tokens/{id}/revoke", s.tokensRevokeHandler)
+	// Local console routes: the machine's own UI only, no Bearer
+	// token. Exec runs under a token picked by name; files stay
+	// inside the roots; logs are read-only; activity/settings feed
+	// the floating window and the tool catalog.
+	mux.HandleFunc("/local/v1/exec", s.localExecSubmitHandler)
+	mux.HandleFunc("/local/v1/exec/{job_id}", s.localExecGetHandler)
+	mux.HandleFunc("/local/v1/exec/{job_id}/cancel", s.localExecCancelHandler)
+	mux.HandleFunc("/local/v1/jobs", s.localJobsHandler)
+	mux.HandleFunc("/local/v1/logs", s.localLogsHandler)
+	mux.HandleFunc("/local/v1/files/list", s.localFilesListHandler)
+	mux.HandleFunc("/local/v1/files/read", s.localFilesReadHandler)
+	mux.HandleFunc("/local/v1/files/search", s.localFilesSearchHandler)
+	mux.HandleFunc("/local/v1/tools", s.localToolsHandler)
+	mux.HandleFunc("/local/v1/connection", s.localConnectionHandler)
+	mux.HandleFunc("/local/v1/activity", s.localActivityHandler)
+	mux.HandleFunc("/local/v1/tasks/{id}/changes", s.localTaskChangesHandler)
+	mux.HandleFunc("/local/v1/tasks/{id}/undo", s.localTaskUndoHandler)
+	mux.HandleFunc("/local/v1/tasks/{id}/control", s.localTaskControlHandler)
+	mux.HandleFunc("/local/v1/tasks/{id}/checkpoint", s.localTaskCheckpointHandler)
+	mux.HandleFunc("/local/v1/tasks/{id}", s.localTaskDeleteHandler)
+	mux.HandleFunc("/local/v1/tasks-clear-finished", s.localTasksClearFinishedHandler)
+	mux.HandleFunc("/local/v1/settings", s.localSettingsHandler)
+	mux.HandleFunc("/local/v1/settings/port", s.localPortHandler)
+	mux.HandleFunc("/local/v1/window/main", s.localWindowMainHandler)
+	mux.HandleFunc("/local/v1/connect-file", s.localConnectFileHandler)
+	mux.HandleFunc("/local/v1/pairing", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			s.localPairingListHandler(w, r)
+		} else {
+			s.localPairingCreateHandler(w, r)
+		}
+	})
+	mux.HandleFunc("/local/v1/accounts", s.accountsListHandler)
+	mux.HandleFunc("/local/v1/accounts/add", s.accountsAddHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/update", s.accountsUpdateHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/disable", s.tokensDisableHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/enable", s.tokensEnableHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/remove", s.tokensRevokeHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/avatar", s.accountAvatarHandler)
+	mux.HandleFunc("/local/v1/pairing/{id}/approve", s.localPairingDecideHandler)
+	mux.HandleFunc("/local/v1/pairing/{id}/reject", s.localPairingDecideHandler)
+	mux.HandleFunc("/api/v1/pairing/exchange", s.pairingExchangeHandler)
+	mux.HandleFunc("/local/v1/plugins", s.localPluginsHandler)
+	mux.HandleFunc("/local/v1/plugins/install", s.localPluginInstallHandler)
+	mux.HandleFunc("/local/v1/plugins/toggle", s.localPluginToggleHandler)
+	mux.HandleFunc("/local/v1/plugins/remove", s.localPluginRemoveHandler)
+	mux.HandleFunc("/local/v1/market", s.localMarketHandler)
+	mux.HandleFunc("/local/v1/market/switch", s.localMarketSwitchHandler)
+	mux.HandleFunc("/local/v1/market/test", s.localMarketTestHandler)
+	mux.HandleFunc("/local/v1/mcp/upgrade", s.localMCPUpgradeHandler)
+	mux.HandleFunc("/local/v1/mcp/restart", s.localMCPRestartHandler)
+	mux.HandleFunc("/local/v1/onboard/status", s.localOnboardStatusHandler)
+	mux.HandleFunc("/local/v1/onboard/serve", s.localOnboardServeHandler)
+	mux.HandleFunc("/local/v1/onboard/token", s.localOnboardTokenHandler)
+	mux.HandleFunc("/local/v1/onboard/verify", s.localOnboardVerifyHandler)
+	mux.HandleFunc("/local/v1/onboard/autostart", s.localOnboardAutostartHandler)
+	mux.HandleFunc("/local/v1/onboard/done", s.localOnboardDoneHandler)
+	mux.HandleFunc("/", frontendHandler)
+}
+
+// healthHandler answers GET /api/v1/health with ok and the API version.
+// It exposes no directories, tokens, or machine details.
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"version": config.APIVersion,
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// frontendHandler serves the embedded React build. Unknown paths fall
+// back to index.html so client-side navigation keeps working; /api/*
+// paths that do not exist stay 404 instead.
+func frontendHandler(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		http.NotFound(w, r)
+		return
+	}
+	path := strings.TrimPrefix(r.URL.Path, "/")
+	if path == "" {
+		path = "index.html"
+	}
+	if _, err := fs.Stat(frontendFS, path); err != nil {
+		r.URL.Path = "/index.html"
+	}
+	fileServer.ServeHTTP(w, r)
+}

@@ -1,0 +1,65 @@
+# MuseBridge
+
+把个人 Muse 连到 Windows 电脑的桌面程序。核心三件事：**看得见**
+（Muse 在干什么、哪一步、改了什么）、**连得稳**（断了自动恢复）、
+**传得快**（git 同步代替传文件）。批准在 Muse 里完成；MuseBridge
+管账号、授权目录、工具开关和强制汇报。发动机是 1MCP，外壳全部自己写。
+
+当前版本：**v0.3.0（开发中）**
+
+## 现在能干什么
+
+- **任务页（反馈流）**：计划清单打钩、工具活动分组折叠成灰字小结行、
+  改动汇总 + diff + 可撤销、一行活状态；可发纠偏、暂停、停止。
+  写/执行类调用必须先报计划领任务编号，不汇报网关拒绝（403）。
+- **账号管理**：添加账号两步向导（加入 Tailscale 尾网 → 本地批准），
+  账号卡片显示状态、权限（搜/读/写/执行）、授权目录、进行中任务；
+  可改权限、停用、移除。接入说明见 [ONBOARDING.md](ONBOARDING.md)。
+- **工具（插件市场）**：已安装工具按来源分组卡片，开关真生效
+  （同步 1MCP 配置热加载，关掉工具消失、调用被拒）；发现页精选目录
+  一键安装/卸载；一键测试真调用并说清测了什么。
+- **网关**：Go 后端监听 `127.0.0.1:18080`，经 Tailscale Serve 暴露给
+  尾网内的 Muse；文件读写、搜索、命令执行都过授权目录硬边界。
+- **原生窗口**：MyGo 壳，双击打开，关窗藏托盘，单实例。
+
+## 快速开始
+
+1. 装好 Go、Node.js、pnpm（版本见 `docs/setup.md`），并准备好 1MCP。
+2. `scripts/build.ps1`：装前端依赖、构建前端、编出 `musebridge.exe`。
+3. 双击 `musebridge.exe`。日志在 `%AppData%\MuseBridge\musebridge.log`。
+4. 接新 Muse 账号：账号页点「添加账号」，把一句话粘贴给它，
+   它读 [ONBOARDING.md](ONBOARDING.md) 照做，你点两次允许即可。
+
+开发时用 `scripts/dev.ps1`：前端开发服务 + Go 后端。
+
+## 架构
+
+- `cmd/musebridge/`：启动编排（读配置 → 起后端 → 开窗口 → 注册托盘）
+- `cmd/launcher/`：命令执行器（作业对象管进程树，取消/超时杀整棵树）
+- `internal/gateway/`：HTTP 服务、路由、任务汇报闸门、账号/插件本地接口
+- `internal/activity/`：活动流记录与任务持久化
+- `internal/checkpoint/`：任务开始存档点、改动汇总、撤销
+- `internal/onboard/`：账号接入敲门与批准
+- `internal/plugins/`：插件市场（分组、开关同步 1MCP、精选目录）
+- `internal/token/`：后台凭证（磁盘只存哈希，界面不暴露）
+- `internal/mcp/`：1MCP 客户端（Streamable HTTP / JSON-RPC）
+- `internal/files/`：授权根、路径守卫、读写、搜索
+- `internal/shell/`：MyGo 窗口、托盘、单实例锁
+- `internal/config/`：配置与数据目录
+- `web/`：React 前端（TypeScript + Vite）
+- `docs/`：设计稿、安装说明、git 同步方案、验收截图
+
+单个文件不许超过约 500 行，超了就拆。
+
+## 安全
+
+- 只走 Tailscale 尾网，不开公网端口；批准在 Muse 自带审批卡完成。
+- 每个账号独立权限与授权目录，目录外一律拒绝；执行权限默认不勾。
+- 凭证磁盘只存 SHA-256 哈希；密钥不进仓库、不进日志。
+- git 同步拓扑见 `docs/GIT-SYNC.md`：云端只推电脑一条腿，
+  电脑用自己的凭据镜像 GitHub，推前脱敏扫描。
+
+## 版本
+
+语义化版本，记录见 [CHANGELOG.md](CHANGELOG.md)；版本号统一在
+`version.txt`、`web/package.json` 与 `internal/config`。

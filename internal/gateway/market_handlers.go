@@ -1,0 +1,246 @@
+package gateway
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/ASTACLE/MuseBridge/internal/plugins"
+)
+
+// Plugin market (local UI): installed groups as cards with real
+// switches, catalog for discovery, one-click safe test.
+
+func (s *Server) market() plugins.Market { return plugins.Market{Dir: s.cfg.DataDir} }
+
+// installMarketGate blocks disabled group/tool calls at the 1MCP
+// client, so every gateway path honours the market switches.
+func (s *Server) installMarketGate() {
+	s.mcp.SetGate(func(name string) error {
+		if s.market().ToolEnabled(name) {
+			return nil
+		}
+		return fmt.Errorf("「%s」已在工具页停用，先启用再调用", plugins.GroupName(plugins.GroupOf(name)))
+	})
+}
+
+type marketTool struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Enabled     bool   `json:"enabled"`
+	Restricted  bool   `json:"restricted,omitempty"`
+	Danger      string `json:"danger,omitempty"`
+}
+
+type marketGroup struct {
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Description string       `json:"description"`
+	Icon        string       `json:"icon"`
+	Category    string       `json:"category"`
+	Enabled     bool         `json:"enabled"`
+	Status      string       `json:"status"` // 运行中/已停用/出错
+	OpenNote    string       `json:"open_note"`
+	Tools       []marketTool `json:"tools"`
+}
+
+func (s *Server) localMarketHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	tools, err := s.mcp.ToolsList(r.Context())
+	mkt := s.market()
+	if err == nil {
+		inv := make([]plugins.InvTool, 0, len(tools))
+		for _, t := range tools {
+			inv = append(inv, plugins.InvTool{Name: t.Name, Description: t.Description})
+		}
+		mkt.RememberInventory(inv)
+	}
+	byGroup := map[string][]marketTool{}
+	exposed := 0
+	for _, t := range tools {
+		g := plugins.GroupOf(t.Name)
+		en := mkt.ToolEnabled(t.Name)
+		if en && !plugins.RestrictedByConnector(t.Name) {
+			exposed++
+		}
+		byGroup[g] = append(byGroup[g], marketTool{Name: t.Name, Description: t.Description, Enabled: en, Restricted: plugins.RestrictedByConnector(t.Name), Danger: plugins.DangerOf(t.Name)})
+	}
+	groups := []marketGroup{}
+	seen := map[string]bool{}
+	for _, g := range plugins.Groups {
+		seen[g.ID] = true
+		en := mkt.GroupEnabled(g.ID)
+		status := "运行中"
+		if !en {
+			status = "已停用"
+		} else if err != nil || len(byGroup[g.ID]) == 0 {
+			status = "出错"
+		}
+		tl := byGroup[g.ID]
+		if len(tl) == 0 {
+			for _, it := range mkt.Inventory(g.ID) {
+				tl = append(tl, marketTool{Name: it.Name, Description: it.Description, Enabled: mkt.ToolEnabled(it.Name), Restricted: plugins.RestrictedByConnector(it.Name), Danger: plugins.DangerOf(it.Name)})
+			}
+		}
+		if tl == nil {
+			tl = []marketTool{}
+		}
+		sort.Slice(tl, func(i, j int) bool { return tl[i].Name < tl[j].Name })
+		groups = append(groups, marketGroup{ID: g.ID, Name: g.Name, Description: g.Description, Icon: g.Icon, Category: g.Category, Enabled: en, Status: status, OpenNote: openNote(g.ID, tl), Tools: tl})
+	}
+	// Installed catalog plugins appear as their own groups once
+	// 1MCP exposes their tools.
+	for gid, tl := range byGroup {
+		if seen[gid] {
+			continue
+		}
+		en := mkt.GroupEnabled(gid)
+		status := "运行中"
+		if !en {
+			status = "已停用"
+		}
+		sort.Slice(tl, func(i, j int) bool { return tl[i].Name < tl[j].Name })
+		groups = append(groups, marketGroup{ID: gid, Name: plugins.GroupName(gid), Description: "已安装的插件", Icon: "puzzle", Category: "插件", Enabled: en, Status: status, OpenNote: openNote(gid, tl), Tools: tl})
+	}
+	loaded := 0
+	for _, g := range groups {
+		loaded += len(g.Tools)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"groups": groups, "catalog": s.plugins.List(),
+		"total": loaded, "exposed": exposed, "connected": err == nil,
+	})
+}
+
+func (s *Server) localMarketSwitchHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Group   string `json:"group"`
+		Tool    string `json:"tool"`
+		Enabled bool   `json:"enabled"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Tool != "" {
+		s.market().SetTool(req.Tool, req.Enabled)
+	} else if req.Group != "" {
+		s.market().SetGroup(req.Group, req.Enabled)
+		_ = s.plugins.Toggle(req.Group, req.Enabled)
+	} else {
+		http.Error(w, "缺 group 或 tool", http.StatusBadRequest)
+		return
+	}
+	if err := s.market().Sync1MCP(); err != nil {
+		http.Error(w, "开关已记下但同步到 1MCP 失败："+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// safeTestTools: read-only calls with no arguments per group.
+var safeTestTools = map[string]struct {
+	Tool string
+	What string
+	Args map[string]any
+}{
+	"files":  {"files_1mcp_list_allowed_directories", "真调用「看授权目录」", map[string]any{}},
+	"time":   {"get_current_time", "真调用「看当前时间」", map[string]any{"timezone": "Asia/Shanghai"}},
+	"dc":     {"dc_1mcp_list_processes", "真调用「看正在跑的进程」", map[string]any{}},
+	"win":    {"win_1mcp_Wait", "真调用「等待 0.1 秒」（不碰桌面）", map[string]any{"duration": 0.1}},
+	"serena": {"serena_1mcp_initial_instructions", "真调用「读使用说明」", map[string]any{}},
+	"ctx7":   {"ctx7_1mcp_resolve-library-id", "真调用「查 React 文档编号」", map[string]any{"libraryName": "react", "query": "react"}},
+}
+
+func (s *Server) localMarketTestHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Group string `json:"group"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	start := time.Now()
+	if !s.market().GroupEnabled(req.Group) {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "这个插件已停用，先启用再测试（停用状态不算测试成功）", "ms": time.Since(start).Milliseconds()})
+		return
+	}
+	tools, err := s.mcp.ToolsList(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "连不上 1MCP：" + err.Error(), "ms": time.Since(start).Milliseconds()})
+		return
+	}
+	var names []string
+	for _, t := range tools {
+		if plugins.GroupOf(t.Name) == req.Group {
+			names = append(names, t.Name)
+		}
+	}
+	if len(names) == 0 {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "这个插件还没加载出工具，可能要重启 1MCP", "ms": time.Since(start).Milliseconds()})
+		return
+	}
+	if st, ok := safeTestTools[req.Group]; ok {
+		for _, n := range names {
+			if strings.Contains(n, st.Tool) {
+				st.Tool = n
+				break
+			}
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+		defer cancel()
+		out, err := s.mcp.CallTool(ctx, st.Tool, st.Args)
+		ms := time.Since(start).Milliseconds()
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "测试调用失败：" + err.Error(), "ms": ms})
+			return
+		}
+		preview := strings.TrimSpace(out)
+		if len([]rune(preview)) > 200 {
+			preview = string([]rune(preview)[:200]) + "…"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": fmt.Sprintf("%s成功，返回：%s", st.What, preview), "ms": ms, "tools": len(names)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": fmt.Sprintf("只验连接：%d 个工具已加载（这个插件没有无副作用的安全调用，没真调用工具）", len(names)), "ms": time.Since(start).Milliseconds(), "tools": len(names)})
+}
+
+func openNote(group string, tools []marketTool) string {
+	restricted := 0
+	for _, t := range tools {
+		if t.Restricted {
+			restricted++
+		}
+	}
+	if restricted == 0 {
+		return "1MCP 已加载，对 Muse 全部开放"
+	}
+	if group == "win" {
+		return "1MCP 已加载；对 Muse 只开放看屏幕和等待，其余桌面操作被连接器白名单拦"
+	}
+	return "1MCP 已加载；其中 " + itoa(restricted) + " 个工具被连接器白名单拦，Muse 调不了"
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	d := ""
+	for n > 0 {
+		d = string(rune('0'+n%10)) + d
+		n /= 10
+	}
+	return d
+}

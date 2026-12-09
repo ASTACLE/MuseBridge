@@ -1,0 +1,41 @@
+# Build outputs
+musebridge.exe
+musebridge-console.exe
+/internal/gateway/dist/
+/web/dist/
+
+# Frontend dependencies
+/web/node_modules/
+/web/tsconfig.tsbuildinfo
+
+# Go build cache artifacts (not the module cache)
+/*.test
+
+# Logs and local data
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Binaries and large screenshots
+*.exe
+*.bmp
+
+# Icon resource build artifact and delivery package
+*.syso
+/release/
+
+# Stray npm lockfile (project uses pnpm)
+web/package-lock.json
+
+# Task checkpoint / sync-queue local state
+.mb-checkpoint/
+.mb-sync-queue/
+
+# Local backups / evidence / runtime data (PC deployment dirs)
+backup-*/
+step*-evidence/
+bundle-staging/
+avatars/
+*.bak

@@ -1,0 +1,221 @@
+package gateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ASTACLE/MuseBridge/internal/activity"
+	"github.com/ASTACLE/MuseBridge/internal/audit"
+	"github.com/ASTACLE/MuseBridge/internal/token"
+)
+
+// middleware.go: token authentication for the /api/v1/ routes (design
+// doc section 1.5 and section 2.1). Every Muse-facing route except
+// /api/v1/health requires a Bearer token; the token is checked against
+// the SHA-256 hashes in the token store, with constant-time comparison
+// (see internal/token). Health stays unauthenticated: it returns only
+// ok and the API version and exposes nothing. The embedded frontend
+// and the /local/v1/ token-management routes are the local UI on
+// loopback; they take no Bearer token (token management never goes
+// through a Muse-facing route).
+
+// unauthLimiter caps unauthenticated /api/v1/ attempts: 1000 per
+// 60 seconds (design doc section 2), then 429. It counts only
+// requests that failed authentication, so a valid token never trips it.
+type unauthLimiter struct {
+	mu          sync.Mutex
+	windowStart time.Time
+	count       int
+}
+
+func (l *unauthLimiter) exceeded() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if now.Sub(l.windowStart) >= time.Minute {
+		l.windowStart = now
+		l.count = 0
+	}
+	l.count++
+	return l.count > 1000
+}
+
+// authenticate checks the Authorization header and returns the token
+// (nil + a status when it fails). The plaintext is never logged.
+func (s *Server) authenticate(r *http.Request) (*token.Token, int) {
+	plain := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+	if r.Header.Get("Authorization") == "" || plain == "" || plain == r.Header.Get("Authorization") {
+		return nil, http.StatusUnauthorized
+	}
+	tok, err := s.tokens.Authenticate(plain)
+	if err != nil {
+		if errors.Is(err, token.ErrTokenDisabled) {
+			return nil, http.StatusForbidden
+		}
+		return nil, http.StatusUnauthorized
+	}
+	return tok, 0
+}
+
+// requireAuth wraps a handler that needs any valid token (no
+// operation switch), for example /api/v1/roots. Every check — pass
+// or fail — writes one audit line (design doc section 3 item 10);
+// the plaintext is never logged, only the token id.
+func (s *Server) requireAuth(next func(w http.ResponseWriter, r *http.Request, tok *token.Token)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, status := s.authenticate(r)
+		if status != 0 {
+			s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
+			if status == http.StatusUnauthorized && s.unauth.exceeded() {
+				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many unauthenticated requests"})
+				return
+			}
+			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
+			return
+		}
+		s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "ok")
+		next(w, r, tok)
+	}
+}
+
+// requireOp wraps a handler that needs a valid token with op
+// switched on, the tool's tier not blocked, and a fresh progress
+// report (the report-or-no-call rule, 2026-12-08). A token with
+// the switch off gets 403; a blocked tool gets 403; a missing or
+// stale report gets 403 with instructions Muse can act on.
+func (s *Server) requireOp(op token.Op, tool string, next func(w http.ResponseWriter, r *http.Request, tok *token.Token)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, status := s.authenticate(r)
+		if status != 0 {
+			s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
+			if status == http.StatusUnauthorized && s.unauth.exceeded() {
+				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many unauthenticated requests"})
+				return
+			}
+			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
+			return
+		}
+		s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "ok")
+		if !tok.Scopes.Allows(op) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "token does not allow " + string(op)})
+			return
+		}
+		if s.act.Tier(tool) == activity.TierBlock {
+			s.auditLog(tok.ID, audit.OpToolBlocked, tool, "blocked")
+			s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked"})
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "tool " + tool + " is blocked in MuseBridge tool settings",
+			})
+			return
+		}
+		taskID := peekTaskID(r)
+		if activity.NeedsTask(tool) {
+			if _, why := s.act.ValidateTask(taskID, tok.ID); why != "" {
+				s.auditLog(tok.ID, audit.OpToolBlocked, tool, "no valid task_id")
+				s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, Detail: why})
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": why})
+				return
+			}
+		}
+		if activity.NeedsTask(tool) {
+			if dirs := s.act.TakeDirectives(taskID); len(dirs) > 0 {
+				texts := make([]string, len(dirs))
+				for i, d := range dirs {
+					texts[i] = d.Text
+				}
+				msg := "user directive (steering from MuseBridge, follow it before continuing): " + strings.Join(texts, " | ")
+				s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, Detail: msg})
+				writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "user_directives": texts})
+				return
+			}
+		}
+		if _, fresh := s.act.FreshReport(tok.ID); !fresh {
+			s.auditLog(tok.ID, audit.OpToolBlocked, tool, "no fresh progress report")
+			s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked"})
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "progress report required: POST /api/v1/report with {project, progress, doing, purpose} before calling tools, and refresh it while you work",
+			})
+			return
+		}
+		next(w, r.WithContext(context.WithValue(r.Context(), taskIDKey{}, taskID)), tok)
+	}
+}
+
+type taskIDKey struct{}
+
+// taskIDFrom returns the task id the middleware extracted.
+func taskIDFrom(r *http.Request) string {
+	if v, ok := r.Context().Value(taskIDKey{}).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// peekTaskID extracts task_id from the query string or JSON body
+// without consuming the body for the handler. The field is a
+// gateway-level attribution field: handlers decode their own
+// structs and never forward it to 1MCP.
+func peekTaskID(r *http.Request) string {
+	if id := r.URL.Query().Get("task_id"); id != "" {
+		return id
+	}
+	if r.Body == nil || r.Method == http.MethodGet {
+		return ""
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, (10<<20)+(1<<20)))
+	if err != nil {
+		return ""
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	var probe struct {
+		TaskID string `json:"task_id"`
+	}
+	_ = json.Unmarshal(body, &probe)
+	return probe.TaskID
+}
+
+// authorizePath resolves (root, rel) through the path guard and then
+// checks the result against the token's allowed directory subtrees.
+// A path outside the token's subtrees is 400 (design doc section 2.1:
+// directory out of scope). It writes the error itself and reports
+// whether the caller may continue.
+func (s *Server) authorizePath(w http.ResponseWriter, r *http.Request, tok *token.Token, root, rel string) (string, bool) {
+	abs, err := s.resolveTokenPath(tok, root, rel)
+	if err != nil {
+		if errors.Is(err, errOutsideTokenScope) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
+			return "", false
+		}
+		writeError(w, err)
+		return "", false
+	}
+	return abs, true
+}
+
+// requireScope wraps a handler that needs a valid token with op
+// switched on, but no tool-tier or report check. Used for checking
+// and cancelling a running job.
+func (s *Server) requireScope(op token.Op, next func(w http.ResponseWriter, r *http.Request, tok *token.Token)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		tok, status := s.authenticate(r)
+		if status != 0 {
+			s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
+			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
+			return
+		}
+		if !tok.Scopes.Allows(op) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "token does not allow " + string(op)})
+			return
+		}
+		next(w, r, tok)
+	}
+}
