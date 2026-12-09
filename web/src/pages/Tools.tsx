@@ -105,7 +105,7 @@ export default function Tools() {
   const [envVals, setEnvVals] = useState<Record<string, string>>({});
   const [testing, setTesting] = useState("");
   const [custom, setCustom] = useState({ name: "", command: "", args: "" });
-  const [tab, setTab] = useState(location.hash === "#discover" ? "discover" : "installed");
+  const [tab, setTab] = useState(location.hash.includes("discover") ? "discover" : "installed");
   const [gh, setGh] = useState<GitHubSync | null>(null);
 
   const load = useCallback(() => {
