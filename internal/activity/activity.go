@@ -81,7 +81,7 @@ type Settings struct {
 	// repo). Empty until the repo is published; the wizard then
 	// falls back to short human steps in the copied sentence.
 	RepoURL string `json:"repo_url,omitempty"`
-	// AutoContinue: user opt-in. Eligible waiting-confirmation
+	// AutoContinue: on by default (user asked), toggleable. Eligible waiting-confirmation
 	// waits in an authorized workspace auto-release after a short
 	// visible countdown; sensitive waits still need the user.
 	AutoContinue bool `json:"auto_continue"`
@@ -123,7 +123,7 @@ type Store struct {
 func NewStore(dir string) *Store {
 	s := &Store{
 		reports:    map[string]Report{},
-		settings:   Settings{Mode: ModeStandard, Tiers: defaultTiers()},
+		settings:   Settings{Mode: ModeStandard, Tiers: defaultTiers(), AutoContinue: true},
 		path:       filepath.Join(dir, "settings.json"),
 		seen:       map[string]Seen{},
 		seenPath:   filepath.Join(dir, "seen.json"),

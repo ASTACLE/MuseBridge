@@ -81,6 +81,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/accounts", s.accountsListHandler)
 	mux.HandleFunc("/local/v1/workspaces", s.workspacesHandler)
 	mux.HandleFunc("/local/v1/workspaces/create", s.workspaceCreateHandler)
+	mux.HandleFunc("/local/v1/workspaces/pick", s.workspacePickHandler)
 	mux.HandleFunc("/local/v1/accounts/add", s.accountsAddHandler)
 	mux.HandleFunc("/local/v1/accounts/{id}/update", s.accountsUpdateHandler)
 	mux.HandleFunc("/local/v1/accounts/{id}/disable", s.tokensDisableHandler)

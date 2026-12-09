@@ -241,21 +241,10 @@ export default function Accounts() {
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/update`,
-        { name: edit.name.trim(), ...edit.scopes, roots: rootsList(edit.roots) });
+      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim() });
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
-  };
-
-  const toggleAccount = async (a: Account) => {
-    try {
-      await post(`/local/v1/accounts/${a.id}/${a.state === "disabled" ? "enable" : "disable"}`);
-      toast.success(a.state === "disabled"
-        ? `「${a.name}」已启用`
-        : `「${a.name}」已停用，它立刻不能操作这台电脑`);
-      load();
-    } catch (e) { toast.error(`操作失败：${(e as Error).message}`); }
   };
 
   const copyAccessKey = async (a: Account, reset = false) => {
@@ -266,16 +255,6 @@ export default function Accounts() {
       toast.success("接入密钥已复制，粘贴到 Muse 弹出的连接卡里");
       load();
     } catch (e) { toast.error((e as Error).message); load(); }
-  };
-
-  const removeAccount = async (a: Account) => {
-    if (!(await confirm({ key: "remove-account", title: `移除账号「${a.name}」？`, description: "它立刻连不上，需要重新发邀请接入。", confirmLabel: "移除", destructive: true }))) return;
-    try {
-      await post(`/local/v1/accounts/${a.id}/remove`, undefined, "DELETE");
-      toast.success("已移除");
-      if (openId === a.id) setOpenId(null);
-      load();
-    } catch (e) { toast.error(`移除失败：${(e as Error).message}`); }
   };
 
   const empty = accounts !== null && accounts.length === 0 && pending.length === 0;
@@ -417,27 +396,12 @@ export default function Accounts() {
                       {ago(a.last_activity)}
                       {a.current_task ? ` · 正在做：${a.current_task}` : " · 暂无进行中任务"}
                     </div>
-                    <div className="text-sm text-muted-foreground">
-                      {permText(a.scopes, a.roots, workspace)}
-                    </div>
                   </div>
                   {a.has_access_key && (
                     <Button size="sm" onClick={(e) => { e.stopPropagation(); copyAccessKey(a); }}>
                       复制接入密钥
                     </Button>
                   )}
-                  <Button size="sm" variant="outline"
-                    onClick={(e) => { e.stopPropagation(); copyAccessKey(a, true); }}>
-                    重置密钥
-                  </Button>
-                  <Button size="sm" variant="outline"
-                    onClick={(e) => { e.stopPropagation(); toggleAccount(a); }}>
-                    {a.state === "disabled" ? "启用" : "停用"}
-                  </Button>
-                  <Button size="sm" variant="destructive"
-                    onClick={(e) => { e.stopPropagation(); removeAccount(a); }}>
-                    移除
-                  </Button>
                 </div>
                 {open && edit && (
                   <div className="flex flex-col gap-3 border-t bg-muted/40 px-4 py-3">
@@ -446,10 +410,7 @@ export default function Accounts() {
                       <Input value={edit.name} className="w-52"
                         onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                     </div>
-                    <ScopePicker scopes={edit.scopes}
-                      setScopes={(s) => setEdit({ ...edit, scopes: s })} />
-                    <WorkspacePicker roots={edit.roots}
-                      setRoots={(r) => setEdit({ ...edit, roots: r })} />
+                    <p className="text-sm text-muted-foreground">权限、工作区、自动审批和模式在任务页底栏改，这里只改名字。</p>
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>
                       <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>取消</Button>
