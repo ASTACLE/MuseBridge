@@ -21,6 +21,9 @@ func initRepo(t *testing.T) string {
 		}
 	}
 	run("init", "-q")
+	// The PC's global git may have core.autocrlf=true, which would
+	// rewrite restored files to CRLF and break byte comparisons.
+	run("config", "core.autocrlf", "false")
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
