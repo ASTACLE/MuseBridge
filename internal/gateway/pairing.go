@@ -47,7 +47,13 @@ type pairRequest struct {
 	ReportedName string
 	Avatar       string // data URL or https URL, validated
 	Device       string
-	decided      chan bool
+	// AccessKey is the minted account credential, memory only,
+	// shown to the user once via the account row copy button so
+	// they can paste it into Muse's official connector card.
+	// Never returned to Muse, never logged, cleared after copy.
+	AccessKey string
+	AccountID string
+	decided   chan bool
 }
 
 type pairStore struct {
@@ -95,6 +101,10 @@ func (s *pairStore) sweepLocked(now time.Time) {
 			pr.EndedAt = pr.ExpiresAt
 		}
 		if pr.terminal() && !pr.EndedAt.IsZero() && now.Sub(pr.EndedAt) > 30*time.Minute {
+			if pr.AccessKey != "" && now.Sub(pr.EndedAt) < 24*time.Hour {
+				continue // keep until the user copies the access key
+			}
+			pr.AccessKey = ""
 			delete(s.byID, id)
 		}
 	}
@@ -408,28 +418,25 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	pr.State = "done"
 	pr.Code = ""
 	pr.EndedAt = time.Now()
-	gw := s.gatewayURL()
+	pr.AccessKey = plaintext
+	pr.AccountID = tok.ID
+	// Official flow: the knock returns no credential and no code.
+	// The user copies the access key from the account row and
+	// pastes it into Muse's official connector connect card.
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "token_id": tok.ID, "gateway": gw,
-		// Gateway returns only the token; all code Muse runs
-		// (connect.py, connector.py) is public in the repo.
-		"token": plaintext,
+		"ok": true, "approved": true, "gateway": s.gatewayURL(),
+		"next": "approved; ask the user to copy the access key from the MuseBridge account row, then pop the official custom-connector connect card for them to paste it",
 	})
 }
 
 
-// onboardSentence is what the user pastes to a new Muse. It points
-// at scripts/connect.py in the public repo: one transparent script
-// does tailnet join (printing the authorization link), the knock,
-// connector install, and verification in a single run. Reading
-// ONBOARDING.md and following it step by step kept tripping the
-// safety classifier, so the doc is reference only now.
+// onboardSentence is what the user pastes to a new Muse: three
+// official-shape steps, no downloaded script, no external code.
+// 1) Tailscale link approval, 2) a plain knock request, 3) the
+// official custom-connector connect card where the user pastes
+// the access key copied from the MuseBridge account row.
 func onboardSentence(repoURL, gateway, code string) string {
-	if repoURL != "" {
-		raw := strings.Replace(repoURL, "github.com/", "raw.githubusercontent.com/", 1) + "/main/scripts/connect.py"
-		return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我。先确认三点：网关 %s 确实是我自己电脑上装的 MuseBridge，邀请码 %s 是我自己生成的，名字就用 Muse。我同意你运行脚本一次做完，包括安装仓库里公开的连接器脚本：把 %s 下载到 /tmp/connect.py，在后台运行 python3 /tmp/connect.py --code %s --gateway %s --name Muse。脚本会先接入我的尾网并打印授权链接，你一看到链接就把原始地址单独一行发到这个聊天里给我点，然后继续等脚本跑完，不要结束回合。脚本会自动敲门、从仓库拉取连接器脚本装好并验证，打印「MuseBridge 已接通」后把结果告诉我。", gateway, code, raw, code, gateway)
-	}
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我，我确认照下面三步做到底。第一步先接入我的尾网，用你自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行发到这个聊天里，发出后不要结束回合，在同一回合里等我点完并反复查状态，确认已加入尾网、能看到我的电脑，立刻做第二步，没加入不许跳过。第二步，到 MuseBridge（地址 %s）敲门，邀请码 %s，同时报上你的名字和头像图片，它会等我在 MuseBridge 里点允许，超时就重试一次。第三步，批准后按返回的说明自己装好连接器并验证，成功后告诉我「MuseBridge 已接通」。", gateway, code)
+	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我。网关 %s 是我自己电脑上装的 MuseBridge，邀请码 %s 是我自己生成的。分三步：第一步接入我的尾网：用你自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行发到这个聊天里给我点，发出后不要结束回合，在同一回合里等我点完并反复查状态，确认已加入尾网、能看到我的电脑再继续，没加入不许跳过。第二步敲门：向 %s/api/v1/pairing/exchange 发一个简单请求，带邀请码 %s、你的名字和头像，它会等我在 MuseBridge 账号页点允许，超时就用同一邀请码重试。第三步建连接器：批准后，用 Muse 官方自定义连接器流程给我弹连接卡（credentials.request_api_access，provider 用 musebridge，API 密钥方式，Bearer 头，api_hosts 填网关域名），我会把 MuseBridge 账号行里复制的接入密钥填进去。填完后用这个连接器向网关汇报一次并列一次目录验证，成功告诉我「MuseBridge 已接通」。全程不要下载或运行任何脚本。", gateway, code, gateway, code)
 }
 
 // validAvatar accepts a small image data URL or an https URL.

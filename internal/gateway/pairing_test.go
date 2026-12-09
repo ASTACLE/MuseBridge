@@ -133,3 +133,32 @@ func TestRejectEndsInviteImmediately(t *testing.T) {
 		t.Fatal("reject should wake the waiting exchange")
 	}
 }
+
+func TestOnboardSentenceOfficialFlow(t *testing.T) {
+	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "https://gw.example:9444", "ABCD1234")
+	for _, want := range []string{"尾网", "敲门", "request_api_access", "接入密钥", "不要下载或运行任何脚本"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("sentence missing %q: %s", want, s)
+		}
+	}
+	if strings.Contains(s, "connect.py") {
+		t.Fatal("sentence must not download scripts")
+	}
+}
+
+func TestAccessKeyShownOnce(t *testing.T) {
+	s := &Server{pair: newPairStore()}
+	s.pair.byID["p1"] = &pairRequest{ID: "p1", State: "done", AccountID: "a1", AccessKey: "secret-key"}
+	req := httptest.NewRequest(http.MethodPost, "/local/v1/accounts/a1/access-key", nil)
+	req.SetPathValue("id", "a1")
+	rec := httptest.NewRecorder()
+	s.accountAccessKeyHandler(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "secret-key") {
+		t.Fatalf("first copy: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	s.accountAccessKeyHandler(rec, req)
+	if rec.Code != http.StatusGone {
+		t.Fatalf("second copy should be 410, got %d", rec.Code)
+	}
+}

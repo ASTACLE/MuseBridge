@@ -85,6 +85,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/accounts/{id}/enable", s.tokensEnableHandler)
 	mux.HandleFunc("/local/v1/accounts/{id}/remove", s.tokensRevokeHandler)
 	mux.HandleFunc("/local/v1/accounts/{id}/avatar", s.accountAvatarHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/access-key", s.accountAccessKeyHandler)
+	mux.HandleFunc("/local/v1/accounts/{id}/access-key/reset", s.accountAccessKeyResetHandler)
 	mux.HandleFunc("/local/v1/pairing/{id}/cancel", s.localPairingCancelHandler)
 	mux.HandleFunc("/local/v1/pairing/{id}/copy", s.localPairingCopyHandler)
 	mux.HandleFunc("/local/v1/pairing/{id}/approve", s.localPairingDecideHandler)

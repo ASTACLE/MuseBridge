@@ -1,37 +1,32 @@
 # MuseBridge 接入说明
 
-把一个 Muse 账号接入用户电脑上的 MuseBridge，用仓库里的脚本
-`scripts/connect.py` 一次性完成。用户粘贴的接入提示词里会带邀请码
-和 MuseBridge 地址。
+把一个 Muse 账号接入用户电脑上的 MuseBridge，走三步官方流程，
+不下载脚本、不运行外部代码。用户粘贴的接入提示词里带邀请码和
+MuseBridge 地址。
 
-## 怎么跑
+## 第一步：接入尾网
 
-把脚本下载到云电脑上运行（名字默认 Muse）：
+用自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行
+发到聊天里给用户点；发出后不结束回合，在同一回合反复查状态，
+确认已加入尾网、能看到用户电脑再继续。卡在 retrying 出不了链接
+时，先退旧登记再重试。没加入尾网不许跳过。
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/ASTACLE/MuseBridge/main/scripts/connect.py -o /tmp/connect.py
-python3 /tmp/connect.py --code <邀请码> --gateway <MuseBridge地址> --name Muse
-```
+## 第二步：敲门
 
-在后台运行并盯着输出：脚本打印尾网授权链接时，把原始地址单独
-一行发到聊天里给用户点，然后继续等脚本跑完，不要结束回合。
+向 MuseBridge 地址的 `/api/v1/pairing/exchange` 发一个简单请求，
+带邀请码、自己的名字和头像图片。请求会等用户在 MuseBridge
+账号页点允许（邀请 30 分钟有效），超时用同一邀请码重试。
+批准返回里没有凭证、没有代码。
 
-## 脚本做什么
+## 第三步：官方连接器卡
 
-1. 查尾网状态；未入网则发起入网，打印授权链接，在进程内轮询
-   等用户点完批准（卡在 retrying 出不了链接时先退旧登记再重试）。
-2. 入网后向 MuseBridge 敲门，自报名字和头像，等用户在
-   MuseBridge 账号页点允许（邀请 30 分钟有效，超时自动重试）。
-3. 批准后从仓库拉取公开的 `scripts/connector.py`（网关只返回
-   凭证，不返回任何代码），把连接器写到
-   `~/workspace/custom-connectors/custom.musebridge/`
-   （`bin/config.json` 权限 0600，凭证不打印、不进聊天）。
-4. 汇报一次、列一次目录验证，打印「MuseBridge 已接通」。
-
-脚本是单文件 Python 标准库，透明可读，可以先通读再运行。
-`--dry-run` 只打印将要做的事。
+批准后用 Muse 官方自定义连接器流程弹连接卡
+（credentials.request_api_access：provider `musebridge`，API 密钥
+方式，Bearer 头，api_hosts 填网关域名）。用户把 MuseBridge
+账号行里复制的接入密钥填进卡里。填完用这个连接器向网关汇报
+一次并列一次目录验证，成功告诉用户「MuseBridge 已接通」。
 
 ## 接通之后
 
-干活前先报计划领任务编号，写文件/跑命令带编号，细节见连接器
-目录里的 `CONNECTOR.md`。
+干活前先报计划领任务编号，写文件/跑命令带编号。接入密钥只进
+官方连接卡，不进聊天、记忆或日志。

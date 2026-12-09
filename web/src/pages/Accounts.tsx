@@ -19,7 +19,7 @@ type Account = {
   id: string; name: string; scopes: Scopes; roots: string[];
   state: "online" | "offline" | "disabled";
   running_tasks: number; last_activity?: string; current_task?: string;
-  avatar_url?: string; device?: string;
+  avatar_url?: string; device?: string; has_access_key?: boolean;
 };
 type Stage = "waiting_join" | "waiting_approval" | "joining" | "rejected" | "cancelled" | "expired";
 type Pending = {
@@ -203,7 +203,7 @@ export default function Accounts() {
       await post(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
         ok ? { ...approve.scopes, roots: rootsList(approve.roots) } : undefined);
       toast.success(ok
-        ? `已允许「${p.reported_name || p.name}」接入，它会自动装好并验证`
+        ? `已允许「${p.reported_name || p.name}」接入，在它那一行点复制接入密钥，填进它弹出的连接卡`
         : `已拒绝「${p.reported_name || p.name}」，没有建账号`);
       setOpenId(null);
       setTimeout(load, 1000); load();
@@ -228,6 +228,16 @@ export default function Accounts() {
         : `「${a.name}」已停用，它立刻不能操作这台电脑`);
       load();
     } catch (e) { toast.error(`操作失败：${(e as Error).message}`); }
+  };
+
+  const copyAccessKey = async (a: Account, reset = false) => {
+    if (reset && !confirm(`重置「${a.name}」的接入密钥？旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。`)) return;
+    try {
+      const r = await post(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
+      await navigator.clipboard.writeText(r.access_key);
+      toast.success("接入密钥已复制，粘贴到 Muse 弹出的连接卡里");
+      load();
+    } catch (e) { toast.error((e as Error).message); load(); }
   };
 
   const removeAccount = async (a: Account) => {
@@ -321,7 +331,7 @@ export default function Accounts() {
                     </div>
                     <div className="text-sm text-muted-foreground">
                       {p.stage === "joining"
-                        ? "已允许，正在等它装好并验证…"
+                        ? "已允许，正在生成接入密钥…"
                         : <>邀请已发出 · 等待对方加入 · 还剩 {countdown(p.expires_at, now)} 过期
                             {p.new_peers.length > 0 && <> · 尾网里出现了新设备「{p.new_peers.join("、")}」</>}</>}
                     </div>
@@ -383,6 +393,15 @@ export default function Accounts() {
                       {permText(a.scopes, a.roots, workspace)}
                     </div>
                   </div>
+                  {a.has_access_key && (
+                    <Button size="sm" onClick={(e) => { e.stopPropagation(); copyAccessKey(a); }}>
+                      复制接入密钥
+                    </Button>
+                  )}
+                  <Button size="sm" variant="outline"
+                    onClick={(e) => { e.stopPropagation(); copyAccessKey(a, true); }}>
+                    重置密钥
+                  </Button>
                   <Button size="sm" variant="outline"
                     onClick={(e) => { e.stopPropagation(); toggleAccount(a); }}>
                     {a.state === "disabled" ? "启用" : "停用"}

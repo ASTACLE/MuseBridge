@@ -78,6 +78,14 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 			last[t.TokenID] = t.LastActivityAt
 		}
 	}
+	hasKey := map[string]bool{}
+	s.pair.mu.Lock()
+	for _, pr := range s.pair.byID {
+		if pr.AccountID != "" && pr.AccessKey != "" {
+			hasKey[pr.AccountID] = true
+		}
+	}
+	s.pair.mu.Unlock()
 	accounts := []map[string]any{}
 	for _, a := range list {
 		state := "offline"
@@ -89,7 +97,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 		row := map[string]any{
 			"id": a.ID, "name": a.Name, "scopes": a.Scopes, "roots": a.Roots,
 			"state": state, "running_tasks": running[a.ID],
-			"created_at": a.CreatedAt,
+			"created_at": a.CreatedAt, "has_access_key": hasKey[a.ID],
 		}
 		if a.Device != "" {
 			row["device"] = a.Device
@@ -213,4 +221,45 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": tok.Name})
+}
+
+// accountAccessKeyHandler returns the freshly minted access key
+// once (memory only) for the user to paste into Muse's official
+// connector card, then clears it.
+func (s *Server) accountAccessKeyHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	id := r.PathValue("id")
+	s.pair.mu.Lock()
+	key := ""
+	for _, pr := range s.pair.byID {
+		if pr.AccountID == id && pr.AccessKey != "" {
+			key = pr.AccessKey
+			pr.AccessKey = ""
+			break
+		}
+	}
+	s.pair.mu.Unlock()
+	if key == "" {
+		http.Error(w, "接入密钥已复制过或已过期，点重置密钥生成新的", http.StatusGone)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"access_key": key})
+}
+
+// accountAccessKeyResetHandler rotates the account credential and
+// returns the new access key once; the old key stops working.
+func (s *Server) accountAccessKeyResetHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	_, plaintext, err := s.tokens.Rotate(r.PathValue("id"))
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"access_key": plaintext})
 }
