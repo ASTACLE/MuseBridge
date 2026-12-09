@@ -285,6 +285,15 @@ func (s *Store) Update(id, name string, scopes Scopes, roots []string) (*Token, 
 // SetAvatar records the account avatar (local filename or https URL)
 // reported by Muse when it knocked.
 func (s *Store) SetAvatar(id, avatar string) error {
+	return s.setProfile(id, func(tok *Token) { tok.Avatar = avatar })
+}
+
+// SetDevice records the self-reported device name from knock time.
+func (s *Store) SetDevice(id, device string) error {
+	return s.setProfile(id, func(tok *Token) { tok.Device = device })
+}
+
+func (s *Store) setProfile(id string, apply func(*Token)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load()
@@ -293,7 +302,7 @@ func (s *Store) SetAvatar(id, avatar string) error {
 	}
 	for _, tok := range f.Tokens {
 		if tok.ID == id {
-			tok.Avatar = avatar
+			apply(tok)
 			tok.UpdatedAt = time.Now().UTC()
 			return s.save(f)
 		}

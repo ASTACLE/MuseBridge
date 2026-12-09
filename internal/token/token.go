@@ -35,6 +35,8 @@ type Token struct {
 	// Avatar is the account avatar as reported by Muse at knock
 	// time: a local filename under <data>/avatars/, or an https URL.
 	Avatar    string    `json:"avatar,omitempty"`
+	// Device is the self-reported device name from knock time.
+	Device    string    `json:"device,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -48,6 +50,7 @@ type Public struct {
 	Roots     []string  `json:"roots"`
 	Status    string    `json:"status"`
 	Avatar    string    `json:"avatar,omitempty"`
+	Device    string    `json:"device,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -58,7 +61,7 @@ func (t *Token) Public() Public {
 	copy(roots, t.Roots)
 	return Public{
 		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
-		Status: t.Status, Avatar: t.Avatar, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Status: t.Status, Avatar: t.Avatar, Device: t.Device, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 

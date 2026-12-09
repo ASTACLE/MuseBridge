@@ -57,3 +57,79 @@ func TestExchangeRateLimit(t *testing.T) {
 		t.Fatal("other IP should not be limited")
 	}
 }
+
+func TestInviteCancelAndDismiss(t *testing.T) {
+	s := &Server{pair: newPairStore()}
+	s.pair.byID["p1"] = &pairRequest{
+		ID: "p1", State: "waiting_muse", Code: "ABCD1234",
+		ExpiresAt: time.Now().Add(time.Minute), decided: make(chan bool, 1),
+	}
+	req := httptest.NewRequest(http.MethodPost, "/local/v1/pairing/p1/cancel", nil)
+	req.SetPathValue("id", "p1")
+	rec := httptest.NewRecorder()
+	s.localPairingCancelHandler(rec, req)
+	if rec.Code != http.StatusOK || s.pair.byID["p1"].State != "cancelled" || s.pair.byID["p1"].Code != "" {
+		t.Fatalf("cancel waiting invite: code=%d state=%s", rec.Code, s.pair.byID["p1"].State)
+	}
+	// Re-copy after cancel must refuse: the invite is dead.
+	rec = httptest.NewRecorder()
+	s.localPairingCopyHandler(rec, req)
+	if rec.Code != http.StatusGone {
+		t.Fatalf("copy after cancel should be 410, got %d", rec.Code)
+	}
+	// Second cancel dismisses the terminal row.
+	rec = httptest.NewRecorder()
+	s.localPairingCancelHandler(rec, req)
+	if rec.Code != http.StatusOK || s.pair.byID["p1"] != nil {
+		t.Fatalf("dismiss terminal row: code=%d", rec.Code)
+	}
+}
+
+func TestInviteExpiryAndStages(t *testing.T) {
+	s := newPairStore()
+	now := time.Now()
+	s.byID["old"] = &pairRequest{ID: "old", State: "waiting_muse", Code: "X", ExpiresAt: now.Add(-time.Minute)}
+	s.byID["rej"] = &pairRequest{ID: "rej", State: "rejected", ExpiresAt: now.Add(time.Minute), EndedAt: now}
+	s.byID["gone"] = &pairRequest{ID: "gone", State: "expired", ExpiresAt: now.Add(-time.Hour), EndedAt: now.Add(-time.Hour)}
+	s.sweepLocked(now)
+	if s.byID["old"].State != "expired" || s.byID["old"].Code != "" || s.byID["old"].stage() != "expired" {
+		t.Fatalf("overdue invite should expire and clear code: %+v", s.byID["old"])
+	}
+	if s.byID["rej"] == nil || s.byID["rej"].stage() != "rejected" {
+		t.Fatal("rejected row should be retained for display")
+	}
+	if s.byID["gone"] != nil {
+		t.Fatal("terminal row past retention should be dropped")
+	}
+	for state, want := range map[string]string{
+		"waiting_muse": "waiting_join", "waiting_approval": "waiting_approval", "decided": "joining",
+	} {
+		if got := (&pairRequest{State: state}).stage(); got != want {
+			t.Fatalf("stage(%s)=%s want %s", state, got, want)
+		}
+	}
+}
+
+func TestRejectEndsInviteImmediately(t *testing.T) {
+	s := &Server{pair: newPairStore()}
+	s.pair.byID["p1"] = &pairRequest{
+		ID: "p1", State: "waiting_approval", Code: "ABCD1234",
+		ExpiresAt: time.Now().Add(time.Minute), decided: make(chan bool, 1),
+	}
+	req := httptest.NewRequest(http.MethodPost, "/local/v1/pairing/p1/reject", nil)
+	req.SetPathValue("id", "p1")
+	rec := httptest.NewRecorder()
+	s.localPairingDecideHandler(rec, req)
+	pr := s.pair.byID["p1"]
+	if rec.Code != http.StatusOK || pr.State != "rejected" || pr.Code != "" || pr.EndedAt.IsZero() {
+		t.Fatalf("reject: code=%d state=%s", rec.Code, pr.State)
+	}
+	select {
+	case ok := <-pr.decided:
+		if ok {
+			t.Fatal("reject should signal false to the waiting exchange")
+		}
+	default:
+		t.Fatal("reject should wake the waiting exchange")
+	}
+}

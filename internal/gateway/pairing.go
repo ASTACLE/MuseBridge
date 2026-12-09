@@ -26,14 +26,20 @@ import (
 // never passes through the user's hands or the chat.
 
 type pairRequest struct {
-	ID        string
-	CodeHash  string
-	Name      string
+	ID       string
+	CodeHash string
+	// Code is the one-time invite code, memory only, so the local
+	// UI can re-copy the invite sentence while it is still valid.
+	// Cleared the moment the invite ends (approved/rejected/
+	// cancelled/expired); never written to disk or logs.
+	Code string
+	Name string
 	Scopes    token.Scopes
 	Roots     []string
 	ExpiresAt time.Time
-	State     string // waiting_muse / waiting_approval / approved / rejected / done
-	// PeersBefore snapshots tailnet devices when the wizard started,
+	State     string // waiting_muse / waiting_approval / decided / done / rejected / cancelled / expired
+	EndedAt   time.Time // when a terminal state was reached (row retention)
+	// PeersBefore snapshots tailnet devices when the invite started,
 	// so a newly joined device can be shown as step-1 progress.
 	PeersBefore map[string]bool
 	// Self-reported identity from the knock: Muse sends its own
@@ -52,6 +58,46 @@ type pairStore struct {
 
 func newPairStore() *pairStore {
 	return &pairStore{byID: map[string]*pairRequest{}, attempts: map[string][]time.Time{}}
+}
+
+// stage is the UI-facing state of one invite row. Exactly one row
+// per invite: waiting -> needs approval -> joining -> (account row),
+// or a terminal rejected/cancelled/expired row the user can retry.
+func (pr *pairRequest) stage() string {
+	switch pr.State {
+	case "waiting_muse":
+		return "waiting_join"
+	case "waiting_approval":
+		return "waiting_approval"
+	case "decided":
+		return "joining"
+	default:
+		return pr.State // rejected / cancelled / expired / done
+	}
+}
+
+func (pr *pairRequest) terminal() bool {
+	switch pr.State {
+	case "done", "rejected", "cancelled", "expired":
+		return true
+	}
+	return false
+}
+
+// sweepLocked expires overdue invites (clearing the code) and drops
+// terminal rows after a retention window so the list stays short.
+// Caller holds pair.mu.
+func (s *pairStore) sweepLocked(now time.Time) {
+	for id, pr := range s.byID {
+		if !pr.terminal() && pr.State != "decided" && now.After(pr.ExpiresAt) {
+			pr.State = "expired"
+			pr.Code = ""
+			pr.EndedAt = pr.ExpiresAt
+		}
+		if pr.terminal() && !pr.EndedAt.IsZero() && now.Sub(pr.EndedAt) > 30*time.Minute {
+			delete(s.byID, id)
+		}
+	}
 }
 
 // exchangeAllowed rate-limits code guessing: at most 20 exchange
@@ -119,16 +165,12 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 		peersBefore[p.Name] = true
 	}
 	pr := &pairRequest{
-		ID: id, CodeHash: hashCode(code), Name: req.Name, Scopes: scopes,
+		ID: id, CodeHash: hashCode(code), Code: code, Name: req.Name, Scopes: scopes,
 		Roots: roots, ExpiresAt: time.Now().Add(10 * time.Minute),
 		State: "waiting_muse", PeersBefore: peersBefore, decided: make(chan bool, 1),
 	}
 	s.pair.mu.Lock()
-	for k, old := range s.pair.byID {
-		if time.Now().After(old.ExpiresAt) {
-			delete(s.pair.byID, k)
-		}
-	}
+	s.pair.sweepLocked(time.Now())
 	s.pair.byID[id] = pr
 	s.pair.mu.Unlock()
 	gw := s.gatewayURL()
@@ -141,13 +183,14 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 func (s *Server) localPairingListHandler(w http.ResponseWriter, r *http.Request) {
 	s.pair.mu.Lock()
 	defer s.pair.mu.Unlock()
+	s.pair.sweepLocked(time.Now())
 	out := []map[string]any{}
 	for _, pr := range s.pair.byID {
-		if time.Now().After(pr.ExpiresAt) && pr.State != "done" {
+		if pr.State == "done" {
 			continue
 		}
 		out = append(out, map[string]any{
-			"id": pr.ID, "name": pr.Name, "state": pr.State,
+			"id": pr.ID, "name": pr.Name, "state": pr.State, "stage": pr.stage(),
 			"expires_at": pr.ExpiresAt,
 			"scopes":     pr.Scopes, "roots": pr.Roots,
 		})
@@ -188,7 +231,11 @@ func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Reques
 	// Only a request Muse is actively waiting on can be decided;
 	// pre-approving a code nobody has presented yet is refused.
 	decidable := pr != nil && pr.State == "waiting_approval" && time.Now().Before(pr.ExpiresAt)
-	if decidable {
+	if decidable && !approve {
+		pr.State = "rejected"
+		pr.Code = ""
+		pr.EndedAt = time.Now()
+	} else if decidable {
 		pr.State = "decided"
 		if decideReq != nil {
 			pr.Scopes = token.Scopes{Search: decideReq.Search, Read: decideReq.Read, Write: decideReq.Write, Exec: decideReq.Exec}
@@ -209,6 +256,77 @@ func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Reques
 	default:
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// localPairingCancelHandler cancels a still-waiting invite (the code
+// stops working at once), or dismisses a terminal row (rejected /
+// cancelled / expired) once the user has seen it.
+func (s *Server) localPairingCancelHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.pair.mu.Lock()
+	defer s.pair.mu.Unlock()
+	s.pair.sweepLocked(time.Now())
+	pr := s.pair.byID[r.PathValue("id")]
+	if pr == nil {
+		http.Error(w, "这个邀请不存在了，刷新看看", http.StatusNotFound)
+		return
+	}
+	switch {
+	case pr.State == "waiting_muse":
+		pr.State = "cancelled"
+		pr.Code = ""
+		pr.EndedAt = time.Now()
+	case pr.terminal() && pr.State != "done":
+		delete(s.pair.byID, pr.ID)
+	default:
+		http.Error(w, "它已经敲门了，在那一行点允许或拒绝", http.StatusConflict)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// localPairingCopyHandler returns the invite sentence again for a
+// still-valid invite (local UI only; the sentence is copied to the
+// clipboard, never rendered on screen).
+func (s *Server) localPairingCopyHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.pair.mu.Lock()
+	s.pair.sweepLocked(time.Now())
+	pr := s.pair.byID[r.PathValue("id")]
+	var code string
+	if pr != nil && pr.State == "waiting_muse" && time.Now().Before(pr.ExpiresAt) {
+		code = pr.Code
+	}
+	s.pair.mu.Unlock()
+	if code == "" {
+		http.Error(w, "这个邀请已经失效了，重新添加一次", http.StatusGone)
+		return
+	}
+	copyText := onboardSentence(s.act.Settings().RepoURL, s.gatewayURL(), code)
+	writeJSON(w, http.StatusOK, map[string]any{"copy_text": copyText})
+}
+
+// requeueOrExpire returns a knocked invite to waiting after the
+// exchange wait timed out, unless it already expired meanwhile.
+func (s *Server) requeueOrExpire(pr *pairRequest) {
+	s.pair.mu.Lock()
+	defer s.pair.mu.Unlock()
+	if pr.State != "waiting_approval" {
+		return
+	}
+	if time.Now().After(pr.ExpiresAt) {
+		pr.State = "expired"
+		pr.Code = ""
+		pr.EndedAt = pr.ExpiresAt
+		return
+	}
+	pr.State = "waiting_muse"
 }
 
 // pairingExchangeHandler is called by Muse with the short code.
@@ -265,11 +383,11 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	case <-time.After(110 * time.Second):
-		pr.State = "waiting_muse"
-		http.Error(w, "还在等用户在 MuseBridge 点允许，稍后用同一配对码重试", http.StatusRequestTimeout)
+		s.requeueOrExpire(pr)
+		http.Error(w, "还在等用户在 MuseBridge 点允许，稍后用同一邀请重试", http.StatusRequestTimeout)
 		return
 	case <-r.Context().Done():
-		pr.State = "waiting_muse"
+		s.requeueOrExpire(pr)
 		return
 	}
 	accountName := pr.Name
@@ -284,7 +402,12 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	if saved := s.saveAvatar(tok.ID, pr.Avatar); saved != "" {
 		_ = s.tokens.SetAvatar(tok.ID, saved)
 	}
+	if pr.Device != "" {
+		_ = s.tokens.SetDevice(tok.ID, pr.Device)
+	}
 	pr.State = "done"
+	pr.Code = ""
+	pr.EndedAt = time.Now()
 	gw := s.gatewayURL()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "token_id": tok.ID, "gateway": gw,

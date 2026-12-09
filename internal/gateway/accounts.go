@@ -53,9 +53,29 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	running := map[string]int{}
+	currentTask := map[string]string{}
 	for _, t := range snap.Tasks {
-		if t.Status == "running" {
-			running[t.TokenID]++
+		if t.Status != "running" {
+			continue
+		}
+		running[t.TokenID]++
+		// Current task in plain words: what it says it is doing,
+		// else the in-progress plan step, else the project name.
+		label := t.Doing
+		if label == "" && t.CurrentStep >= 1 && t.CurrentStep <= len(t.Plan) {
+			label = t.Plan[t.CurrentStep-1].Title
+		}
+		if label == "" {
+			label = t.Project
+		}
+		if label != "" {
+			if t.Project != "" && label != t.Project {
+				label = t.Project + " · " + label
+			}
+			currentTask[t.TokenID] = label
+		}
+		if t.LastActivityAt.After(last[t.TokenID]) {
+			last[t.TokenID] = t.LastActivityAt
 		}
 	}
 	accounts := []map[string]any{}
@@ -71,8 +91,15 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 			"state": state, "running_tasks": running[a.ID],
 			"created_at": a.CreatedAt,
 		}
+		if a.Device != "" {
+			row["device"] = a.Device
+		}
+		if currentTask[a.ID] != "" {
+			row["current_task"] = currentTask[a.ID]
+		}
 		if !last[a.ID].IsZero() {
 			row["last_report"] = last[a.ID]
+			row["last_activity"] = last[a.ID]
 		}
 		if a.Avatar != "" {
 			if len(a.Avatar) > 8 && a.Avatar[:8] == "https://" {
@@ -89,12 +116,14 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 		peerNames[p.Name] = true
 	}
 	s.pair.mu.Lock()
+	s.pair.sweepLocked(time.Now())
 	pending := []map[string]any{}
 	for _, pr := range s.pair.byID {
-		if time.Now().After(pr.ExpiresAt) && pr.State != "done" {
-			continue
-		}
-		if pr.State == "done" || pr.State == "rejected" {
+		// One row per invite, including terminal rejected /
+		// cancelled / expired rows (kept briefly so the user sees
+		// what happened and can retry). Done invites become the
+		// account row instead.
+		if pr.State == "done" {
 			continue
 		}
 		newPeers := []string{}
@@ -103,10 +132,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 				newPeers = append(newPeers, p.Name)
 			}
 		}
-		stage := "waiting_join" // step 1: join tailnet, then knock
-		if pr.State == "waiting_approval" || pr.State == "decided" {
-			stage = "waiting_approval" // step 2: approve access
-		}
+		stage := pr.stage()
 		row := map[string]any{
 			"id": pr.ID, "name": pr.Name, "stage": stage,
 			"scopes": pr.Scopes, "roots": pr.Roots,
@@ -131,24 +157,30 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// accountsAddHandler starts the two-step wizard: name only. Step 1
-// the new Muse joins the tailnet and knocks; step 2 the user picks
-// permissions/directories and approves. Defaults are prefilled.
+// accountsAddHandler mints an invite immediately: no name, no
+// directory up front. The UI copies the invite sentence; Muse
+// knocks with its own name/avatar/device; permissions (default
+// read-only, exec never pre-checked) and directories are chosen
+// at approval time, before anything is granted.
 func (s *Server) accountsAddHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var req struct {
-		Name string `json:"name"`
+	name := "待加入的 Muse"
+	if r.ContentLength > 0 {
+		var req struct {
+			Name string `json:"name"`
+		}
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		if req.Name != "" {
+			name = req.Name
+		}
 	}
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-	// Reuse pairing creation with default permissions; the approval
-	// step can still change them before anything is granted.
 	s.createPairing(w, r, tokenRequest{
-		Name: req.Name, Search: true, Read: true, Write: true, Exec: false,
+		Name: name, Search: true, Read: true, Write: false, Exec: false,
 	})
 }
 
