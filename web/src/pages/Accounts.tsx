@@ -5,14 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
- * 点行展开改权限目录，停用/移除按钮直接可见。
+ * 点行展开改权限和工作区，停用/移除按钮直接可见。
  * 添加 = 发邀请：点一下就生成接入提示词并自动复制，不填名字不选目录；
  * 对方敲门自报名字头像设备后，这一行变成待批准（只出现一次），
- * 批准时才选权限（默认只读、执行不勾）与目录。 */
+ * 批准时才选权限（默认只读、执行不勾）与工作区。 */
 
 type Scopes = { search: boolean; read: boolean; write: boolean; exec: boolean };
 type Account = {
@@ -76,7 +75,7 @@ function countdown(expiresAt: string, now: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/* 权限人话一行：「能读能写不能执行 · 限 MuseBridge-v03 目录」 */
+/* 权限人话一行：「能读能写不能执行 · 工作区：MuseBridge-v03」 */
 function permText(scopes: Scopes, roots: string[], workspace: string): string {
   const can = SCOPES.filter((s) => scopes[s.key]).map((s) => s.label);
   const cannot = (["write", "exec"] as const).filter((k) => !scopes[k])
@@ -85,10 +84,10 @@ function permText(scopes: Scopes, roots: string[], workspace: string): string {
   if (cannot.length) text += `，不能${cannot.join("、不能")}`;
   const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
   if (roots.length === 1 && workspace && norm(roots[0]) === norm(workspace)) {
-    return `${text} · 整个工作区`;
+    return `${text} · 工作区：全部项目`;
   }
   const names = roots.map((r) => r.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || r);
-  return `${text} · 限 ${names.join("、")} 目录`;
+  return `${text} · 工作区：${names.join("、")}`;
 }
 
 /* 目录编辑时显示相对工作区的写法，保存时后端自动拼回绝对路径。 */
@@ -119,17 +118,44 @@ function ScopePicker({ scopes, setScopes }: { scopes: Scopes; setScopes: (s: Sco
   );
 }
 
-function RootsField({ roots, setRoots }: { roots: string; setRoots: (r: string) => void }) {
+function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: string) => void }) {
+  const [folders, setFolders] = useState<string[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [newName, setNewName] = useState("");
+  const loadWs = () => fetch("/local/v1/workspaces").then((r) => r.json())
+    .then((d) => { setFolders(d.folders ?? []); setRecent(d.recent ?? []); }).catch(() => {});
+  useEffect(() => { loadWs(); }, []);
+  const chip = (name: string, label?: string) => (
+    <button key={name} type="button" onClick={() => setRoots(name)}
+      className={`rounded-full border px-3 py-1 text-sm ${roots === name ? "bg-primary text-primary-foreground" : "hover:bg-muted/60"}`}>
+      {label ?? name}
+    </button>
+  );
   return (
-    <div className="flex flex-col gap-1.5">
-      <label className="text-sm font-medium">授权目录（一行一个，相对工作区；留空 = 整个工作区）</label>
-      <Textarea value={roots} onChange={(e) => setRoots(e.target.value)}
-        placeholder={"比如：\nMuseBridge-v03"} className="min-h-14" />
-      {!roots.trim() && (
-        <div className="text-sm text-amber-600 dark:text-amber-400">
-          ⚠ 留空 = 整个工作区都给它。只想给某个项目，就填项目目录名。
+    <div className="flex flex-col gap-2">
+      <label className="text-sm font-medium">工作区（它只能在这个项目文件夹里干活）</label>
+      {recent.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs text-muted-foreground">最近用过</span>
+          {recent.map((f) => chip(f))}
         </div>
       )}
+      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-auto">
+        {chip("", "全部项目")}
+        {folders.map((f) => chip(f))}
+      </div>
+      <div className="flex items-center gap-2">
+        <Input value={newName} placeholder="新建项目文件夹名" className="w-52"
+          onChange={(e) => setNewName(e.target.value)} />
+        <Button size="sm" variant="outline" disabled={!newName.trim()} onClick={async () => {
+          try {
+            await post("/local/v1/workspaces/create", { name: newName.trim() });
+            setRoots(newName.trim()); setNewName(""); loadWs();
+            toast.success("项目文件夹已建好并选为工作区");
+          } catch (e) { toast.error((e as Error).message); }
+        }}>新建并选它</Button>
+      </div>
+      {!roots && <div className="text-sm text-amber-600 dark:text-amber-400">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
     </div>
   );
 }
@@ -150,7 +176,7 @@ export default function Accounts() {
   const [workspace, setWorkspace] = useState("");
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(Date.now());
-  // 展开中的行：账号 id（改权限目录）或待批准 id（选权限目录后允许）
+  // 展开中的行：账号 id（改权限和工作区）或待批准 id（选权限和工作区后允许）
   const [openId, setOpenId] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string } | null>(null);
   const [approve, setApprove] = useState<{ scopes: Scopes; roots: string }>({ scopes: READ_ONLY, roots: "" });
@@ -293,7 +319,7 @@ export default function Accounts() {
                         {p.device && <span className="text-sm font-normal text-muted-foreground">设备 {p.device}</span>}
                       </div>
                       <div className="text-sm text-muted-foreground">
-                        正在请求操作这台电脑，选好权限和目录再允许
+                        正在请求操作这台电脑，选好权限和工作区再允许
                       </div>
                     </div>
                     <Button size="sm" onClick={() => {
@@ -306,7 +332,7 @@ export default function Accounts() {
                     <div className="flex flex-col gap-3 border-t border-amber-200 px-4 py-3 dark:border-amber-900">
                       <ScopePicker scopes={approve.scopes}
                         setScopes={(s) => setApprove({ ...approve, scopes: s })} />
-                      <RootsField roots={approve.roots}
+                      <WorkspacePicker roots={approve.roots}
                         setRoots={(r) => setApprove({ ...approve, roots: r })} />
                       <div className="text-sm text-muted-foreground">
                         批准后：{permText(approve.scopes,
@@ -420,7 +446,7 @@ export default function Accounts() {
                     </div>
                     <ScopePicker scopes={edit.scopes}
                       setScopes={(s) => setEdit({ ...edit, scopes: s })} />
-                    <RootsField roots={edit.roots}
+                    <WorkspacePicker roots={edit.roots}
                       setRoots={(r) => setEdit({ ...edit, roots: r })} />
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>

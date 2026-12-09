@@ -21,7 +21,7 @@ type Group struct {
 
 var Groups = []Group{
 	{ID: "dc", Name: "桌面控制", Description: "在你的桌面上启动程序、跑命令、看进程输出", Icon: "monitor", Category: "电脑控制"},
-	{ID: "files", Name: "文件", Description: "读写授权目录里的文件和文件夹", Icon: "folder", Category: "电脑控制", TestTool: "files_1mcp_list_allowed_directories"},
+	{ID: "files", Name: "文件", Description: "读写工作区里的文件和文件夹", Icon: "folder", Category: "电脑控制", TestTool: "files_1mcp_list_allowed_directories"},
 	{ID: "win", Name: "Windows 控制", Description: "看屏幕、点鼠标、按键盘，操作桌面应用", Icon: "app-window", Category: "电脑控制"},
 	{ID: "git", Name: "Git", Description: "看仓库状态、提交记录和改动", Icon: "git-branch", Category: "开发"},
 	{ID: "serena", Name: "Serena 代码理解", Description: "按符号理解和改代码，不用通读整个文件", Icon: "code", Category: "开发"},

@@ -181,7 +181,7 @@ func (s *Server) validateTokenRoots(ctx context.Context, roots []string) error {
 type tokenRootError struct{ root string }
 
 func (e *tokenRootError) Error() string {
-	return "授权目录「" + e.root + "」不在工作区里，检查一下名字填对没有"
+	return "工作区「" + e.root + "」不在工作区里，检查一下名字填对没有"
 }
 
 // resolveTokenRoots turns UI input into absolute roots: empty means

@@ -62,20 +62,20 @@ func ValidateCreate(name string, scopes Scopes, roots []string) error {
 		return fmt.Errorf("至少勾一个权限（搜索、读、写、执行）")
 	}
 	if len(roots) == 0 {
-		return fmt.Errorf("至少填一个授权目录")
+		return fmt.Errorf("先选一个工作区")
 	}
 	seen := map[string]bool{}
 	for _, r := range roots {
 		if r == "" {
-			return fmt.Errorf("授权目录不能是空行")
+			return fmt.Errorf("工作区不能为空")
 		}
 		if !filepath.IsAbs(r) && !(len(r) >= 2 && r[1] == ':') {
-			return fmt.Errorf("授权目录「%s」不对：填工作区里的相对目录名（比如 MuseBridge-v03），或完整的绝对路径", r)
+			return fmt.Errorf("工作区「%s」不对：选一个项目文件夹", r)
 		}
 		clean := filepath.Clean(r)
 		key := strings.ToLower(clean)
 		if seen[key] {
-			return fmt.Errorf("授权目录「%s」重复填了", r)
+			return fmt.Errorf("工作区「%s」重复了", r)
 		}
 		seen[key] = true
 	}

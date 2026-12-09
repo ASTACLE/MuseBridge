@@ -153,7 +153,7 @@ var safeTestTools = map[string]struct {
 	What string
 	Args map[string]any
 }{
-	"files":  {"files_1mcp_list_allowed_directories", "真调用「看授权目录」", map[string]any{}},
+	"files":  {"files_1mcp_list_allowed_directories", "真调用「看工作区」", map[string]any{}},
 	"time":   {"get_current_time", "真调用「看当前时间」", map[string]any{"timezone": "Asia/Shanghai"}},
 	"dc":     {"dc_1mcp_list_processes", "真调用「看正在跑的进程」", map[string]any{}},
 	"win":    {"win_1mcp_Wait", "真调用「等待 0.1 秒」（不碰桌面）", map[string]any{"duration": 0.1}},

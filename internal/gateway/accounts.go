@@ -2,6 +2,10 @@ package gateway
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
 	"net/http"
 	"sync"
 	"time"
@@ -262,4 +266,54 @@ func (s *Server) accountAccessKeyResetHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"access_key": plaintext})
+}
+
+// workspacesHandler lists Codex-style workspaces: folders under the
+// base workspace directory, plus recently used ones (account roots).
+func (s *Server) workspacesHandler(w http.ResponseWriter, r *http.Request) {
+	base, _ := s.roots.Dir("muse")
+	folders := []string{}
+	if entries, err := os.ReadDir(base); err == nil {
+		for _, e := range entries {
+			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
+				folders = append(folders, e.Name())
+			}
+		}
+	}
+	sort.Strings(folders)
+	recent := []string{}
+	seen := map[string]bool{}
+	list, _ := s.tokens.List()
+	for _, a := range list {
+		for _, root := range a.Roots {
+			if rel, err := filepath.Rel(base, root); err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !seen[rel] {
+				seen[rel] = true
+				recent = append(recent, rel)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"base": base, "folders": folders, "recent": recent})
+}
+
+// workspaceCreateHandler creates a new project folder as a workspace.
+func (s *Server) workspaceCreateHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct{ Name string `json:"name"` }
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" || strings.ContainsAny(name, `/\:*?"<>|`) || name == "." || name == ".." {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "项目名不能含路径符号"})
+		return
+	}
+	base, _ := s.roots.Dir("muse")
+	if err := os.MkdirAll(filepath.Join(base, name), 0o755); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": name})
 }

@@ -132,7 +132,7 @@ export default function Settings() {
           <p className="text-muted-foreground">
             MuseBridge 把任意一个 Muse 账号连到这台电脑：Tailscale
             是私密通道，网关是唯一的门，1MCP 是本地的手。批准在 Muse
-            里完成；网关管账号、授权目录、工具档位和强制汇报。
+            里完成；网关管账号、工作区、工具档位和强制汇报。
           </p>
           <p className="text-muted-foreground">
             字体：HarmonyOS Sans SC（华为，免费商用）、Inter、JetBrains Mono。
