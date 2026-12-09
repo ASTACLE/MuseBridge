@@ -355,7 +355,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
       setBusy(false);
     }
   };
-  if (task.status === "done" || task.status === "stopped" || task.status === "stalled") return null;
+  if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
     <div className="flex flex-col gap-1.5 border-t pt-3">
       <div className="flex items-center gap-2">
@@ -421,7 +421,8 @@ export function TaskCard({
     task.status === "done" ? "已完成"
     : task.status === "stopped" ? "已停止"
      : task.status === "paused" ? "已暂停"
-    : task.status === "stalled" ? "已停滞（长时间没动静，不再计入进行中）"
+    : task.status === "stalled" ? "已停滞（超过 5 分钟没心跳，不再计入进行中）"
+    : task.status === "closeable" ? "可关闭（空闲超过 1 小时）"
     : "正在处理";
   return (
     <section className="flex flex-col gap-2 px-1 py-2">

@@ -151,7 +151,7 @@ func (s *Store) ClearFinishedTasks() int {
 	s.mu.Lock()
 	ids := []string{}
 	for id, t := range s.tasks {
-		if t.Status == TaskDone || t.Status == TaskStopped || t.Status == TaskStalled {
+		if t.Status == TaskDone || t.Status == TaskStopped || t.Status == TaskStalled || t.Status == TaskCloseable {
 			ids = append(ids, id)
 		}
 	}

@@ -19,6 +19,7 @@ const (
 	TaskRunning = "running"
 	TaskDone    = "done"
 	TaskStalled = "stalled"
+	TaskCloseable = "closeable"
 )
 
 const (
@@ -212,7 +213,7 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		return Task{}, false
 	}
 	now := time.Now().UTC()
-	if t.Status == TaskStalled && !finish {
+	if (t.Status == TaskStalled || t.Status == TaskCloseable) && !finish {
 		t.Status = TaskRunning
 		t.FinishedAt = nil
 	}
@@ -318,11 +319,20 @@ func (s *Store) ClaimFile(taskID, path string) (owner string, ok bool) {
 // running anymore (agent finished without reporting, or died).
 // It is marked stalled and its clock freezes at last activity,
 // instead of showing fake "进行中" forever (2026-12-09).
-const StalledAfter = 10 * time.Minute
+const StalledAfter = 5 * time.Minute
+
+// CloseableAfter: idle this long, a stalled task is closeable
+// (history, clearable, never shown as running).
+const CloseableAfter = time.Hour
 
 func (s *Store) sweepStalledLocked(now time.Time) {
 	changed := false
 	for id, t := range s.tasks {
+		if t.Status == TaskStalled && now.Sub(t.LastActivityAt) > CloseableAfter {
+			t.Status = TaskCloseable
+			changed = true
+			continue
+		}
 		if t.Status == TaskRunning && now.Sub(t.LastActivityAt) > StalledAfter {
 			if t.IsTest {
 				delete(s.tasks, id)
@@ -342,6 +352,9 @@ func (s *Store) sweepStalledLocked(now time.Time) {
 				continue
 			}
 			t.Status = TaskStalled
+			if now.Sub(t.LastActivityAt) > CloseableAfter {
+				t.Status = TaskCloseable
+			}
 			fin := t.LastActivityAt
 			t.FinishedAt = &fin
 			t.Waiting = ""
