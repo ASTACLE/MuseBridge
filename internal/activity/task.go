@@ -228,6 +228,24 @@ func matchLaterStep(t *Task, text string) int {
 	return 0
 }
 
+func samePlanTitles(plan []PlanStep, titles []string) bool {
+	if len(plan) != len(titles) || len(titles) == 0 {
+		return false
+	}
+	for i := range plan {
+		if plan[i].Title != titles[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func isTestTask(project, doing string, planTitles []string) bool {
+	hay := project + " " + doing + " " + strings.Join(planTitles, " ")
+	return strings.Contains(hay, "测试") || strings.Contains(hay, "验收") ||
+		strings.Contains(strings.ToLower(hay), "test")
+}
+
 // StartTask issues a task id. When another running task already
 // occupies the same workspace, the new task still starts but
 // carries a warning telling the agent to use its own branch or
@@ -241,10 +259,13 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 	// Same account + same project name = same task. Agents often
 	// re-report the plan after a stall/restart; reuse instead of
 	// spawning a duplicate card (one stalled, one running).
-	if strings.TrimSpace(project) != "" {
+	{
 		var dup *Task
 		for _, other := range s.tasks {
-			if other.TokenID == tokenID && other.Project == project &&
+			sameName := strings.TrimSpace(project) != "" && other.Project == project
+			sameUnnamed := strings.TrimSpace(project) == "" && strings.TrimSpace(other.Project) == "" &&
+				workspace != "" && other.Workspace == workspace && samePlanTitles(other.Plan, planTitles)
+			if other.TokenID == tokenID && (sameName || sameUnnamed) &&
 				other.Status != TaskDone && other.Status != TaskStopped {
 				if dup == nil || other.LastActivityAt.After(dup.LastActivityAt) {
 					dup = other
@@ -253,7 +274,10 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		}
 		if dup != nil {
 			for id, other := range s.tasks {
-				if id != dup.ID && other.TokenID == tokenID && other.Project == project &&
+				sameName := strings.TrimSpace(project) != "" && other.Project == project
+				sameUnnamed := strings.TrimSpace(project) == "" && strings.TrimSpace(other.Project) == "" &&
+					workspace != "" && other.Workspace == workspace && samePlanTitles(other.Plan, planTitles)
+				if id != dup.ID && other.TokenID == tokenID && (sameName || sameUnnamed) &&
 					other.Status != TaskDone && other.Status != TaskStopped {
 					delete(s.tasks, id)
 				}
@@ -293,7 +317,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		Project: project, Workspace: workspace,
 		Plan: normalizePlan(planTitles), Doing: doing, Purpose: purpose,
 		Status: TaskRunning, StartedAt: now, LastReportAt: now, LastActivityAt: now,
-		IsTest: strings.Contains(project, "测试") || strings.Contains(project, "验收") || strings.Contains(strings.ToLower(project), "test"),
+		IsTest: isTestTask(project, doing, planTitles),
 	}
 	if len(t.Plan) > 0 {
 		t.CurrentStep = 1

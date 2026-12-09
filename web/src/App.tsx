@@ -303,7 +303,7 @@ function Shell() {
 
         <div className="flex min-w-0 flex-1 flex-col pb-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background shadow-panel">
-            <main className="min-h-0 flex-1 overflow-y-auto">
+            <main className={cn("min-h-0 flex-1", page === "tasks" ? "overflow-hidden" : "overflow-y-auto")}>
               <AnimatePresence mode="wait">
                 <motion.div
                   key={page}
@@ -311,7 +311,7 @@ function Shell() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-                  className={cn("mx-auto w-full px-6 py-6", quiet ? "max-w-4xl" : "max-w-5xl")}
+                  className={cn("mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
                 >
                   {page === "tasks" && <Tasks />}
                   {page === "dashboard" && <Dashboard onNavigate={setPage} />}

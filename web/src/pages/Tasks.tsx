@@ -40,7 +40,6 @@ const STATUS_DOT: Record<TaskInfo["status"], string> = {
   closeable: "bg-muted-foreground/40",
 };
 
-const FOLD_AFTER = 6;
 
 export default function Tasks() {
   const confirm = useConfirm();
@@ -58,7 +57,6 @@ export default function Tasks() {
   );
   const events = activity?.events ?? [];
   const [selected, setSelected] = useState<string>("");
-  const [expanded, setExpanded] = useState(false);
   // Pin the selection once tasks first appear; new activity in
   // another task must not steal the view, it only gets an unread dot.
   useEffect(() => {
@@ -74,7 +72,6 @@ export default function Tasks() {
     seenRef.current[t.id] !== undefined &&
     seenRef.current[t.id] !== t.last_activity_at;
   const finished = tasks.filter((t) => t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable");
-  const visible = expanded ? tasks : tasks.slice(0, FOLD_AFTER);
 
   if (tasks.length === 0) {
     return (
@@ -87,18 +84,25 @@ export default function Tasks() {
     );
   }
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {visible.map((t) => (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      {/* Browser-style tab strip: one row, never wraps. The selected
+          capsule expands, the rest compress to dot + short name and
+          shrink further as more tasks pile up; past the minimum
+          width the strip scrolls sideways instead of wrapping. */}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
+        {tasks.map((t) => {
+          const active = current?.id === t.id;
+          return (
           <span
             key={t.id}
+            title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
             className={cn(
-              "inline-flex w-56 shrink-0 items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px]",
-              current?.id === t.id
-                ? "bg-primary text-primary-foreground"
-                : t.status === "stopped"
-                  ? "text-muted-foreground/70 hover:bg-muted/60"
-                  : "hover:bg-muted/60",
+              "group inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px] transition-all duration-200",
+              active
+                ? "max-w-72 min-w-44 flex-[2_1_220px] bg-primary text-primary-foreground"
+                : "max-w-40 min-w-14 flex-[1_1_72px]",
+              !active && (t.status === "stopped" ? "text-muted-foreground/70 hover:bg-muted/60" : "hover:bg-muted/60"),
             )}
           >
             <button className="inline-flex min-w-0 flex-1 items-center gap-1.5" onClick={() => setSelected(t.id)}>
@@ -109,15 +113,17 @@ export default function Tasks() {
                 )}
               </span>
               <span className="min-w-0 flex-1 truncate text-left">{taskLabel(t)}</span>
-              <span className={cn("w-9 shrink-0 text-xs", current?.id === t.id ? "opacity-80" : "text-muted-foreground")}>
-                {STATUS_LABEL[t.status]}
-              </span>
+              {active && (
+                <span className="w-9 shrink-0 text-xs opacity-80">
+                  {STATUS_LABEL[t.status]}
+                </span>
+              )}
             </button>
-            {(t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable" || t.status === "paused") ? (
+            {active && (t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable" || t.status === "paused") ? (
               <button
                 aria-label="删除这个历史任务"
                 title="删除这个历史任务"
-                className="rounded-full p-0.5 opacity-60 hover:opacity-100"
+                className="shrink-0 rounded-full p-0.5 opacity-60 hover:opacity-100"
                 onClick={async () => {
                   if (!(await confirm({ key: "delete-task", title: `删除历史任务「${taskLabel(t)}」？`, description: "只删这条记录，不动文件。", confirmLabel: "删除", destructive: true }))) return;
                   await deleteTask(t.id).catch(() => {});
@@ -127,22 +133,16 @@ export default function Tasks() {
               >
                 <XIcon className="size-3.5" />
               </button>
-            ) : (
+            ) : active ? (
               <span className="size-[22px] shrink-0" aria-hidden />
-            )}
+            ) : null}
           </span>
-        ))}
-        {tasks.length > FOLD_AFTER && (
-          <button
-            className="rounded-full border px-3 py-1 text-[13px] text-muted-foreground hover:bg-muted/60"
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? "收起" : `展开全部 ${tasks.length} 个`}
-          </button>
-        )}
+          );
+        })}
+        </div>
         {finished.length > 0 && (
           <button
-            className="ml-auto inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[13px] text-muted-foreground hover:bg-muted/60"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-muted/60"
             onClick={async () => {
               if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个已完成/已停止任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
               await clearFinishedTasks().catch(() => {});

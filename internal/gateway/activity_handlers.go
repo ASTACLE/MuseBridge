@@ -40,6 +40,7 @@ func (s *Server) recordCallTask(tok *token.Token, taskID, tool, target string, s
 
 type reportRequest struct {
 	Project     string   `json:"project"`
+	Title       string   `json:"title"` // alias for project; agents naturally send title
 	Progress    int      `json:"progress"`
 	Doing       string   `json:"doing"`
 	Purpose     string   `json:"purpose"`
@@ -84,6 +85,9 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		})
 		return
 	}
+	if strings.TrimSpace(req.Project) == "" {
+		req.Project = strings.TrimSpace(req.Title)
+	}
 	rep := s.act.SetReport(activity.Report{
 		TokenID: tok.ID, Project: req.Project, Progress: req.Progress,
 		Doing: req.Doing, Purpose: req.Purpose,
@@ -119,6 +123,11 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok"})
 	case len(req.Plan) > 0 || req.Workspace != "":
 		task := s.act.StartTask(tok.ID, req.Project, req.Workspace, req.Plan, req.Doing, req.Purpose)
+		if req.Finish {
+			if done, ok := s.act.UpdateTask(task.ID, nil, 0, 0, req.Doing, req.Purpose, true); ok {
+				task = done
+			}
+		}
 		if !task.Reused {
 			s.attachCheckpoint(tok, &task)
 		} else {

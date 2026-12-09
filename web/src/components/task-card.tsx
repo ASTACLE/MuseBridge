@@ -364,7 +364,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
   };
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
-    <div className="flex flex-col gap-1.5 border-t pt-3">
+    <div className="flex shrink-0 flex-col gap-1.5 border-t bg-background pt-3">
       <div className="flex items-center gap-2">
         <input
           className="min-w-0 flex-1 rounded-full border bg-background px-3.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
@@ -432,8 +432,8 @@ export function TaskCard({
     : task.status === "closeable" ? "可关闭（空闲超过 1 小时）"
     : "正在处理";
   return (
-    <section className="flex flex-col gap-2 px-1 py-2">
-      <div className="flex items-baseline gap-3">
+    <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
+      <div className="flex shrink-0 items-baseline gap-3">
         <h2 className="text-2xl font-semibold tracking-tight">
           {task.status === "running" && !silent
             ? `正在处理 ${elapsed(task, endMs)}`
@@ -443,7 +443,7 @@ export function TaskCard({
           {task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务"}
         </span>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm text-foreground/70">
+      <div className="flex shrink-0 flex-wrap items-center gap-2 text-sm text-foreground/70">
         <span>
           {statusWord}
           {task.status === "paused" && "（时长已冻结，恢复后继续计）"}
@@ -458,7 +458,7 @@ export function TaskCard({
       </div>
 
       {task.plan.length > 0 && (
-        <div className="rounded-xl border bg-muted/40 px-3.5 py-3">
+        <div className="shrink-0 rounded-xl border bg-muted/40 px-3.5 py-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-sm font-semibold">计划</span>
             <span className="text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步完成</span>
@@ -486,7 +486,7 @@ export function TaskCard({
         </div>
       )}
 
-      {task.warning && <p className="rounded-md bg-warn-bg/60 px-2 py-1 text-xs">{task.warning}</p>}
+      {task.warning && <p className="shrink-0 rounded-md bg-warn-bg/60 px-2 py-1 text-xs">{task.warning}</p>}
 
       {compact ? (
         <p className="truncate text-sm">
@@ -497,6 +497,7 @@ export function TaskCard({
         </p>
       ) : (
         <>
+          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
             {stream.length === 0 && (
               <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
@@ -530,6 +531,7 @@ export function TaskCard({
 
 
           <Changes task={task} />
+          </div>
           <ControlBar task={task} />
         </>
       )}
