@@ -228,8 +228,12 @@ func Run(root, cwd string, program string, args []string, stdout, stderr io.Writ
 	si.StdOutput = outWrite
 	si.StdError = errWrite
 	var pi processInformation
-	// hidden new console: children inherit it instead of flashing their own black windows
-	flags := uint32(createSuspended | createUnicodeEnvironment | createNewConsole)
+	// CREATE_NO_WINDOW, never CREATE_NEW_CONSOLE: on Windows 11 a
+	// new console is delegated to Windows Terminal, which ignores
+	// SW_HIDE and pops a visible black window (2026-12-10). With
+	// no console at all plus redirected std handles, the child and
+	// its console grandchildren stay invisible.
+	flags := uint32(createSuspended | createUnicodeEnvironment | createNoWindow)
 	r1, _, callErrno = procCreateProcessW.Call(0,
 		uintptr(unsafe.Pointer(cmdLine)),
 		0, 0, 1, uintptr(flags), 0,

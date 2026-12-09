@@ -64,9 +64,13 @@ export interface TaskInfo {
   current_step: number;
   doing: string;
   purpose: string;
-  status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable";
+  status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable" | "waiting";
   directives?: { text: string; at: string }[];
   waiting?: string;
+  waiting_reason?: string;
+  waiting_since?: string;
+  waiting_auto_at?: string;
+  auto_note?: string;
   warning?: string;
   checkpoint?: TaskCheckpoint;
   started_at: string;
@@ -150,7 +154,7 @@ export async function retryCheckpoint(id: string): Promise<{ ok: boolean; note?:
 
 export async function controlTask(
   id: string,
-  action: "directive" | "pause" | "resume" | "stop",
+  action: "directive" | "pause" | "resume" | "stop" | "approve-waiting",
   text = "",
 ): Promise<void> {
   await localJson(`/local/v1/tasks/${id}/control`, {

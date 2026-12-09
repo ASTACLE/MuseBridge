@@ -50,6 +50,13 @@ type reportRequest struct {
 	CurrentStep int      `json:"current_step"`
 	DoneStep    int      `json:"done_step"`
 	Finish      bool     `json:"finish"`
+	// Waiting: agent is blocked waiting for user confirmation
+	// (e.g. a safety check). Report it BEFORE stopping so the
+	// task page shows a yellow banner instead of a fake stall.
+	// waiting:false (or any ordinary report) clears it.
+	Waiting       *bool  `json:"waiting"`
+	WaitingReason string `json:"waiting_reason"`
+	Status        string `json:"status"` // alias: "waiting" also marks the wait
 }
 
 // reportHandler answers POST /api/v1/report. Three shapes:
@@ -71,7 +78,7 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	// Reports must be in Chinese: the user reads the task page and
 	// English step titles are useless to him. Pure-English doing /
 	// purpose / plan is rejected with instructions to re-report.
-	for _, f := range append([]string{req.Doing, req.Purpose}, req.Plan...) {
+	for _, f := range append([]string{req.Doing, req.Purpose, req.WaitingReason}, req.Plan...) {
 		if strings.TrimSpace(f) != "" && !hasCJK(f) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"error": "汇报必须用中文：计划、doing、purpose 都写中文（可夹英文术语），请改成中文重新汇报",
@@ -97,6 +104,28 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		"report_ttl_min": int(s.act.ReportTTL().Minutes()),
 	}
 	switch {
+	case req.TaskID != "" && ((req.Waiting != nil && *req.Waiting) || req.Status == "waiting"):
+		task, ok, armed := s.act.SetTaskWaitingConfirm(req.TaskID, req.WaitingReason, s.act.AutoContinueOn())
+		if !ok || task.TokenID != tok.ID {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "unknown task_id " + req.TaskID + ": report a plan to start a task and get a task_id",
+			})
+			return
+		}
+		out["task_id"] = task.ID
+		out["task"] = task
+		out["waiting"] = true
+		if armed {
+			out["auto_continue"] = true
+			out["auto_continue_in_sec"] = int(activity.AutoContinueDelay.Seconds())
+			out["instruction"] = "已授权项目自动继续已开启：等 5 秒倒计时结束直接继续刚才的工作，不要停下回合，不要再问用户；任务页横幅会显示倒计时并记录日志"
+			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: "等待确认（将自动继续）：" + task.WaitingReason, Status: "ok", Category: "directive"})
+			s.auditLog(tok.ID, audit.OpReport, "auto-continue armed "+task.ID+" "+task.WaitingReason, "ok")
+		} else {
+			out["auto_continue"] = false
+			out["instruction"] = "已在任务页黄色横幅显式提示用户等什么。向用户说明并请用户回复「确认继续」；用户确认后带 waiting:false 汇报再继续。删除/公开/凭据类永远要人工确认"
+			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: "等待你确认：" + task.WaitingReason, Status: "blocked", Category: "blocked"})
+		}
 	case req.TaskID != "":
 		task, ok := s.act.UpdateTask(req.TaskID, req.Plan, req.CurrentStep, req.DoneStep, req.Doing, req.Purpose, req.Finish)
 		if !ok || task.TokenID != tok.ID {
@@ -159,10 +188,11 @@ func (s *Server) localActivityHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsRequest struct {
-	Mode    string `json:"mode"`
-	Tool    string `json:"tool"`
-	Tier    string `json:"tier"`
-	RepoURL *string `json:"repo_url"`
+	Mode         string  `json:"mode"`
+	Tool         string  `json:"tool"`
+	Tier         string  `json:"tier"`
+	RepoURL      *string `json:"repo_url"`
+	AutoContinue *bool   `json:"auto_continue"`
 }
 
 // localSettingsHandler answers GET/POST /local/v1/settings: the
@@ -183,6 +213,9 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.RepoURL != nil {
 			s.act.SetRepoURL(*req.RepoURL)
+		}
+		if req.AutoContinue != nil {
+			s.act.SetAutoContinue(*req.AutoContinue)
 		}
 		if req.Tool != "" && !s.act.SetTier(req.Tool, req.Tier) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown tool or tier (allow, ask, block)"})

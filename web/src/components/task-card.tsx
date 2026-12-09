@@ -349,7 +349,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const act = async (action: "directive" | "pause" | "resume" | "stop") => {
+  const act = async (action: "directive" | "pause" | "resume" | "stop" | "approve-waiting") => {
     setBusy(true);
     setMsg("");
     try {
@@ -380,11 +380,15 @@ function ControlBar({ task }: { task: TaskInfo }) {
         <Button size="sm" disabled={busy || !text.trim()} onClick={() => void act("directive")}>
           发送
         </Button>
-        {task.status === "paused" ? (
+        {task.status === "waiting" && !task.waiting_auto_at ? (
+          <Button size="sm" disabled={busy} onClick={() => void act("approve-waiting")}>
+            <PlayIcon className="size-3.5" /> 确认继续
+          </Button>
+        ) : task.status === "paused" ? (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("resume")}>
             <PlayIcon className="size-3.5" /> 恢复
           </Button>
-        ) : (
+        ) : task.status === "waiting" ? null : (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("pause")}>
             <PauseIcon className="size-3.5" /> 暂停
           </Button>
@@ -423,7 +427,9 @@ export function TaskCard({
 }) {
   const lastAgeSec = Math.floor((now - new Date(task.last_activity_at).getTime()) / 1000);
   const silent = task.status === "running" && lastAgeSec > 60;
-  const endMs = task.finished_at ? new Date(task.finished_at).getTime() : now;
+  const endMs = task.status === "waiting" && task.waiting_since
+    ? new Date(task.waiting_since).getTime()
+    : task.finished_at ? new Date(task.finished_at).getTime() : now;
   const doneCount = task.plan.filter((s) => s.status === "done").length;
   const stream = buildStream(events);
   const statusWord =
@@ -432,6 +438,7 @@ export function TaskCard({
      : task.status === "paused" ? "已暂停"
     : task.status === "stalled" ? "已停滞（超过 5 分钟没心跳，不再计入进行中）"
     : task.status === "closeable" ? "可关闭（空闲超过 1 小时）"
+    : task.status === "waiting" ? "等你确认"
     : "正在处理";
   const finished = task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable";
   const [manual, setManual] = useState<string | null>(() => {
@@ -458,7 +465,7 @@ export function TaskCard({
   const restSteps = task.plan.filter((x) => x.status !== "done");
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
   const elapsedWord = `${task.status === "running" && !silent ? "正在处理" : "已处理"} ${elapsed(task, endMs)}`;
-  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" ? "bg-warn" : "bg-muted-foreground/50";
+  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
   const progress = task.plan.length > 0 && (
     <div className="flex gap-0.5">
       {task.plan.map((step, i) => (
@@ -479,25 +486,55 @@ export function TaskCard({
       {step.status === "in_progress" && <span className="ml-auto shrink-0 text-[11px] text-primary">当前步</span>}
     </li>
   );
+  const waitedSec = task.waiting_since ? Math.max(0, Math.floor((now - new Date(task.waiting_since).getTime()) / 1000)) : 0;
+  const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
     <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
+      {task.status === "waiting" && (
+        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
+          <div className="font-semibold">
+            {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
+            <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
+          </div>
+          <p className="mt-0.5">{task.waiting_reason || "被安全检查拦住，等你确认继续处理这个仓库"}</p>
+          <p className="mt-0.5 text-xs opacity-90">
+            {autoInSec !== null
+              ? "已授权项目自动继续已开启，倒计时结束自动放行并记录日志；删除/公开/凭据类不会自动放行。"
+              : "点头方式：回聊天说「确认继续」，或点下方「确认继续」按钮。时长已冻结，这不是假运行，也不是停滞。"}
+          </p>
+        </div>
+      )}
+      {task.status === "running" && task.auto_note && (
+        <p className="shrink-0 rounded-md bg-ok/10 px-2.5 py-1.5 text-xs text-ok">{task.auto_note}</p>
+      )}
       {collapsed ? (
         <button
           onClick={toggleCollapsed}
           title="展开计划"
-          className="relative flex shrink-0 items-center gap-2 overflow-hidden rounded-full border bg-muted/40 py-1.5 pr-3 pl-3.5 text-left text-[13px] hover:bg-muted/70"
+          className="flex shrink-0 flex-col gap-2 rounded-xl border bg-muted/40 px-3.5 py-2.5 text-left hover:bg-muted/70"
         >
-          <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
-          <span className="min-w-0 flex-1 truncate font-medium">
-            {currentStep?.title ?? (finished ? `${statusWord} · ${projectName}` : task.doing || projectName)}
+          <span className="flex w-full items-center gap-2.5">
+            <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">
+                {currentStep?.title ?? (finished ? statusWord : task.doing || projectName)}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {projectName} · {statusWord}
+              </span>
+            </span>
+            {task.plan.length > 0 && (
+              <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-xs font-medium tabular-nums">
+                {doneCount}/{task.plan.length} 步
+              </span>
+            )}
+            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
+            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           </span>
-          {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length}</span>}
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
-          <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           {task.plan.length > 0 && (
-            <span className="absolute right-0 bottom-0 left-0 flex gap-0.5 px-3">
+            <span className="flex w-full gap-1">
               {task.plan.map((step, i) => (
-                <span key={i} className={cn("h-[3px] flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
+                <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
               ))}
             </span>
           )}

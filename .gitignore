@@ -48,3 +48,4 @@ avatars/
 .env.*
 !.env.example
 __pycache__/
+musebridge-job-*.ps1

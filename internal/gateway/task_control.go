@@ -34,6 +34,11 @@ func (s *Server) localTaskControlHandler(w http.ResponseWriter, r *http.Request)
 		if ok {
 			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: strings.TrimSpace(req.Text), Status: "ok", Category: "directive"})
 		}
+	case "approve-waiting":
+		task, ok = s.act.ApproveWaiting(id)
+		if ok {
+			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: "你在 MuseBridge 点了确认继续", Status: "ok", Category: "directive"})
+		}
 	case "pause", "resume", "stop":
 		task, ok = s.act.SetTaskControl(id, req.Action)
 		if ok {

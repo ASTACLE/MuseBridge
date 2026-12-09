@@ -29,6 +29,7 @@ const STATUS_LABEL: Record<TaskInfo["status"], string> = {
   stopped: "已停止",
   stalled: "已停滞",
   closeable: "可关闭",
+  waiting: "等你确认",
 };
 
 const STATUS_DOT: Record<TaskInfo["status"], string> = {
@@ -38,6 +39,7 @@ const STATUS_DOT: Record<TaskInfo["status"], string> = {
   stopped: "bg-muted-foreground/40",
   stalled: "bg-warn",
   closeable: "bg-muted-foreground/40",
+  waiting: "bg-warn animate-pulse",
 };
 
 
@@ -99,9 +101,13 @@ export default function Tasks() {
             title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
             className={cn(
               "group inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px] transition-all duration-200",
-              active
-                ? "max-w-72 min-w-44 flex-[2_1_220px] bg-primary text-primary-foreground"
-                : "max-w-40 min-w-14 flex-[1_1_72px]",
+              t.status === "waiting"
+                ? active
+                  ? "max-w-72 min-w-44 flex-[2_1_220px] border-warn bg-warn-bg text-warn"
+                  : "max-w-40 min-w-14 flex-[1_1_72px] border-warn bg-warn-bg/60 text-warn"
+                : active
+                  ? "max-w-72 min-w-44 flex-[2_1_220px] bg-primary text-primary-foreground"
+                  : "max-w-40 min-w-14 flex-[1_1_72px]",
               !active && (t.status === "stopped" ? "text-muted-foreground/70 hover:bg-muted/60" : "hover:bg-muted/60"),
             )}
           >
@@ -113,8 +119,8 @@ export default function Tasks() {
                 )}
               </span>
               <span className="min-w-0 flex-1 truncate text-left">{taskLabel(t)}</span>
-              {active && (
-                <span className="w-9 shrink-0 text-xs opacity-80">
+              {(active || t.status === "waiting") && (
+                <span className="w-12 shrink-0 text-xs opacity-90">
                   {STATUS_LABEL[t.status]}
                 </span>
               )}
