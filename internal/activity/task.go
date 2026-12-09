@@ -189,6 +189,17 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 	if t.Status != TaskRunning {
 		return Task{}, "task " + id + " is already finished; report a new plan to get a new task_id"
 	}
+	if len(t.Plan) > 0 {
+		allDone := true
+		for _, st := range t.Plan {
+			if st.Status != StepDone {
+				allDone = false
+			}
+		}
+		if allDone {
+			return Task{}, "plan all done but task not finished: POST /api/v1/report with {task_id:\"" + id + "\", finish:true} to close it, or report a new plan step first"
+		}
+	}
 	ttl := 10 * time.Minute
 	switch s.settings.Mode {
 	case ModeStrict:
@@ -242,6 +253,19 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 	}
 	t.LastReportAt = now
 	t.LastActivityAt = now
+	// Completion gate: last step ticked must come with finish.
+	// All steps done but no finish report = system催收尾.
+	if !finish && len(t.Plan) > 0 {
+		allDone := true
+		for _, st := range t.Plan {
+			if st.Status != StepDone {
+				allDone = false
+			}
+		}
+		if allDone {
+			t.Waiting = "计划已全部打钩，等报完成收尾"
+		}
+	}
 	if finish {
 		t.Status = TaskDone
 		t.FinishedAt = &now
