@@ -229,7 +229,7 @@ function Shell() {
   return (
     <div className="flex h-full flex-col bg-sidebar">
       {/* Integrated title bar: full width, drag on blank areas only. */}
-      <header className="flex h-10 shrink-0 items-stretch select-none">
+      <header className="mb-titlebar flex h-10 shrink-0 items-stretch select-none">
         <div className="app-drag flex items-center gap-2 pl-3">
           <Logo />
           <span className="text-sm font-semibold tracking-tight">MuseBridge</span>
@@ -275,7 +275,7 @@ function Shell() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className={cn("flex shrink-0 flex-col px-3 pb-3 pt-1 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
+        <aside className={cn("mb-sidebar flex shrink-0 flex-col px-3 pb-3 pt-1 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
           <nav className="flex flex-col gap-0.5">
             {NAV.map((item) => (
               <NavButton
@@ -301,7 +301,7 @@ function Shell() {
           </nav>
         </aside>
 
-        <div className="flex min-w-0 flex-1 flex-col pb-2 pr-2">
+        <div className="mb-content-wrap flex min-w-0 flex-1 flex-col pb-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background shadow-panel">
             <main className={cn("min-h-0 flex-1", page === "tasks" ? "overflow-hidden" : "overflow-y-auto")}>
               <AnimatePresence mode="wait">
@@ -311,7 +311,7 @@ function Shell() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
-                  className={cn("mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
+                  className={cn("mb-page mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
                 >
                   {page === "tasks" && <Tasks />}
                   {page === "dashboard" && <Dashboard onNavigate={setPage} />}
@@ -326,6 +326,18 @@ function Shell() {
           </div>
         </div>
       </div>
+      <nav className="mb-bottom-nav" aria-label="主导航">
+        {[...NAV, ...NAV_BOTTOM].map((item) => {
+          const Icon = item.icon;
+          const active = page === item.id;
+          return (
+            <button key={item.id} onClick={() => setPage(item.id)} aria-label={item.label} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
+              <Icon className="size-5" />
+              <span>{item.label === "接入配置" ? "接入" : item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
       {!quiet && <StatusBar onNavigate={setPage} />}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={setPage} />
       <Toaster />
