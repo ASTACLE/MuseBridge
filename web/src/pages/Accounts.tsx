@@ -10,7 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
  * 点行展开改权限目录，停用/移除按钮直接可见。
- * 添加 = 发邀请：点一下就生成邀请话并自动复制，不填名字不选目录；
+ * 添加 = 发邀请：点一下就生成接入提示词并自动复制，不填名字不选目录；
  * 对方敲门自报名字头像设备后，这一行变成待批准（只出现一次），
  * 批准时才选权限（默认只读、执行不勾）与目录。 */
 
@@ -176,7 +176,7 @@ export default function Accounts() {
       const r = await post("/local/v1/accounts/add", {});
       await navigator.clipboard.writeText(r.copy_text).catch(() => {});
       if (replaceId) await post(`/local/v1/pairing/${replaceId}/cancel`).catch(() => {});
-      toast.success("邀请话已复制，粘贴给要接入的 Muse 就行");
+      toast.success("接入提示词已复制，粘贴给要接入的 Muse 就行");
       load();
     } catch (e) { toast.error(`发邀请失败：${(e as Error).message}`); }
     setBusy(false);
@@ -186,7 +186,7 @@ export default function Accounts() {
     try {
       const r = await post(`/local/v1/pairing/${p.id}/copy`);
       await navigator.clipboard.writeText(r.copy_text);
-      toast.success("邀请话已重新复制");
+      toast.success("接入提示词已重新复制");
     } catch (e) { toast.error((e as Error).message); load(); }
   };
 
@@ -259,7 +259,7 @@ export default function Accounts() {
       {accounts === null ? <Skeleton className="h-32 w-full" /> : empty ? (
         <div className="flex min-h-[62vh] flex-col items-center justify-center gap-5 text-center">
           <div className="max-w-md text-base text-muted-foreground">
-            还没有 Muse 连着这台电脑。点添加，把邀请话粘贴给它，
+            还没有 Muse 连着这台电脑。点添加，把接入提示词粘贴给它，
             它敲门后你在这里点允许，就能连上。
           </div>
           <Button size="lg" disabled={busy} onClick={() => invite()}>
@@ -328,7 +328,7 @@ export default function Accounts() {
                   </div>
                   {p.stage === "waiting_join" && (
                     <>
-                      <Button size="sm" variant="outline" onClick={() => recopy(p)}>重新复制邀请话</Button>
+                      <Button size="sm" variant="outline" onClick={() => recopy(p)}>重新复制接入提示词</Button>
                       <Button size="sm" variant="ghost" onClick={() => cancelInvite(p)}>取消邀请</Button>
                     </>
                   )}
