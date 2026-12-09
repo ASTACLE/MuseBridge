@@ -70,6 +70,7 @@ type Task struct {
 	PausedTotalMs  int64           `json:"paused_total_ms,omitempty"`
 	Directives     []Directive     `json:"directives,omitempty"`
 	IsTest         bool            `json:"is_test,omitempty"`
+	Reused         bool            `json:"-"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.
@@ -115,6 +116,62 @@ func normalizePlan(titles []string) []PlanStep {
 	return plan
 }
 
+
+// mergePlan replaces plan titles while preserving done status by title.
+func mergePlan(old []PlanStep, titles []string) []PlanStep {
+	done := map[string]bool{}
+	for _, st := range old {
+		if st.Status == StepDone {
+			done[st.Title] = true
+		}
+	}
+	plan := normalizePlan(titles)
+	for i := range plan {
+		if done[plan[i].Title] {
+			plan[i].Status = StepDone
+		}
+	}
+	return plan
+}
+
+// normalizeCurrentStep points CurrentStep at the first not-done step.
+func normalizeCurrentStep(t *Task) {
+	t.CurrentStep = 0
+	for i := range t.Plan {
+		if t.Plan[i].Status != StepDone {
+			t.CurrentStep = i + 1
+			t.Plan[i].Status = StepInProgress
+			break
+		}
+	}
+	if len(t.Plan) > 0 && t.CurrentStep == 0 {
+		t.CurrentStep = len(t.Plan)
+	}
+}
+
+// matchLaterStep finds a later plan step named in the report text.
+func matchLaterStep(t *Task, text string) int {
+	for i := t.CurrentStep; i < len(t.Plan); i++ {
+		title := t.Plan[i].Title
+		if title != "" && strings.Contains(text, title) {
+			return i + 1
+		}
+		// Shared CJK bigram overlap: step titles are short Chinese
+		// phrases; doing text usually reuses their keywords.
+		shared := 0
+		runes := []rune(title)
+		for j := 0; j+1 < len(runes); j++ {
+			if strings.Contains(text, string(runes[j:j+2])) {
+				shared++
+			}
+		}
+		if len(runes) >= 4 && shared >= 2 {
+			return i + 1
+		}
+	}
+	return 0
+}
+
 // StartTask issues a task id. When another running task already
 // occupies the same workspace, the new task still starts but
 // carries a warning telling the agent to use its own branch or
@@ -124,6 +181,52 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 	defer s.mu.Unlock()
 	if s.tasks == nil {
 		s.tasks = map[string]*Task{}
+	}
+	// Same account + same project name = same task. Agents often
+	// re-report the plan after a stall/restart; reuse instead of
+	// spawning a duplicate card (one stalled, one running).
+	if strings.TrimSpace(project) != "" {
+		var dup *Task
+		for _, other := range s.tasks {
+			if other.TokenID == tokenID && other.Project == project &&
+				other.Status != TaskDone && other.Status != TaskStopped {
+				if dup == nil || other.LastActivityAt.After(dup.LastActivityAt) {
+					dup = other
+				}
+			}
+		}
+		if dup != nil {
+			for id, other := range s.tasks {
+				if id != dup.ID && other.TokenID == tokenID && other.Project == project &&
+					other.Status != TaskDone && other.Status != TaskStopped {
+					delete(s.tasks, id)
+				}
+			}
+			now := time.Now().UTC()
+			if workspace != "" {
+				dup.Workspace = workspace
+			}
+			if len(planTitles) > 0 {
+				dup.Plan = mergePlan(dup.Plan, planTitles)
+			}
+			if doing != "" {
+				dup.Doing = doing
+			}
+			if purpose != "" {
+				dup.Purpose = purpose
+			}
+			dup.Status = TaskRunning
+			dup.FinishedAt = nil
+			dup.Waiting = ""
+			dup.LastReportAt = now
+			dup.LastActivityAt = now
+			normalizeCurrentStep(dup)
+			s.version++
+			s.persistLocked()
+			out := *dup
+			out.Reused = true
+			return out
+		}
 	}
 	s.taskSeq++
 	now := time.Now().UTC()
@@ -169,13 +272,13 @@ func (s *Store) TaskByID(id string) (Task, bool) {
 // text teaches the agent how to recover.
 func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 	if strings.TrimSpace(id) == "" {
-		return Task{}, "task_id required: report your plan first (POST /api/v1/report with {project, workspace, plan:[...], doing, purpose}) to get a task_id, then pass task_id on every write/exec call"
+		return Task{}, "还没领任务，写/执行被拦。下一步：先 POST /api/v1/report，body 示例 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"}，拿到返回的 task_id 后，把 task_id 加到刚才这次写/执行调用里重试；之后每次写/执行都带同一个 task_id"
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
-		return Task{}, "unknown task_id " + id + ": report your plan first (POST /api/v1/report with {project, workspace, plan:[...], doing, purpose}) to get a fresh task_id"
+		return Task{}, "task_id " + id + " 不存在。下一步：POST /api/v1/report 重新报计划 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"} 领新 task_id，再带新 task_id 重试刚才这次调用"
 	}
 	if t.TokenID != tokenID {
 		return Task{}, "task_id " + id + " belongs to a different token"
@@ -187,7 +290,7 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 		return Task{}, "task " + id + " is paused by the user in MuseBridge; wait until the user resumes it before write/exec calls"
 	}
 	if t.Status != TaskRunning {
-		return Task{}, "task " + id + " is already finished; report a new plan to get a new task_id"
+		return Task{}, "任务 " + id + " 已结束。下一步：POST /api/v1/report 报新计划领新 task_id，再带新 task_id 重试刚才这次调用"
 	}
 	if len(t.Plan) > 0 {
 		allDone := true
@@ -228,13 +331,34 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		t.Status = TaskRunning
 		t.FinishedAt = nil
 	}
+	oldDoing, oldPurpose, oldStep := t.Doing, t.Purpose, t.CurrentStep
 	if len(planTitles) > 0 {
-		t.Plan = normalizePlan(planTitles)
+		t.Plan = mergePlan(t.Plan, planTitles)
+		normalizeCurrentStep(t)
 	}
 	if doneStep >= 1 && doneStep <= len(t.Plan) {
-		t.Plan[doneStep-1].Status = StepDone
+		for i := 0; i < doneStep; i++ {
+			t.Plan[i].Status = StepDone
+		}
+	}
+	// Auto-tick: moving to a later step ticks every step before it.
+	// Agents reliably report a new doing/purpose but often forget
+	// done_step/current_step, which left finished work at 0/N.
+	if currentStep == 0 && doneStep == 0 && !finish && len(t.Plan) > 0 {
+		if m := matchLaterStep(t, doing+" "+purpose); m > t.CurrentStep {
+			currentStep = m
+		} else if purpose != "" && purpose != oldPurpose && doing != "" && doing != oldDoing &&
+			t.CurrentStep >= 1 && t.CurrentStep < len(t.Plan) {
+			// Step purpose changed: previous step is done.
+			currentStep = t.CurrentStep + 1
+		}
 	}
 	if currentStep >= 1 && currentStep <= len(t.Plan) {
+		if currentStep > oldStep {
+			for i := 0; i < currentStep-1; i++ {
+				t.Plan[i].Status = StepDone
+			}
+		}
 		t.CurrentStep = currentStep
 		for i := range t.Plan {
 			if t.Plan[i].Status == StepInProgress && i != currentStep-1 {
@@ -244,6 +368,8 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		if t.Plan[currentStep-1].Status != StepDone {
 			t.Plan[currentStep-1].Status = StepInProgress
 		}
+	} else if doneStep >= 1 {
+		normalizeCurrentStep(t)
 	}
 	if doing != "" {
 		t.Doing = doing
@@ -267,6 +393,12 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		}
 	}
 	if finish {
+		for i := range t.Plan {
+			t.Plan[i].Status = StepDone
+		}
+		if len(t.Plan) > 0 {
+			t.CurrentStep = len(t.Plan)
+		}
 		t.Status = TaskDone
 		t.FinishedAt = &now
 		t.Waiting = ""

@@ -136,3 +136,46 @@ func TestStalledSweepFreezesAndCleansTestTasks(t *testing.T) {
 		t.Fatalf("want revived running, got %+v", got)
 	}
 }
+
+func TestPurposeChangeAutoTicksPreviousStep(t *testing.T) {
+	s := NewStore(t.TempDir())
+	task := s.StartTask("tok1", "测网速", "speedtest", []string{"查看电脑环境", "写测速程序源码", "验证编译", "打包 exe", "验证 exe"}, "查看电脑目录和环境，准备做测速程序", "摸清环境")
+	// Agent only reports new doing/purpose, no done_step/current_step.
+	upd, _ := s.UpdateTask(task.ID, nil, 0, 0, "写测速程序源码", "实现测速界面", false)
+	if upd.Plan[0].Status != StepDone || upd.CurrentStep != 2 || upd.Plan[1].Status != StepInProgress {
+		t.Fatalf("purpose change must auto-tick previous step: %+v cur=%d", upd.Plan, upd.CurrentStep)
+	}
+	upd, _ = s.UpdateTask(task.ID, nil, 0, 0, "更新测速程序并重新打包验证界面", "打包验证", false)
+	if upd.Plan[1].Status != StepDone || upd.Plan[2].Status != StepDone {
+		t.Fatalf("matching later step must tick all before it: %+v", upd.Plan)
+	}
+	upd, _ = s.UpdateTask(task.ID, nil, 0, 0, "", "", true)
+	for i, st := range upd.Plan {
+		if st.Status != StepDone {
+			t.Fatalf("finish must tick all steps, step %d = %s", i+1, st.Status)
+		}
+	}
+	if upd.Status != TaskDone {
+		t.Fatalf("finish status = %s", upd.Status)
+	}
+}
+
+func TestSameAccountSameProjectReusesTask(t *testing.T) {
+	s := NewStore(t.TempDir())
+	a := s.StartTask("tok1", "测网速", "speedtest", []string{"第一步", "第二步"}, "做第一步", "目的")
+	s.UpdateTask(a.ID, nil, 2, 1, "做第二步", "目的二", false)
+	b := s.StartTask("tok1", "测网速", "speedtest", []string{"第一步", "第二步"}, "继续第二步", "目的二")
+	if b.ID != a.ID || !b.Reused {
+		t.Fatalf("same account+project must reuse task, got %s vs %s reused=%v", b.ID, a.ID, b.Reused)
+	}
+	if b.Plan[0].Status != StepDone {
+		t.Fatalf("reuse must preserve done steps: %+v", b.Plan)
+	}
+	if snap := s.Snapshot(10); len(snap.Tasks) != 1 {
+		t.Fatalf("duplicate tasks must merge to one, got %d", len(snap.Tasks))
+	}
+	c := s.StartTask("tok2", "测网速", "speedtest", []string{"第一步"}, "做", "目的")
+	if c.ID == a.ID {
+		t.Fatal("different account must not reuse")
+	}
+}
