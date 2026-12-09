@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/ASTACLE/MuseBridge/internal/plugins"
 )
@@ -29,6 +31,9 @@ func (s *Server) localPluginInstallHandler(w http.ResponseWriter, r *http.Reques
 	}
 	if req.ID == "" {
 		req.ID = plugins.Slug(req.Name)
+		if req.ID == "" {
+			req.ID = fmt.Sprintf("custom-%d", len(req.Name)+len(req.Command))
+		}
 		req.Custom = true
 	}
 	// Catalog installs take command/args from the catalog, not
@@ -39,6 +44,18 @@ func (s *Server) localPluginInstallHandler(w http.ResponseWriter, r *http.Reques
 			env := req.Env
 			req = c
 			req.Env = env
+			if meta, ok := plugins.CatalogMeta[c.ID]; ok {
+				for _, f := range meta.Env {
+					if f.Required && strings.TrimSpace(env[f.Key]) == "" {
+						http.Error(w, "请先填"+f.Label, http.StatusBadRequest)
+						return
+					}
+				}
+			}
+			if c.ID == "sqlite" {
+				req.Args = append(append([]string{}, c.Args...), "--db-path", env["DB_PATH"])
+				delete(req.Env, "DB_PATH")
+			}
 		}
 	}
 	if err := s.plugins.Install(req); err != nil {

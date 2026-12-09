@@ -42,7 +42,10 @@ type CatalogItem = {
   id: string; name: string; description: string; command: string;
   args: string[]; installed: boolean; enabled: boolean; custom?: boolean;
   category?: string; icon?: string; env_fields?: EnvField[];
+  detail?: string; source?: string; tags?: string[]; tool_count?: number;
 };
+const TILE = ["bg-blue-500/15 text-blue-600 dark:text-blue-400","bg-emerald-500/15 text-emerald-600 dark:text-emerald-400","bg-violet-500/15 text-violet-600 dark:text-violet-400","bg-amber-500/15 text-amber-600 dark:text-amber-400","bg-rose-500/15 text-rose-600 dark:text-rose-400","bg-cyan-500/15 text-cyan-600 dark:text-cyan-400"];
+const tile = (k:string)=>TILE[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%TILE.length];
 type Market = { groups: Group[]; catalog: CatalogItem[]; total: number; exposed: number; connected: boolean };
 type GitHubSync = {
   logged_in: boolean; phase: string; message: string; repo: string;
@@ -109,6 +112,11 @@ export default function Tools() {
   const [custom, setCustom] = useState({ name: "", command: "", args: "" });
   const [tab, setTab] = useState(location.hash.includes("discover") ? "discover" : "installed");
   const [gh, setGh] = useState<GitHubSync | null>(null);
+  const [catDetail, setCatDetail] = useState<CatalogItem | null>(null);
+  const [testResults, setTestResults] = useState<Record<string,{ok:boolean;message:string;ms:number}>>({});
+  const [verifying, setVerifying] = useState("");
+  const [customOpen, setCustomOpen] = useState(false);
+  const [sort, setSort] = useState("推荐");
 
   const load = useCallback(() => {
     fetch("/local/v1/market").then((r) => r.json()).then(setMarket).catch(() => {});
@@ -156,7 +164,8 @@ export default function Tools() {
     setTesting(g.id);
     try {
       const r = await post("/local/v1/market/test", { group: g.id });
-      if (r.ok) toast.success(`${g.name}：${r.message}（${r.ms} 毫秒）`);
+      setTestResults((p)=>({...p,[g.id]:r}));
+      if (r.ok) toast.success(`${g.name} 测试通过（${r.ms} 毫秒）`);
       else toast.error(`${g.name}：${r.message}`);
     } catch { toast.error("测试失败"); }
     setTesting("");
@@ -164,11 +173,18 @@ export default function Tools() {
   const install = async (item: CatalogItem, env?: Record<string, string>) => {
     try {
       await post("/local/v1/plugins/install", { id: item.id, env });
-      toast.success(`「${item.name}」已安装，正在等 1MCP 加载它的工具…`);
-      setInstalling(null);
-      setTimeout(load, 3000);
-      load();
-    } catch { toast.error("安装失败"); }
+      setInstalling(null); setCatDetail(null); setVerifying(item.id);
+      toast.success(`「${item.name}」已写入配置，正在验证工具是否加载…`);
+      for (let i=0;i<20;i++) {
+        await new Promise((r)=>setTimeout(r,3000));
+        const m = await fetch("/local/v1/market").then((r)=>r.json()).catch(()=>null);
+        if (m) setMarket(m);
+        const g = m?.groups?.find((x:Group)=>x.id===item.id);
+        if (g && g.tools.length>0) { toast.success(`「${item.name}」安装成功，已加载 ${g.tools.length} 个工具`); setVerifying(""); load(); return; }
+      }
+      toast.error(`「${item.name}」已安装但 60 秒内没加载出工具，可能启动失败，看详情里的启动命令排查`);
+      setVerifying(""); load();
+    } catch (e) { toast.error("安装失败：" + String(e).slice(0,120)); }
   };
   const uninstall = async (item: CatalogItem) => {
     try {
@@ -184,7 +200,8 @@ export default function Tools() {
     (cat === "全部" || g.category === cat) &&
     (!q || (g.name + g.description).toLowerCase().includes(q) ||
       g.tools.some((t) => (t.name + toolDesc(t.name)).toLowerCase().includes(q))));
-  const catalog = market.catalog.filter((c) => match(c.name, c.description, c.category ?? ""));
+  const catalog = market.catalog.filter((c) => (cat==="全部"||c.category===cat) && (!q || (c.name+c.description+(c.detail??"")+(c.tags??[]).join("")).toLowerCase().includes(q)))
+    .sort((a,b)=> sort==="名称" ? a.name.localeCompare(b.name,"zh") : sort==="工具数" ? (b.tool_count??0)-(a.tool_count??0) : Number(b.installed)-Number(a.installed));
   const detailGroup = detail ? market.groups.find((g) => g.id === detail.id) ?? detail : null;
 
   const ghInstall = async () => {
@@ -252,18 +269,27 @@ export default function Tools() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-48 flex-1">
-          <div className="text-base font-semibold">插件市场</div>
-          <div className="text-sm text-muted-foreground">
-            {market.connected
-              ? `1MCP 已加载 ${market.total} 个工具，其中对 Muse 开放 ${market.exposed} 个（其余被连接器白名单拦）。关掉的插件会同步到 1MCP，Muse 那边直接看不到也调不了。`
-              : "1MCP 没连上，工具状态暂时看不到。"}
+      <div className="rounded-2xl border bg-gradient-to-br from-primary/10 via-transparent to-transparent p-4 sm:p-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-48 flex-1">
+            <div className="text-lg font-semibold tracking-tight">插件市场</div>
+            <div className="pt-0.5 text-sm text-muted-foreground">给 Muse 装能力：安装、开关、测试都在这里，关掉的插件 Muse 直接看不到也调不了。</div>
+            <div className="flex flex-wrap gap-1.5 pt-3 text-xs">
+              <Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge>
+              <Badge variant="secondary">已加载 {market.total} 个工具</Badge>
+              <Badge variant="secondary">对 Muse 开放 {market.exposed} 个</Badge>
+              <Badge variant="secondary">{market.groups.filter(g=>g.enabled).length} 个插件运行中</Badge>
+            </div>
           </div>
-        </div>
-        <div className="relative w-60">
-          <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索插件…" className="pl-8" />
+          <div className="flex w-full gap-2 sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索插件、工具、标签…" className="pl-8" />
+            </div>
+            <select value={sort} onChange={(e)=>setSort(e.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm" aria-label="排序">
+              <option>推荐</option><option>名称</option><option>工具数</option>
+            </select>
+          </div>
         </div>
       </div>
       <div className="flex flex-wrap gap-1.5">
@@ -287,10 +313,10 @@ export default function Tools() {
             {groups.map((g) => {
               const Icon = ICONS[g.icon] ?? PuzzleIcon;
               return (
-                <Card key={g.id} className={cn(!g.enabled && "opacity-60")}>
+                <Card key={g.id} className={cn("transition hover:-translate-y-0.5 hover:shadow-md", !g.enabled && "opacity-60")}>
                   <CardContent className="flex flex-col gap-2 pt-4">
                     <div className="flex items-start gap-3">
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
+                      <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", tile(g.id))}>
                         <Icon className="size-5" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -304,10 +330,11 @@ export default function Tools() {
                       </div>
                       <Switch checked={g.enabled} onCheckedChange={(v) => switchGroup(g, v)} aria-label={`${g.name}开关`} />
                     </div>
-                    <div className="flex gap-2 pt-1">
-                      <Button size="sm" variant="outline" onClick={() => setDetail(g)}>看工具</Button>
-                      <Button size="sm" variant="outline" disabled={testing === g.id} onClick={() => test(g)}>
-                        {testing === g.id ? "测试中…" : "一键测试"}
+                    {testResults[g.id] && <div className={cn("rounded-lg px-2.5 py-2 text-xs break-all", testResults[g.id].ok?"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":"bg-destructive/10 text-destructive")}>{testResults[g.id].ok?"✓ ":"✗ "}{testResults[g.id].message}（{testResults[g.id].ms} 毫秒）</div>}
+                    <div className="mt-auto flex gap-2 pt-1">
+                      <Button size="sm" variant="outline" onClick={() => setDetail(g)}>详情 · {g.tools.length} 工具</Button>
+                      <Button size="sm" variant="outline" disabled={testing === g.id || !g.enabled} onClick={() => test(g)}>
+                        {testing === g.id ? "测试中…" : "真测试"}
                       </Button>
                     </div>
                   </CardContent>
@@ -324,10 +351,10 @@ export default function Tools() {
             {catalog.map((c) => {
               const Icon = ICONS[c.icon ?? ""] ?? PuzzleIcon;
               return (
-                <Card key={c.id}>
+                <Card key={c.id} className="transition hover:-translate-y-0.5 hover:shadow-md">
                   <CardContent className="flex flex-col gap-2 pt-4">
                     <div className="flex items-start gap-3">
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
+                      <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", tile(c.id))}>
                         <Icon className="size-5" />
                       </span>
                       <div className="min-w-0 flex-1">
@@ -337,28 +364,33 @@ export default function Tools() {
                         </div>
                         <div className="text-sm text-muted-foreground">{c.description}</div>
                         <div className="pt-0.5 text-xs text-muted-foreground">
-                          {c.category ?? "插件"}{c.env_fields?.length ? " · 需要填密钥" : " · 无需密钥"}
+                          {c.category ?? "插件"} · {c.source ?? "自定义"}{c.tool_count ? ` · ${c.tool_count} 个工具` : ""}{c.env_fields?.length ? " · 安装时填配置" : " · 无需配置"}
                         </div>
+                        {!!c.tags?.length && <div className="flex flex-wrap gap-1 pt-1.5">{c.tags.map(t=><Badge key={t} variant="secondary">{t}</Badge>)}</div>}
                       </div>
                     </div>
-                    <div className="flex gap-2 pt-1">
+                    <div className="mt-auto flex items-center gap-2 pt-1">
                       {!c.installed ? (
-                        <Button size="sm" onClick={() => {
+                        <Button size="sm" disabled={verifying===c.id} onClick={() => {
                           if (c.env_fields?.length) { setEnvVals({}); setInstalling(c); }
                           else install(c);
-                        }}>安装</Button>
-                      ) : (
+                        }}>{verifying===c.id?"验证加载中…":"安装"}</Button>
+                      ) : (<>
+                        <Switch checked={c.enabled} onCheckedChange={async(v)=>{await post("/local/v1/market/switch",{group:c.id,enabled:v}); load();}} aria-label={`${c.name}开关`} />
+                        <span className="text-xs text-muted-foreground">{c.enabled?"已启用":"已停用"}</span>
                         <Button size="sm" variant="destructive" onClick={async () => { if (await confirm({ key: "uninstall-plugin", title: `卸载「${c.name}」？`, description: "它的工具会从 1MCP 移除，Muse 立刻调不了。", confirmLabel: "卸载", destructive: true })) uninstall(c); }}>卸载</Button>
-                      )}
+                      </>)}
+                      <Button size="sm" variant="ghost" onClick={()=>setCatDetail(c)}>详情</Button>
                     </div>
                   </CardContent>
                 </Card>
               );
             })}
           </div>
-          <Card className="mt-4">
-            <CardContent className="flex flex-wrap gap-2 pt-4">
-              <div className="w-full text-sm font-medium">添加自定义插件</div>
+          <div className="pt-4"><Button variant="outline" onClick={()=>setCustomOpen(true)}>+ 添加自定义插件</Button></div>
+          <Dialog open={customOpen} onOpenChange={setCustomOpen}><DialogContent className="sm:max-w-md">
+            <DialogHeader><DialogTitle>添加自定义插件</DialogTitle><DialogDescription>它会以你的权限在电脑上跑命令，只添加信任来源。</DialogDescription></DialogHeader>
+            <div className="flex flex-col gap-2">
               <Input placeholder="名字" className="w-36" value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} />
               <Input placeholder="启动命令，如 npx" className="w-36" value={custom.command} onChange={(e) => setCustom({ ...custom, command: e.target.value })} />
               <Input placeholder="参数，空格分隔" className="min-w-52 flex-1" value={custom.args} onChange={(e) => setCustom({ ...custom, args: e.target.value })} />
@@ -366,12 +398,11 @@ export default function Tools() {
                 if (!(await confirm({ key: "custom-plugin", title: "添加自定义插件？", description: "它会以你的权限在电脑上跑命令，只添加你信任来源的插件。", confirmLabel: "继续" }))) return;
                 try {
                   await post("/local/v1/plugins/install", { name: custom.name, description: "自定义插件", command: custom.command, args: custom.args.split(/\s+/).filter(Boolean) });
-                  toast.success("已添加，等 1MCP 加载");
+                  toast.success("已添加，等 1MCP 加载"); setCustomOpen(false);
                   load();
                 } catch { toast.error("添加失败"); }
-              }}>添加</Button>
-            </CardContent>
-          </Card>
+              }}>添加并验证</Button>
+            </div></DialogContent></Dialog>
         </TabsContent>
       </Tabs>
 
@@ -396,6 +427,30 @@ export default function Tools() {
               </div>
             ))}
             {detailGroup?.tools.length === 0 && <p className="text-sm text-muted-foreground">还没有加载出工具，可能要重启 1MCP。</p>}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!catDetail} onOpenChange={(o) => !o && setCatDetail(null)}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{catDetail?.name}</DialogTitle>
+            <DialogDescription>{catDetail?.detail ?? catDetail?.description}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3 text-sm">
+            <div className="flex flex-wrap gap-1.5">
+              <Badge variant="secondary">{catDetail?.category ?? "插件"}</Badge>
+              <Badge variant="secondary">{catDetail?.source ?? "自定义"}</Badge>
+              {catDetail?.tags?.map(t=><Badge key={t} variant="secondary">{t}</Badge>)}
+              {catDetail?.installed && <Badge variant={catDetail.enabled?"ok":"secondary"}>{catDetail.enabled?`已安装 · ${catDetail.tool_count??0} 个工具`:"已停用"}</Badge>}
+            </div>
+            <div><div className="pb-1 text-xs text-muted-foreground">启动方式（写进 1MCP 配置）</div>
+            <code className="block break-all rounded-lg bg-muted px-3 py-2 font-mono text-xs">{catDetail?.command} {(catDetail?.args??[]).join(" ")}</code></div>
+            {catDetail?.env_fields?.length ? <p className="text-muted-foreground">安装时需要填：{catDetail.env_fields.map(f=>f.label).join("、")}。只存在你电脑本地，不显示在界面上。</p> : <p className="text-muted-foreground">无需密钥，点安装即可。安装后会自动验证工具是否真的加载出来。</p>}
+            <div className="flex gap-2">
+              {!catDetail?.installed ? <Button disabled={verifying===catDetail?.id} onClick={()=>{ if(!catDetail) return; if(catDetail.env_fields?.length){setEnvVals({}); setInstalling(catDetail);} else install(catDetail); }}>{verifying===catDetail?.id?"验证加载中…":"安装"}</Button>
+              : <Button variant="destructive" onClick={async()=>{ if(catDetail && await confirm({key:"uninstall-plugin",title:`卸载「${catDetail.name}」？`,description:"它的工具会从 1MCP 移除。",confirmLabel:"卸载",destructive:true})){uninstall(catDetail); setCatDetail(null);} }}>卸载</Button>}
+            </div>
           </div>
         </DialogContent>
       </Dialog>
