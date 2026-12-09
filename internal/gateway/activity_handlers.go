@@ -67,6 +67,17 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	// Reports must be in Chinese: the user reads the task page and
+	// English step titles are useless to him. Pure-English doing /
+	// purpose / plan is rejected with instructions to re-report.
+	for _, f := range append([]string{req.Doing, req.Purpose}, req.Plan...) {
+		if strings.TrimSpace(f) != "" && !hasCJK(f) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "汇报必须用中文：计划、doing、purpose 都写中文（可夹英文术语），请改成中文重新汇报",
+			})
+			return
+		}
+	}
 	if strings.TrimSpace(req.Doing) == "" && !req.Finish {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "doing is required: say what you are doing right now",
@@ -249,4 +260,14 @@ func (s *Server) localPortHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "port": req.Port, "restart_required": true})
+}
+
+// hasCJK reports whether s contains a Chinese character.
+func hasCJK(s string) bool {
+	for _, r := range s {
+		if r >= 0x4e00 && r <= 0x9fff {
+			return true
+		}
+	}
+	return false
 }

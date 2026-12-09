@@ -448,6 +448,35 @@ export function TaskCard({
         )}
       </div>
 
+      {task.plan.length > 0 && (
+        <div className="rounded-xl border bg-muted/40 px-3.5 py-3">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-sm font-semibold">计划</span>
+            <span className="text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步完成</span>
+          </div>
+          <div className="mb-2.5 flex gap-1">
+            {task.plan.map((step, i) => (
+              <span key={i} className={cn("h-1.5 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
+            ))}
+          </div>
+          <ol className="flex flex-col gap-1">
+            {task.plan.map((step, i) => (
+              <li key={i} className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-sm", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
+                {step.status === "done" ? (
+                  <CheckIcon className="size-4 shrink-0 text-ok" />
+                ) : step.status === "in_progress" ? (
+                  <LoaderIcon className="size-4 shrink-0 animate-spin text-primary" />
+                ) : (
+                  <CircleIcon className="size-4 shrink-0 text-muted-foreground/40" />
+                )}
+                <span className={cn(step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
+                {step.status === "in_progress" && <span className="ml-auto text-xs text-primary">当前步</span>}
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
       {task.warning && <p className="rounded-md bg-warn-bg/60 px-2 py-1 text-xs">{task.warning}</p>}
 
       {compact ? (
@@ -490,27 +519,6 @@ export function TaskCard({
             })}
           </div>
 
-          {task.plan.length > 0 && (
-            <ol className="flex flex-col gap-0.5 border-t pt-2.5">
-              {task.plan.map((step, i) => (
-                <li key={i} className="flex items-center gap-2 text-[13px]">
-                  {step.status === "done" ? (
-                    <CheckIcon className="size-3.5 shrink-0 text-ok" />
-                  ) : step.status === "in_progress" ? (
-                    <LoaderIcon className="size-3.5 shrink-0 animate-spin text-primary" />
-                  ) : (
-                    <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
-                  )}
-                  <span className={cn(step.status === "done" && "text-muted-foreground line-through")}>
-                    {step.title}
-                  </span>
-                </li>
-              ))}
-              <li className="pl-5.5 text-xs text-muted-foreground">
-                {doneCount}/{task.plan.length} 步
-              </li>
-            </ol>
-          )}
 
           <Changes task={task} />
           <ControlBar task={task} />

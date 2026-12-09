@@ -55,7 +55,7 @@ func TestTaskFlowSmoke(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	code, out := post("/api/v1/report", `{"project":"smoke","workspace":"","plan":["one","two"],"doing":"one","purpose":"test"}`)
+	code, out := post("/api/v1/report", `{"project":"smoke","workspace":"","plan":["第一步","第二步"],"doing":"做第一步","purpose":"冒烟测试"}`)
 	if code != http.StatusOK {
 		t.Fatalf("report plan: %d %v", code, out)
 	}
@@ -72,7 +72,7 @@ func TestTaskFlowSmoke(t *testing.T) {
 		t.Fatalf("write with task_id still gate-refused: %d %v", code, out)
 	}
 	// Tick step 1, move to step 2, finish.
-	code, out = post("/api/v1/report", `{"task_id":"`+taskID+`","doing":"two","done_step":1,"current_step":2}`)
+	code, out = post("/api/v1/report", `{"task_id":"`+taskID+`","doing":"做第二步","done_step":1,"current_step":2}`)
 	if code != http.StatusOK {
 		t.Fatalf("step update: %d %v", code, out)
 	}
