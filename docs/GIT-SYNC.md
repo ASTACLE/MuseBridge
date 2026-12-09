@@ -1,4 +1,4 @@
-# git 同步链（2026-12-09 小文定版，未部署）
+# git 同步链（2026-12-09 已部署，待电脑首次登录 GitHub）
 
 拓扑：**云电脑 Muse →（尾网 SSH）→ 小文电脑仓库 →（小文自己的凭据）→ GitHub**。
 云端不存 GitHub 凭据；GitHub 那条腿失败不阻塞云电脑↔电脑同步，排队重试。
@@ -35,5 +35,8 @@
 
 ## 状态
 
-脚本已写好并做过语法检查（见 scripts/git-sync/），**尚未在电脑上安装、
-尚未真推过**。等小文验收“看得见”后，拿 MuseBridge 本仓库当试点搭第一条链。
+2026-12-09 已部署：电脑裸仓库 `D:\Workspace\Muse\git-mirror\MuseBridge.git`
+（家目录 junction `git-mirror` 供 SSH 相对路径）、post-receive 钩子、脱敏扫描、
+失败排队 + 每 30 分钟计划任务重试、电脑工作副本 `MuseBridge-repo`。
+云电脑已真推 main + v0.3.0 tag 到电脑裸仓库。
+只差电脑首次登录 GitHub 一次（凭据管理器弹窗点登录），之后镜像全自动。
