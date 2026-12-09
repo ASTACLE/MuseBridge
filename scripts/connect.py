@@ -2,7 +2,7 @@
 """MuseBridge 账号链接脚本：把这个 Muse 账号接入用户电脑上的 MuseBridge。
 
 用法:
-    python3 connect.py --code <邀请码> --gateway <MuseBridge地址> --name <你的名字>
+    python3 connect.py --code <邀请码> --gateway <MuseBridge地址> --name Muse
                        [--avatar-file <头像图片路径>] [--dry-run]
 
 流程（一次性做完）:
@@ -28,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 TAILSCALE_BIN = os.environ.get("MB_TAILSCALE_BIN", "/opt/hatch/bin/tailscale")
+CONNECTOR_URL = "https://raw.githubusercontent.com/ASTACLE/MuseBridge/main/scripts/connector.py"
 CONNECTOR_DIR = Path.home() / "workspace" / "custom-connectors" / "custom.musebridge"
 LINK_RE = re.compile(r"https://login\.tailscale\.com/\S+")
 
@@ -138,16 +139,11 @@ def knock(gateway, code, name, avatar, wait_sec=1500):
         return None
 
 
-def parse_install_text(text):
-    """旧版服务端只回 install_text 时，从里面取配置和连接器脚本。"""
-    token, script = "", ""
-    m = re.search(r'\{"gateway":\s*"[^"]+",\s*"token":\s*"([^"]+)"\}', text or "")
-    if m:
-        token = m.group(1)
-    m = re.search(r"```python\n(.*?)```", text or "", re.S)
-    if m:
-        script = m.group(1)
-    return token, script
+def fetch_connector():
+    """连接器脚本从公开仓库拉取，运行前可读；网关不返回任何代码。"""
+    req = urllib.request.Request(CONNECTOR_URL)
+    with urllib.request.build_opener().open(req, timeout=30) as r:
+        return r.read().decode()
 
 
 def install_connector(gateway, token, script):
@@ -205,15 +201,11 @@ def main():
     if not resp:
         return 1
     token = resp.get("token", "")
-    script = resp.get("connector_script", "")
-    if not token or not script:
-        t2, s2 = parse_install_text(resp.get("install_text", ""))
-        token, script = token or t2, script or s2
     if not token:
         log("批准了但没拿到凭证，接入未完成。")
         return 1
     gateway = resp.get("gateway") or a.gateway
-    install_connector(gateway, token, script)
+    install_connector(gateway, token, fetch_connector())
     if not verify(gateway, token, a.name):
         return 1
     log("MuseBridge 已接通")

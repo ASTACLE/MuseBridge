@@ -6,11 +6,11 @@
 
 ## 怎么跑
 
-把脚本下载到云电脑上运行（名字换成你自己的，有头像图片就带上）：
+把脚本下载到云电脑上运行（名字默认 Muse）：
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/ASTACLE/MuseBridge/main/scripts/connect.py -o /tmp/connect.py
-python3 /tmp/connect.py --code <邀请码> --gateway <MuseBridge地址> --name <你的名字> [--avatar-file <头像路径>]
+python3 /tmp/connect.py --code <邀请码> --gateway <MuseBridge地址> --name Muse
 ```
 
 在后台运行并盯着输出：脚本打印尾网授权链接时，把原始地址单独
@@ -22,7 +22,8 @@ python3 /tmp/connect.py --code <邀请码> --gateway <MuseBridge地址> --name <
    等用户点完批准（卡在 retrying 出不了链接时先退旧登记再重试）。
 2. 入网后向 MuseBridge 敲门，自报名字和头像，等用户在
    MuseBridge 账号页点允许（邀请 30 分钟有效，超时自动重试）。
-3. 批准后把连接器写到
+3. 批准后从仓库拉取公开的 `scripts/connector.py`（网关只返回
+   凭证，不返回任何代码），把连接器写到
    `~/workspace/custom-connectors/custom.musebridge/`
    （`bin/config.json` 权限 0600，凭证不打印、不进聊天）。
 4. 汇报一次、列一次目录验证，打印「MuseBridge 已接通」。
