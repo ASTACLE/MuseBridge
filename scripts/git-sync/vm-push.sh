@@ -8,7 +8,7 @@ REMOTE="${MB_PC_REMOTE:-pc}"
 BRANCH="${1:-$(git rev-parse --abbrev-ref HEAD)}"
 
 if ! git remote get-url "$REMOTE" >/dev/null 2>&1; then
-  echo "remote '$REMOTE' not configured. See docs/GIT-SYNC.md setup step 2." >&2
+  echo "remote '$REMOTE' not configured. See docs/git-sync.md setup step 2." >&2
   exit 1
 fi
 if [ -n "$(git status --porcelain)" ]; then

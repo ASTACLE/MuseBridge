@@ -39,3 +39,11 @@ step*-evidence/
 bundle-staging/
 avatars/
 *.bak
+
+# Evidence screenshots / temp files never enter the repo
+/docs/*.png
+/tmp/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example

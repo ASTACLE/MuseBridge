@@ -44,10 +44,19 @@
 - `internal/token/`：后台凭证（磁盘只存哈希，界面不暴露）
 - `internal/mcp/`：1MCP 客户端（Streamable HTTP / JSON-RPC）
 - `internal/files/`：授权根、路径守卫、读写、搜索
+- `internal/exec/`：命令执行、超时与进程树取消
+- `internal/audit/`：操作审计记录
+- `internal/procwin/`：Windows 子进程隐藏窗口（防闪窗）
 - `internal/shell/`：MyGo 窗口、托盘、单实例锁
 - `internal/config/`：配置与数据目录
-- `web/`：React 前端（TypeScript + Vite）
-- `docs/`：设计稿、安装说明、git 同步方案、验收截图
+- `web/`：React 前端（TypeScript + Vite，pnpm 管理依赖）
+- `scripts/`：构建、开发、1MCP 打包与 git 同步脚本
+- `assets/`：logo 等静态资源
+- `docs/`：安装说明（`setup.md`）、git 同步方案（`git-sync.md`）；
+  验收截图与过程证据不进仓库
+
+仓库根目录只放说明与配置：`README.md`、`ONBOARDING.md`（给新 Muse
+读的接入文档）、`CHANGELOG.md`、`LICENSE`、`version.txt`、`go.mod`。
 
 单个文件不许超过约 500 行，超了就拆。
 
@@ -56,7 +65,7 @@
 - 只走 Tailscale 尾网，不开公网端口；批准在 Muse 自带审批卡完成。
 - 每个账号独立权限与授权目录，目录外一律拒绝；执行权限默认不勾。
 - 凭证磁盘只存 SHA-256 哈希；密钥不进仓库、不进日志。
-- git 同步拓扑见 `docs/GIT-SYNC.md`：云端只推电脑一条腿，
+- git 同步拓扑见 `docs/git-sync.md`：云端只推电脑一条腿，
   电脑用自己的凭据镜像 GitHub，推前脱敏扫描。
 
 ## 版本
