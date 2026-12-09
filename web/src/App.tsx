@@ -6,7 +6,6 @@ import {
   SquareIcon,
   XIcon,
   LayoutDashboardIcon,
-  LayoutGridIcon,
   ListChecksIcon,
   PanelLeftIcon,
   ScrollTextIcon,
@@ -215,7 +214,7 @@ function Shell() {
     return (["tasks","dashboard","accounts","access","logs","settings"].includes(h) ? h : "tasks") as Page;
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const [gearOpen, setGearOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("mb-sidebar-collapsed") === "1",
   );
@@ -270,6 +269,19 @@ function Shell() {
             </button>
           </div>
         )}
+        <div className="mb-gear-wrap app-no-drag relative flex items-center px-1">
+          <button onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" title="设置菜单" className="mb-gear-btn flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10">
+            <SettingsIcon className="size-4" />
+          </button>
+          {gearOpen && (
+            <div className="mb-gear-menu">
+              {NAV_BOTTOM.map((item) => { const Icon = item.icon; return (
+                <button key={item.id} onClick={() => { setPage(item.id); setGearOpen(false); }} className={cn("mb-gear-row", page === item.id && "mb-gear-row-active")}>
+                  <Icon className="size-4" /><span>{item.label}</span>
+                </button> ); })}
+            </div>
+          )}
+        </div>
         <div className="app-no-drag flex items-center px-1">
           <ThemeToggle />
         </div>
@@ -328,37 +340,16 @@ function Shell() {
           </div>
         </div>
       </div>
-      {moreOpen && (
-        <div className="mb-more-backdrop" onClick={() => setMoreOpen(false)}>
-          <div className="mb-more-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="更多">
-            <div className="mb-more-handle" />
-            {[NAV[4], ...NAV_BOTTOM].map((item) => {
-              const Icon = item.icon;
-              const active = page === item.id;
-              return (
-                <button key={item.id} onClick={() => { setPage(item.id); setMoreOpen(false); }} className={cn("mb-more-row", active && "mb-more-row-active")}>
-                  <Icon className="size-5" /><span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
       <nav className="mb-bottom-nav" aria-label="主导航">
-        {NAV.slice(0, 4).map((item) => {
+        {NAV.map((item) => {
           const Icon = item.icon;
           const active = page === item.id;
           return (
-            <button key={item.id} onClick={() => setPage(item.id)} aria-label={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
+            <button key={item.id} onClick={() => setPage(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
               <span className="mb-bottom-pill"><Icon className="size-5" /></span>
-              <span>{item.label}</span>
             </button>
           );
         })}
-        <button onClick={() => setMoreOpen(true)} aria-label="更多" className={cn("mb-bottom-item", ["access","logs","settings"].includes(page) && "mb-bottom-active")}>
-          <span className="mb-bottom-pill"><LayoutGridIcon className="size-5" /></span>
-          <span>更多</span>
-        </button>
       </nav>
       {!quiet && <StatusBar onNavigate={setPage} />}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={setPage} />

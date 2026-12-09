@@ -455,7 +455,7 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
   const modeLabel = MODES.find(([m]) => m === mode)?.[1] ?? "标准";
 
   return (
-    <div className="relative flex flex-wrap items-center gap-1.5">
+    <div className="mb-chips relative flex flex-nowrap items-center gap-1.5 overflow-x-auto">
       <button type="button" role="switch" aria-checked={!!auto} onClick={toggleAuto}
         title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工"
         className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 ease-out hover:-translate-y-px hover:shadow active:scale-95",
