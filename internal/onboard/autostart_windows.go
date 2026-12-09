@@ -3,9 +3,9 @@
 package onboard
 
 import (
-	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"fmt"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os"
 	"os/exec"
 	"time"

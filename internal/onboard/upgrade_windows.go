@@ -3,8 +3,8 @@
 package onboard
 
 import (
-	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os/exec"
 	"sync"
 	"time"

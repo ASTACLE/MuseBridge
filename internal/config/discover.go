@@ -1,9 +1,9 @@
 package config
 
 import (
-	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"encoding/json"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os"
 	"os/exec"
 	"path/filepath"
