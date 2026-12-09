@@ -362,7 +362,7 @@ const MODES: [string, string, string][] = [
 function Chip({ label, active, onClick, title }: { label: string; active?: boolean; onClick: () => void; title?: string }) {
   return (
     <button type="button" title={title} onClick={onClick}
-      className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs transition-colors",
+      className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 ease-out hover:-translate-y-px hover:shadow active:scale-95",
         active ? "border-primary/40 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/60")}>
       {label}
       <ChevronDownIcon className="size-3 opacity-60" />
@@ -458,7 +458,7 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
     <div className="relative flex flex-wrap items-center gap-1.5">
       <button type="button" role="switch" aria-checked={!!auto} onClick={toggleAuto}
         title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工"
-        className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors",
+        className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 ease-out hover:-translate-y-px hover:shadow active:scale-95",
           auto ? "border-primary/40 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/60")}>
         <span className={cn("relative h-3.5 w-6 rounded-full transition-colors", auto ? "bg-primary" : "bg-muted-foreground/30")}>
           <span className={cn("absolute top-0.5 size-2.5 rounded-full bg-background shadow transition-all", auto ? "left-[12px]" : "left-0.5")} />
@@ -666,7 +666,7 @@ export function TaskCard({
   const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
     <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
-      {task.status === "waiting" && (
+      {(task.status === "waiting" || task.status === "stalled") && (
         <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
           <div className="font-semibold">
             {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
