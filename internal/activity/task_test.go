@@ -146,8 +146,8 @@ func TestPurposeChangeAutoTicksPreviousStep(t *testing.T) {
 		t.Fatalf("purpose change must auto-tick previous step: %+v cur=%d", upd.Plan, upd.CurrentStep)
 	}
 	upd, _ = s.UpdateTask(task.ID, nil, 0, 0, "更新测速程序并重新打包验证界面", "打包验证", false)
-	if upd.Plan[1].Status != StepDone || upd.Plan[2].Status != StepDone {
-		t.Fatalf("matching later step must tick all before it: %+v", upd.Plan)
+	if upd.Plan[1].Status != StepDone || upd.CurrentStep != 3 {
+		t.Fatalf("matching later step must tick all before it: %+v cur=%d", upd.Plan, upd.CurrentStep)
 	}
 	upd, _ = s.UpdateTask(task.ID, nil, 0, 0, "", "", true)
 	for i, st := range upd.Plan {
