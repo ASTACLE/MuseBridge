@@ -43,6 +43,10 @@ type CatalogItem = {
   category?: string; icon?: string; env_fields?: EnvField[];
 };
 type Market = { groups: Group[]; catalog: CatalogItem[]; total: number; exposed: number; connected: boolean };
+type GitHubSync = {
+  logged_in: boolean; phase: string; message: string; repo: string;
+  last_sync_at: string; last_sync_result: string; mirror_ready: boolean;
+};
 
 // 工具说明中文化：按名字关键词给人话说明，不露英文原文。
 function toolDesc(name: string): string {
@@ -102,9 +106,11 @@ export default function Tools() {
   const [testing, setTesting] = useState("");
   const [custom, setCustom] = useState({ name: "", command: "", args: "" });
   const [tab, setTab] = useState("installed");
+  const [gh, setGh] = useState<GitHubSync | null>(null);
 
   const load = useCallback(() => {
     fetch("/local/v1/market").then((r) => r.json()).then(setMarket).catch(() => {});
+    fetch("/local/v1/github-sync").then((r) => r.json()).then(setGh).catch(() => {});
   }, []);
   useEffect(() => {
     load();
@@ -114,6 +120,11 @@ export default function Tools() {
     const id = setInterval(load, 5000);
     return () => clearInterval(id);
   }, [load]);
+  useEffect(() => {
+    if (gh?.phase !== "waiting") return;
+    const id = setInterval(load, 2000);
+    return () => clearInterval(id);
+  }, [gh?.phase, load]);
 
   const cats = useMemo(() => {
     const s = new Set<string>(["全部"]);
@@ -174,6 +185,69 @@ export default function Tools() {
   const catalog = market.catalog.filter((c) => match(c.name, c.description, c.category ?? ""));
   const detailGroup = detail ? market.groups.find((g) => g.id === detail.id) ?? detail : null;
 
+  const ghInstall = async () => {
+    try {
+      const r = await post("/local/v1/github-sync/install", {});
+      toast.success(r.message ?? "浏览器会打开 GitHub 登录页");
+      load();
+    } catch { toast.error("没能打开登录窗口，再试一次"); }
+  };
+  const ghSyncNow = async () => {
+    try {
+      const r = await post("/local/v1/github-sync/sync", {});
+      if (r.ok) toast.success(r.message); else toast.error(r.message);
+      load();
+    } catch { toast.error("同步没启动，再试一次"); }
+  };
+  const ghDisconnect = async () => {
+    if (!confirm("断开 GitHub 同步？这台电脑上存的 GitHub 登录凭据会被删除，之后自动同步会停。")) return;
+    try {
+      const r = await post("/local/v1/github-sync/disconnect", {});
+      toast.success(r.message);
+      load();
+    } catch { toast.error("断开失败"); }
+  };
+  const ghCard = gh && (
+    <Card>
+      <CardContent className="flex flex-col gap-2 pt-4">
+        <div className="flex items-start gap-3">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
+            <GitBranchIcon className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 font-medium">
+              GitHub 同步
+              <Badge variant={gh.logged_in ? "ok" : "secondary"}>
+                {gh.phase === "waiting" ? "等待登录…" : gh.logged_in ? "已登录" : "未登录"}
+              </Badge>
+            </div>
+            <div className="text-sm text-muted-foreground">让 MuseBridge 把代码自动推到你的 GitHub 仓库，版本管理正规化。</div>
+            <div className="pt-0.5 text-xs text-muted-foreground">
+              开发 · 同步{gh.repo ? ` · 仓库 ${gh.repo}` : ""}
+              {gh.last_sync_at ? ` · 上次同步 ${gh.last_sync_at.replace("T", " ")} ${gh.last_sync_result}` : " · 还没同步过"}
+            </div>
+            {gh.message && gh.phase !== "idle" && (
+              <div className={cn("pt-1 text-xs", gh.phase === "error" ? "text-destructive" : "text-muted-foreground")}>{gh.message}</div>
+            )}
+          </div>
+        </div>
+        <div className="flex gap-2 pt-1">
+          {!gh.logged_in ? (
+            <Button size="sm" disabled={gh.phase === "waiting"} onClick={ghInstall}>
+              {gh.phase === "waiting" ? "等你在浏览器登录…" : "安装（网页登录 GitHub）"}
+            </Button>
+          ) : (
+            <>
+              <Button size="sm" variant="outline" disabled={gh.phase === "waiting"} onClick={ghSyncNow}>立即同步</Button>
+              <Button size="sm" variant="destructive" onClick={ghDisconnect}>断开</Button>
+            </>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+  const ghMatches = match("GitHub 同步", "把代码自动推到 GitHub 仓库", "开发");
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -207,6 +281,7 @@ export default function Tools() {
         </TabsList>
         <TabsContent value="installed">
           <div className="grid gap-3 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+            {gh?.logged_in && ghMatches && ghCard}
             {groups.map((g) => {
               const Icon = ICONS[g.icon] ?? PuzzleIcon;
               return (
@@ -243,6 +318,7 @@ export default function Tools() {
         <TabsContent value="discover">
           <p className="pt-3 text-sm text-muted-foreground">精选目录（本地内置，来源为官方 MCP 服务器清单）。点安装就写进 1MCP 配置并自动加载。</p>
           <div className="grid gap-3 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+            {gh && !gh.logged_in && ghMatches && ghCard}
             {catalog.map((c) => {
               const Icon = ICONS[c.icon ?? ""] ?? PuzzleIcon;
               return (
