@@ -416,15 +416,16 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 
-// onboardSentence is the one sentence the user pastes to a new Muse.
-// With a published repo it just points at ONBOARDING.md; until then
-// it carries short human steps. Either way: no technical details,
-// no secrets beyond the short one-time invite code.
+// onboardSentence is what the user pastes to a new Muse. It must
+// spell out step one — join the tailnet and surface the authorization
+// link for the user to click — because a bare "read ONBOARDING.md"
+// left new accounts assuming they were already on the tailnet and no
+// approval link ever appeared. No secrets beyond the invite code.
 func onboardSentence(repoURL, gateway, code string) string {
 	if repoURL != "" {
-		return fmt.Sprintf("读这个仓库的 ONBOARDING.md，照着把你接入我电脑上的 MuseBridge：%s 邀请码 %s，MuseBridge 地址 %s。", repoURL, code, gateway)
+		return fmt.Sprintf("把你接入我电脑上的 MuseBridge。第一步先接入我的尾网：用你自带的 Tailscale 连接器发起入网，它会给你一个授权链接，把链接原样发到这个聊天里等我点批准，我点完你查状态确认已加入尾网、能看到我的电脑，再继续——没加入尾网不许跳过。然后读这个仓库的 ONBOARDING.md 照着做剩下的：%s 邀请码 %s，MuseBridge 地址 %s。", repoURL, code, gateway)
 	}
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，照三步做：第一步，用你自带的 Tailscale 连接器加入我的尾网，授权链接或批准卡发给我点，入网后确认能看到我的电脑。第二步，到 MuseBridge（地址 %s）敲门，邀请码 %s，同时报上你的名字和头像图片，它会等我在 MuseBridge 里点允许，超时就重试一次。第三步，批准后按返回的说明自己装好连接器并验证，成功后告诉我「MuseBridge 已接通」。", gateway, code)
+	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，照三步做：第一步先接入我的尾网，用你自带的 Tailscale 连接器发起入网，它给的授权链接原样发到这个聊天里等我点批准，我点完你查状态确认已加入尾网、能看到我的电脑再继续，没加入不许跳过。第二步，到 MuseBridge（地址 %s）敲门，邀请码 %s，同时报上你的名字和头像图片，它会等我在 MuseBridge 里点允许，超时就重试一次。第三步，批准后按返回的说明自己装好连接器并验证，成功后告诉我「MuseBridge 已接通」。", gateway, code)
 }
 
 // validAvatar accepts a small image data URL or an https URL.
