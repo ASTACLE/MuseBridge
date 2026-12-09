@@ -1,12 +1,14 @@
 //go:build windows
 
-package checkpoint
+package procwin
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-func hideWindow(cmd *exec.Cmd) {
+// Hide prevents a console window flash for child processes spawned
+// from the GUI process.
+func Hide(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 }

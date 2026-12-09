@@ -3,6 +3,7 @@
 package onboard
 
 import (
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"os/exec"
 	"sync"
@@ -55,7 +56,7 @@ func StartUpgradeMCP() string {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, npm, "update", "--omit=dev", "--no-audit", "--no-fund")
 		cmd.Dir = bundle
-		hideWindow(cmd)
+		procwin.Hide(cmd)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			set("error: " + err.Error() + " " + string(out))
 			return

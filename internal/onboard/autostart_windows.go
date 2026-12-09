@@ -3,6 +3,7 @@
 package onboard
 
 import (
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"fmt"
 	"os"
@@ -20,7 +21,7 @@ func reg(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "reg", args...)
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	return cmd.Run()
 }
 

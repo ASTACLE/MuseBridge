@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"net/http"
 	"os"
@@ -99,7 +100,7 @@ func githubCredentialExists() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "cmdkey", "/list:git:https://github.com")
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return false
@@ -114,7 +115,7 @@ func githubRepoName() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", bareRepoPath(), "remote", "get-url", "github")
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""
@@ -190,7 +191,7 @@ func (s *Server) runGitHubLogin() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "credential-manager", "github", "login")
-	hideWindow(cmd) // GCM opens the browser itself; no console flash
+	procwin.Hide(cmd) // GCM opens the browser itself; no console flash
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		ghSync.set("error", "登录没完成："+firstLine(string(out))+"。可以再点一次安装重试")
@@ -205,7 +206,7 @@ func (s *Server) mirrorPush(ctx context.Context) {
 	defer cancel()
 	cmd := exec.CommandContext(pushCtx, "git", "-C", bareRepoPath(),
 		"push", "--force", "github", "main:main", "refs/tags/*:refs/tags/*")
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	// Silent: auto-push must never pop a credential window.
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	out, err := cmd.CombinedOutput()
@@ -255,7 +256,7 @@ func (s *Server) localGitHubSyncDisconnectHandler(w http.ResponseWriter, r *http
 	defer cancel()
 	// Remove stored github.com git credentials (values never read).
 	cmd := exec.CommandContext(ctx, "cmdkey", "/delete:git:https://github.com")
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	_ = cmd.Run()
 	invalidateGHProbe()
 	ghSync.set("idle", "")

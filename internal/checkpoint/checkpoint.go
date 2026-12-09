@@ -11,6 +11,7 @@
 package checkpoint
 
 import (
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"fmt"
 	"os"
@@ -45,7 +46,7 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotepath=false", "-C", dir}, args...)...)
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {

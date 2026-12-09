@@ -1,6 +1,7 @@
 package config
 
 import (
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"encoding/json"
 	"os"
@@ -29,7 +30,7 @@ func discoverMCPAddr() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "status", "--json")
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	out, err := cmd.Output()
 	if err != nil {
 		return ""

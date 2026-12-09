@@ -7,6 +7,7 @@
 package onboard
 
 import (
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,7 +58,7 @@ func runTailscale(args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
-	hideWindow(cmd)
+	procwin.Hide(cmd)
 	out, err := cmd.Output()
 	return string(out), err
 }
