@@ -1,20 +1,5 @@
 // api.ts: calls the local backend only. It never talks to 1MCP or
 // Tailscale directly, and never stores a token in plaintext.
-export interface Health {
-  ok: boolean;
-  version: string;
-}
-
-export async function getHealth(): Promise<Health> {
-  const res = await fetch("/api/v1/health");
-  if (!res.ok) {
-    throw new Error(`health request failed: ${res.status}`);
-  }
-  return (await res.json()) as Health;
-}
-
-// Token management (local UI only, /local/v1/): the plaintext is
-// returned only by create/rotate, shown once, and never stored.
 export interface TokenScopes {
   search: boolean;
   read: boolean;
@@ -32,11 +17,6 @@ export interface TokenInfo {
   updated_at: string;
 }
 
-export interface TokenCreated extends TokenInfo {
-  plaintext: string;
-  pairing?: string;
-}
-
 async function localJson(path: string, init?: RequestInit): Promise<unknown> {
   const res = await fetch(path, init);
   if (!res.ok) {
@@ -51,48 +31,6 @@ export async function listTokens(): Promise<TokenInfo[]> {
   return data.tokens;
 }
 
-export async function createToken(req: {
-  name: string;
-  scopes: TokenScopes;
-  roots: string[];
-}): Promise<TokenCreated> {
-  return (await localJson("/local/v1/tokens", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name: req.name,
-      search: req.scopes.search,
-      read: req.scopes.read,
-      write: req.scopes.write,
-      exec: req.scopes.exec,
-      roots: req.roots,
-    }),
-  })) as TokenCreated;
-}
-
-export async function rotateToken(id: string): Promise<TokenCreated> {
-  return (await localJson(`/local/v1/tokens/${id}/rotate`, {
-    method: "POST",
-  })) as TokenCreated;
-}
-
-export async function setTokenStatus(
-  id: string,
-  status: "active" | "disabled",
-): Promise<TokenInfo> {
-  const action = status === "disabled" ? "disable" : "enable";
-  return (await localJson(`/local/v1/tokens/${id}/${action}`, {
-    method: "POST",
-  })) as TokenInfo;
-}
-
-export async function revokeToken(id: string): Promise<void> {
-  await localJson(`/local/v1/tokens/${id}/revoke`, { method: "DELETE" });
-}
-
-// Activity (local UI only, /local/v1/): progress reports, the live
-// event feed, strictness mode and per-tool tiers. Approval belongs
-// to the Muse app; the gateway enforces report-or-no-call + tiers.
 export type Mode = "strict" | "standard" | "loose";
 export type ToolTier = "allow" | "ask" | "block";
 
@@ -231,10 +169,6 @@ export interface GatewaySettings {
   tiers: Record<string, ToolTier>;
 }
 
-export async function getSettings(): Promise<GatewaySettings> {
-  return (await localJson("/local/v1/settings")) as GatewaySettings;
-}
-
 export async function setMode(mode: Mode): Promise<GatewaySettings> {
   return (await localJson("/local/v1/settings", {
     method: "POST",
@@ -283,41 +217,6 @@ export interface JobView {
   launcher_error: boolean;
 }
 
-export async function submitLocalExec(req: {
-  token_id: string;
-  root: string;
-  cwd: string;
-  mode: string;
-  program: string;
-  args: string[];
-  command: string;
-  timeout_sec: number;
-  wait_ms: number;
-}): Promise<ExecView> {
-  return (await localJson("/local/v1/exec", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
-  })) as ExecView;
-}
-
-export async function getLocalExec(
-  id: string,
-  waitMs = 20000,
-): Promise<ExecView> {
-  return (await localJson(
-    `/local/v1/exec/${id}?wait_ms=${waitMs}`,
-  )) as ExecView;
-}
-
-export async function cancelLocalExec(
-  id: string,
-): Promise<{ ok: boolean; status: string }> {
-  return (await localJson(`/local/v1/exec/${id}/cancel`, {
-    method: "POST",
-  })) as { ok: boolean; status: string };
-}
-
 export async function listJobs(): Promise<{
   jobs: JobView[];
   version: number;
@@ -344,67 +243,6 @@ export async function getLogs(limit = 200): Promise<{
     entries: AuditEntry[];
     count: number;
   };
-}
-
-export interface FileEntry {
-  name: string;
-  type: "file" | "dir";
-  size?: number;
-  mtime?: string;
-}
-
-export async function listFiles(
-  root: string,
-  path: string,
-  withSizes = false,
-): Promise<{ entries: FileEntry[]; truncated: boolean }> {
-  const q = new URLSearchParams({ root, path });
-  if (withSizes) q.set("with_sizes", "1");
-  return (await localJson(`/local/v1/files/list?${q}`)) as {
-    entries: FileEntry[];
-    truncated: boolean;
-  };
-}
-
-export async function readLocalFile(
-  root: string,
-  path: string,
-): Promise<{
-  content: string;
-  edit_version: string;
-  size: number;
-  truncated: boolean;
-}> {
-  const q = new URLSearchParams({ root, path });
-  return (await localJson(`/local/v1/files/read?${q}`)) as {
-    content: string;
-    edit_version: string;
-    size: number;
-    truncated: boolean;
-  };
-}
-
-export interface SearchResult {
-  path: string;
-  name: string;
-  size?: number;
-  mtime?: string;
-}
-
-export async function searchLocalFiles(req: {
-  root: string;
-  path: string;
-  name: string;
-  extensions?: string[];
-  limit?: number;
-  cursor?: string;
-  mode?: string;
-}): Promise<{ results: SearchResult[]; cursor: string }> {
-  return (await localJson("/local/v1/files/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(req),
-  })) as { results: SearchResult[]; cursor: string };
 }
 
 export interface ToolInfo {
@@ -478,50 +316,3 @@ export async function onboardServe(): Promise<void> {
   }
 }
 
-export interface OnboardToken {
-  token_id: string;
-  name: string;
-  gateway_url: string;
-  text: string;
-}
-
-export async function onboardToken(name: string): Promise<OnboardToken> {
-  const res = await fetch("/local/v1/onboard/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name }),
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? "生成失败");
-  }
-  return res.json();
-}
-
-export interface OnboardVerify {
-  reported: boolean;
-  listed: boolean;
-  connected: boolean;
-}
-
-export async function onboardVerify(tokenId: string): Promise<OnboardVerify> {
-  const res = await fetch(
-    `/local/v1/onboard/verify?token_id=${encodeURIComponent(tokenId)}`,
-  );
-  if (!res.ok) throw new Error("读取验证状态失败");
-  return res.json();
-}
-
-export async function onboardAutostart(enabled: boolean): Promise<boolean> {
-  const res = await fetch("/local/v1/onboard/autostart", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ enabled }),
-  });
-  if (!res.ok) throw new Error("设置开机自启失败");
-  return (await res.json()).autostart;
-}
-
-export async function onboardDone(): Promise<void> {
-  await fetch("/local/v1/onboard/done", { method: "POST" });
-}
