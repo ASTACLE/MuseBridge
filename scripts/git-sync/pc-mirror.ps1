@@ -30,6 +30,10 @@ try {
       exit 1
     }
   }
+  # Silent failure: never pop a credential window from automation.
+  # Only the user clicking install in MB may trigger web login.
+  $env:GIT_TERMINAL_PROMPT = "0"
+  $env:GCM_INTERACTIVE = "never"
   git -C $BareRepo push --force github main:main "refs/tags/*:refs/tags/*" 2>&1 | ForEach-Object { Log $_ }
   if ($LASTEXITCODE -ne 0) {
     Log "github push failed, queued for retry"

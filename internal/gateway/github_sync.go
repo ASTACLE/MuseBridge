@@ -160,7 +160,8 @@ func (s *Server) mirrorPush(ctx context.Context) {
 	defer cancel()
 	cmd := exec.CommandContext(pushCtx, "git", "-C", bareRepoPath(),
 		"push", "--force", "github", "main:main", "refs/tags/*:refs/tags/*")
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	// Silent: auto-push must never pop a credential window.
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		ghSync.set("error", "推送失败："+firstLine(string(out))+"。登录状态还在，点「立即同步」重试")
