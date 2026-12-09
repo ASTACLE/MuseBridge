@@ -312,6 +312,11 @@ func (s *Store) Record(e Event) int64 {
 	if e.TaskID != "" {
 		if t, ok := s.tasks[e.TaskID]; ok {
 			t.LastActivityAt = e.At
+			// Count real tool calls toward plan staleness; reports
+			// and blocked calls do not count.
+			if e.Tool != "report" && e.Status != "blocked" {
+				t.CallsSincePlanUpdate++
+			}
 		}
 	}
 	if e.Tool == "list" && e.Status == "ok" {

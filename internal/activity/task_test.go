@@ -179,3 +179,72 @@ func TestSameAccountSameProjectReusesTask(t *testing.T) {
 		t.Fatal("different account must not reuse")
 	}
 }
+
+func TestPlanStaleAfterThreeCallsBlocksWrite(t *testing.T) {
+	s := NewStore(t.TempDir())
+	task := s.StartTask("tok1", "项目", "w", []string{"第一步", "第二步"}, "做第一步", "目的")
+	for i := 0; i < 3; i++ {
+		if _, why := s.ValidateTask(task.ID, "tok1"); why != "" {
+			t.Fatalf("call %d must pass: %s", i+1, why)
+		}
+		s.Record(Event{TokenID: "tok1", TaskID: task.ID, Tool: "write", Status: "ok"})
+	}
+	if _, why := s.ValidateTask(task.ID, "tok1"); why == "" {
+		t.Fatal("4th write/exec after 3 calls without plan update must be blocked")
+	}
+	// Plain doing/purpose refresh does not reset the counter.
+	s.UpdateTask(task.ID, nil, 0, 0, "做第一步", "目的", false)
+	if _, why := s.ValidateTask(task.ID, "tok1"); why == "" {
+		t.Fatal("plain report must not clear plan staleness")
+	}
+	// Explicit plan update (confirm current step) clears it.
+	s.UpdateTask(task.ID, nil, 1, 0, "还在做第一步", "目的", false)
+	if _, why := s.ValidateTask(task.ID, "tok1"); why != "" {
+		t.Fatalf("plan update must unblock: %s", why)
+	}
+	// Auto-tick advancement also counts as a plan update.
+	for i := 0; i < 3; i++ {
+		s.Record(Event{TokenID: "tok1", TaskID: task.ID, Tool: "exec", Status: "ok"})
+	}
+	upd, _ := s.UpdateTask(task.ID, nil, 0, 0, "做第二步", "新目的", false)
+	if upd.CurrentStep != 2 || upd.Plan[0].Status != StepDone {
+		t.Fatalf("auto-tick fallback must still advance: %+v", upd.Plan)
+	}
+	if _, why := s.ValidateTask(task.ID, "tok1"); why != "" {
+		t.Fatalf("auto-tick must unblock: %s", why)
+	}
+}
+
+func TestExactlyOneInProgressInvariant(t *testing.T) {
+	s := NewStore(t.TempDir())
+	task := s.StartTask("tok1", "项目", "w", []string{"一", "二", "三"}, "做一", "目的")
+	count := func(tk Task) int {
+		n := 0
+		for _, st := range tk.Plan {
+			if st.Status == StepInProgress {
+				n++
+			}
+		}
+		return n
+	}
+	if count(task) != 1 {
+		t.Fatalf("start: want exactly one in_progress, got %+v", task.Plan)
+	}
+	// Corrupt the plan (two in_progress), snapshot must repair it.
+	s.mu.Lock()
+	s.tasks[task.ID].Plan[1].Status = StepInProgress
+	s.tasks[task.ID].Plan[2].Status = StepInProgress
+	s.mu.Unlock()
+	snap := s.Snapshot(10)
+	if count(snap.Tasks[0]) != 1 || snap.Tasks[0].Plan[0].Status != StepInProgress {
+		t.Fatalf("snapshot must repair to exactly one in_progress: %+v", snap.Tasks[0].Plan)
+	}
+	upd, _ := s.UpdateTask(task.ID, nil, 3, 2, "做三", "目的", false)
+	if count(upd) != 1 || upd.Plan[2].Status != StepInProgress {
+		t.Fatalf("update: want exactly one in_progress at step 3: %+v", upd.Plan)
+	}
+	upd, _ = s.UpdateTask(task.ID, nil, 0, 0, "", "", true)
+	if count(upd) != 0 {
+		t.Fatalf("finished plan must have no in_progress: %+v", upd.Plan)
+	}
+}

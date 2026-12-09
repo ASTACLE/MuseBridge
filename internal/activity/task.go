@@ -70,6 +70,14 @@ type Task struct {
 	PausedTotalMs  int64           `json:"paused_total_ms,omitempty"`
 	Directives     []Directive     `json:"directives,omitempty"`
 	IsTest         bool            `json:"is_test,omitempty"`
+	// CallsSincePlanUpdate counts attributed tool calls since the
+	// plan checklist was last updated (explicit tick/advance, plan
+	// replacement, or auto-tick). Community pattern (Claude
+	// TodoWrite / Codex update_plan): explicit checklist, exactly
+	// one in-progress step, remind when it goes stale. After
+	// PlanStaleAfterCalls calls the next write/exec is refused
+	// until the agent updates the plan (2026-12-10).
+	CallsSincePlanUpdate int `json:"calls_since_plan_update,omitempty"`
 	Reused         bool            `json:"-"`
 }
 
@@ -149,6 +157,54 @@ func normalizeCurrentStep(t *Task) {
 	}
 }
 
+// PlanStaleAfterCalls: tool calls allowed without a plan update
+// before the next write/exec is refused with a reminder.
+const PlanStaleAfterCalls = 3
+
+// enforceOneInProgress repairs the checklist invariant: a running
+// task with unfinished steps has exactly one in_progress step (the
+// current one); an all-done plan has none (completion gate).
+func enforceOneInProgress(t *Task) {
+	if len(t.Plan) == 0 {
+		return
+	}
+	allDone := true
+	for _, st := range t.Plan {
+		if st.Status != StepDone {
+			allDone = false
+		}
+	}
+	if allDone || t.Status == TaskDone {
+		for i := range t.Plan {
+			if t.Plan[i].Status == StepInProgress {
+				t.Plan[i].Status = StepDone
+			}
+		}
+		return
+	}
+	cur := t.CurrentStep
+	if cur < 1 || cur > len(t.Plan) || t.Plan[cur-1].Status == StepDone {
+		cur = 0
+		for i := range t.Plan {
+			if t.Plan[i].Status != StepDone {
+				cur = i + 1
+				break
+			}
+		}
+	}
+	t.CurrentStep = cur
+	for i := range t.Plan {
+		if t.Plan[i].Status == StepDone {
+			continue
+		}
+		if i == cur-1 {
+			t.Plan[i].Status = StepInProgress
+		} else {
+			t.Plan[i].Status = StepPending
+		}
+	}
+}
+
 // matchLaterStep finds a later plan step named in the report text.
 func matchLaterStep(t *Task, text string) int {
 	for i := t.CurrentStep; i < len(t.Plan); i++ {
@@ -221,6 +277,8 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 			dup.LastReportAt = now
 			dup.LastActivityAt = now
 			normalizeCurrentStep(dup)
+			enforceOneInProgress(dup)
+			dup.CallsSincePlanUpdate = 0
 			s.version++
 			s.persistLocked()
 			out := *dup
@@ -241,6 +299,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		t.CurrentStep = 1
 		t.Plan[0].Status = StepInProgress
 	}
+	enforceOneInProgress(t)
 	if workspace != "" {
 		for _, other := range s.tasks {
 			if isActive(other.Status) && other.Workspace == workspace {
@@ -302,6 +361,14 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 		if allDone {
 			return Task{}, "plan all done but task not finished: POST /api/v1/report with {task_id:\"" + id + "\", finish:true} to close it, or report a new plan step first"
 		}
+	}
+	if len(t.Plan) > 0 && t.CallsSincePlanUpdate >= PlanStaleAfterCalls {
+		cur := t.CurrentStep
+		title := ""
+		if cur >= 1 && cur <= len(t.Plan) {
+			title = t.Plan[cur-1].Title
+		}
+		return Task{}, fmt.Sprintf("计划太久没更新：已连续 %d 次工具调用没更新计划清单，写/执行先拦下。下一步：POST /api/v1/report 更新计划，例如 {\"task_id\":\"%s\",\"doing\":\"正在做什么\",\"purpose\":\"为什么做\",\"done_step\":%d,\"current_step\":%d}（当前步是第 %d 步「%s」；这步做完了就把 done_step/current_step 往后推，还在做这步就原样报 current_step 确认），更新完再重试刚才这次调用", t.CallsSincePlanUpdate, id, cur, cur, cur, title)
 	}
 	ttl := 10 * time.Minute
 	switch s.settings.Mode {
@@ -392,6 +459,12 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 			t.Waiting = "计划已全部打钩，等报完成收尾"
 		}
 	}
+	// A plan update = explicit plan/current/done/finish report, or
+	// an auto-tick advancement. Plain doing/purpose refreshes do
+	// not reset the stale counter.
+	if len(planTitles) > 0 || currentStep >= 1 || doneStep >= 1 || finish || t.CurrentStep != oldStep {
+		t.CallsSincePlanUpdate = 0
+	}
 	if finish {
 		for i := range t.Plan {
 			t.Plan[i].Status = StepDone
@@ -408,6 +481,7 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 			}
 		}
 	}
+	enforceOneInProgress(t)
 	s.version++
 	s.persistLocked()
 	return *t, true
@@ -533,6 +607,7 @@ func (s *Store) tasksSnapshotLocked() []Task {
 	s.sweepStalledLocked(time.Now().UTC())
 	out := make([]Task, 0, len(s.tasks))
 	for _, t := range s.tasks {
+		enforceOneInProgress(t)
 		out = append(out, *t)
 	}
 	for i := 0; i < len(out); i++ {
