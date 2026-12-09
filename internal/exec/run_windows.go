@@ -42,6 +42,9 @@ const (
 	createSuspended          = 0x00000004
 	createUnicodeEnvironment = 0x00000400
 	createNoWindow           = 0x08000000
+	createNewConsole         = 0x00000010
+	startfUseShowWindow      = 0x00000001
+	swHide                   = 0
 
 	startfUseStdHandles = 0x00000100
 	handleFlagInherit   = 0x00000001
@@ -220,11 +223,13 @@ func Run(root, cwd string, program string, args []string, stdout, stderr io.Writ
 		return 0, fmt.Errorf("working directory: %w", err)
 	}
 	si := startupInfo{CB: uint32(unsafe.Sizeof(startupInfo{}))}
-	si.Flags = startfUseStdHandles
+	si.Flags = startfUseStdHandles | startfUseShowWindow
+	si.ShowWindow = swHide
 	si.StdOutput = outWrite
 	si.StdError = errWrite
 	var pi processInformation
-	flags := uint32(createSuspended | createUnicodeEnvironment | createNoWindow)
+	// hidden new console: children inherit it instead of flashing their own black windows
+	flags := uint32(createSuspended | createUnicodeEnvironment | createNewConsole)
 	r1, _, callErrno = procCreateProcessW.Call(0,
 		uintptr(unsafe.Pointer(cmdLine)),
 		0, 0, 1, uintptr(flags), 0,

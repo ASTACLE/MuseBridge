@@ -12,6 +12,9 @@ import (
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/audit"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"unicode/utf8"
 )
 
 // maxOutputBytes caps one job's stored output (stdout plus stderr).
@@ -115,6 +118,7 @@ func (r *Runner) Start(job *Job) error {
 	argv := []string{"--root", job.Root, "--cwd", job.Cwd, "--", program}
 	argv = append(argv, args...)
 	cmd := exec.Command(r.launcherPath, argv...)
+	procwin.Hide(cmd) // launcher is a console exe; without this every job flashes a black window
 	cmd.Dir = job.Cwd
 	var stdout, stderr bytes.Buffer
 	outBuf := &lockedBuffer{buf: &stdout}
@@ -260,7 +264,21 @@ func (r *Runner) finish(job *Job, res *Result, status string, code *int, output 
 }
 
 // combineOutput joins stdout and stderr, capped at maxOutputBytes.
+// decodeOutput returns s as UTF-8. PowerShell/cmd on a Chinese
+// Windows emit GBK unless forced to UTF-8; if the bytes are not
+// valid UTF-8, decode them as GBK instead of showing mojibake.
+func decodeOutput(s string) string {
+	if utf8.ValidString(s) {
+		return s
+	}
+	if out, err := simplifiedchinese.GBK.NewDecoder().String(s); err == nil {
+		return out
+	}
+	return s
+}
+
 func combineOutput(stdout, stderr string) string {
+	stdout, stderr = decodeOutput(stdout), decodeOutput(stderr)
 	out := stdout
 	if stderr != "" {
 		out += stderr

@@ -181,7 +181,7 @@ func translateJob(job *Job) (program string, args []string, scriptPath string, e
 		switch job.Mode {
 		case "powershell":
 			scriptPath = filepath.Join(job.Cwd, "musebridge-job-"+job.ID+".ps1")
-			content := job.Command + "\r\nexit $LASTEXITCODE\r\n"
+			content := "\ufeff[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; chcp 65001 > $null\r\n" + job.Command + "\r\nexit $LASTEXITCODE\r\n"
 			if werr := os.WriteFile(scriptPath, []byte(content), 0o600); werr != nil {
 				return "", nil, "", fmt.Errorf("write job script: %w", werr)
 			}
@@ -189,7 +189,7 @@ func translateJob(job *Job) (program string, args []string, scriptPath string, e
 			args = []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath}
 		case "cmd":
 			scriptPath = filepath.Join(job.Cwd, "musebridge-job-"+job.ID+".bat")
-			content := job.Command + "\r\n"
+			content := "@chcp 65001 > nul\r\n" + job.Command + "\r\n"
 			if werr := os.WriteFile(scriptPath, []byte(content), 0o600); werr != nil {
 				return "", nil, "", fmt.Errorf("write job script: %w", werr)
 			}
