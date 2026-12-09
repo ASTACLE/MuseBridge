@@ -4,6 +4,7 @@ import {
   KeyRoundIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
+  PanelLeftIcon,
   ScrollTextIcon,
   SearchIcon,
   SettingsIcon,
@@ -173,6 +174,14 @@ function Shell() {
     return (["tasks","dashboard","accounts","access","logs","settings"].includes(h) ? h : "tasks") as Page;
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => localStorage.getItem("mb-sidebar-collapsed") === "1",
+  );
+  const toggleSidebar = () =>
+    setCollapsed((v) => {
+      localStorage.setItem("mb-sidebar-collapsed", v ? "0" : "1");
+      return !v;
+    });
   const { connection } = useStatus();
   useCommandPaletteShortcut(setPaletteOpen);
 
@@ -180,10 +189,10 @@ function Shell() {
   return (
     <div className="flex h-full flex-col bg-sidebar">
       <div className="flex min-h-0 flex-1">
-        <aside className={cn("flex shrink-0 flex-col px-3 py-4 text-sidebar-foreground", quiet ? "w-16 px-2" : "w-52")}>
+        <aside className={cn("flex shrink-0 flex-col px-3 py-4 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
           <div className="flex items-center gap-2.5 px-2 pb-5">
             <Logo />
-            {!quiet && (
+            {!collapsed && (
               <div className="leading-tight">
                 <div className="text-sm font-semibold">MuseBridge</div>
                 <div className="text-xs text-muted-foreground">把 Muse 连到这台电脑</div>
@@ -196,7 +205,7 @@ function Shell() {
                 key={item.id}
                 item={item}
                 active={page === item.id}
-                iconOnly={quiet}
+                iconOnly={collapsed}
                 onClick={() => setPage(item.id)}
               />
             ))}
@@ -208,7 +217,7 @@ function Shell() {
                 key={item.id}
                 item={item}
                 active={page === item.id}
-                iconOnly={quiet}
+                iconOnly={collapsed}
                 onClick={() => setPage(item.id)}
               />
             ))}
@@ -218,6 +227,15 @@ function Shell() {
         <div className="flex min-w-0 flex-1 flex-col py-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background shadow-panel">
           <header className={cn("flex shrink-0 items-center gap-3 px-6", quiet ? "h-10" : "h-14 border-b")}>
+            <button
+              onClick={toggleSidebar}
+              title={collapsed ? "展开侧栏" : "收起侧栏"}
+              aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
+              aria-expanded={!collapsed}
+              className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <PanelLeftIcon className="size-4.5" />
+            </button>
             {!quiet && <h1 className="text-base font-semibold">{TITLES[page]}</h1>}
             {connection && !connection.mcp.reachable && (
               <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad">
