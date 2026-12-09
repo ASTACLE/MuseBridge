@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
@@ -44,11 +44,33 @@ const FOLD_AFTER = 6;
 export default function Tasks() {
   const { activity, refresh } = useStatus();
   const now = useNow();
-  const tasks = activity?.tasks ?? [];
+  // Stable capsule order: by start time only, never by status or
+  // activity, so capsules do not jump around while tasks run.
+  const tasks = useMemo(
+    () =>
+      [...(activity?.tasks ?? [])].sort(
+        (a, b) =>
+          b.started_at.localeCompare(a.started_at) || a.id.localeCompare(b.id),
+      ),
+    [activity?.tasks],
+  );
   const events = activity?.events ?? [];
   const [selected, setSelected] = useState<string>("");
   const [expanded, setExpanded] = useState(false);
+  // Pin the selection once tasks first appear; new activity in
+  // another task must not steal the view, it only gets an unread dot.
+  useEffect(() => {
+    if (!selected && tasks.length > 0) setSelected(tasks[0].id);
+    if (selected && tasks.length > 0 && !tasks.some((t) => t.id === selected))
+      setSelected(tasks[0].id);
+  }, [selected, tasks]);
+  const seenRef = useRef<Record<string, string>>({});
   const current = tasks.find((t) => t.id === selected) ?? tasks[0];
+  if (current) seenRef.current[current.id] = current.last_activity_at;
+  const unread = (t: TaskInfo) =>
+    t.id !== current?.id &&
+    seenRef.current[t.id] !== undefined &&
+    seenRef.current[t.id] !== t.last_activity_at;
   const finished = tasks.filter((t) => t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable");
   const visible = expanded ? tasks : tasks.slice(0, FOLD_AFTER);
 
@@ -69,7 +91,7 @@ export default function Tasks() {
           <span
             key={t.id}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px]",
+              "inline-flex w-56 shrink-0 items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px]",
               current?.id === t.id
                 ? "bg-primary text-primary-foreground"
                 : t.status === "stopped"
@@ -77,14 +99,19 @@ export default function Tasks() {
                   : "hover:bg-muted/60",
             )}
           >
-            <button className="inline-flex items-center gap-1.5" onClick={() => setSelected(t.id)}>
-              <span className={cn("size-2 rounded-full", STATUS_DOT[t.status])} />
-              {taskLabel(t)}
-              <span className={cn("text-xs", current?.id === t.id ? "opacity-80" : "text-muted-foreground")}>
+            <button className="inline-flex min-w-0 flex-1 items-center gap-1.5" onClick={() => setSelected(t.id)}>
+              <span className="relative shrink-0">
+                <span className={cn("block size-2 rounded-full", STATUS_DOT[t.status])} />
+                {unread(t) && (
+                  <span className="absolute -top-1 -right-1 size-1.5 rounded-full bg-primary ring-1 ring-background" />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 truncate text-left">{taskLabel(t)}</span>
+              <span className={cn("w-9 shrink-0 text-xs", current?.id === t.id ? "opacity-80" : "text-muted-foreground")}>
                 {STATUS_LABEL[t.status]}
               </span>
             </button>
-            {(t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable" || t.status === "paused") && (
+            {(t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable" || t.status === "paused") ? (
               <button
                 aria-label="删除这个历史任务"
                 title="删除这个历史任务"
@@ -98,6 +125,8 @@ export default function Tasks() {
               >
                 <XIcon className="size-3.5" />
               </button>
+            ) : (
+              <span className="size-[22px] shrink-0" aria-hidden />
             )}
           </span>
         ))}
