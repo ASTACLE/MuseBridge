@@ -27,6 +27,8 @@ type Plugin struct {
 	Custom      bool              `json:"custom,omitempty"`
 	Category    string            `json:"category,omitempty"`
 	Icon        string            `json:"icon,omitempty"`
+	IconURL     string            `json:"icon_url,omitempty"`
+	BrandColor  string            `json:"brand_color,omitempty"`
 	EnvFields   []EnvField        `json:"env_fields,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Detail      string            `json:"detail,omitempty"`

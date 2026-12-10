@@ -8,7 +8,6 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter,
   DialogHeader, DialogTitle,
@@ -16,7 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 
@@ -41,7 +40,7 @@ type EnvField = { key: string; label: string; secret: boolean; required: boolean
 type CatalogItem = {
   id: string; name: string; description: string; command: string;
   args: string[]; installed: boolean; enabled: boolean; custom?: boolean;
-  category?: string; icon?: string; env_fields?: EnvField[];
+  category?: string; icon?: string; icon_url?: string; brand_color?: string; env_fields?: EnvField[];
   detail?: string; source?: string; tags?: string[]; tool_count?: number; url?: string; auth?: string;
 };
 const TILE = ["bg-blue-500/15 text-blue-600 dark:text-blue-400","bg-emerald-500/15 text-emerald-600 dark:text-emerald-400","bg-violet-500/15 text-violet-600 dark:text-violet-400","bg-amber-500/15 text-amber-600 dark:text-amber-400","bg-rose-500/15 text-rose-600 dark:text-rose-400","bg-cyan-500/15 text-cyan-600 dark:text-cyan-400"];
@@ -226,53 +225,20 @@ export default function Tools() {
       load();
     } catch { toast.error("断开失败"); }
   };
-  const ghCard = gh && (
-    <Card>
-      <CardContent className="flex flex-col gap-2 pt-4">
-        <div className="flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-muted">
-            <GitBranchIcon className="size-5" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 font-medium">
-              GitHub 同步
-              <Badge variant={gh.logged_in ? "ok" : "secondary"}>
-                {gh.phase === "waiting" ? "等待登录…" : gh.logged_in ? "已登录" : "未登录"}
-              </Badge>
-            </div>
-            <div className="text-sm text-muted-foreground">让 MuseBridge 把代码自动推到你的 GitHub 仓库，版本管理正规化。</div>
-            <div className="pt-0.5 text-xs text-muted-foreground">
-              开发 · 同步{gh.repo ? ` · 仓库 ${gh.repo}` : ""}
-              {gh.last_sync_at ? ` · 上次同步 ${gh.last_sync_at.replace("T", " ")} ${gh.last_sync_result}` : " · 还没同步过"}
-            </div>
-            {gh.message && gh.phase !== "idle" && (
-              <div className={cn("pt-1 text-xs", gh.phase === "error" ? "text-destructive" : "text-muted-foreground")}>{gh.message}</div>
-            )}
-          </div>
-        </div>
-        <div className="flex gap-2 pt-1">
-          {!gh.logged_in ? (
-            <Button size="sm" disabled={gh.phase === "waiting"} onClick={ghInstall}>
-              {gh.phase === "waiting" ? "等你在浏览器登录…" : "安装（网页登录 GitHub）"}
-            </Button>
-          ) : (
-            <>
-              <Button size="sm" variant="outline" disabled={gh.phase === "waiting"} onClick={ghSyncNow}>立即同步</Button>
-              <Button size="sm" variant="destructive" onClick={ghDisconnect}>断开</Button>
-            </>
-          )}
-        </div>
-      </CardContent>
-    </Card>
-  );
   const ghMatches = match("GitHub 同步", "把代码自动推到 GitHub 仓库", "开发");
 
-  const recommended = catalog.slice(0, 6);
+  const pref = ["codex-gmail","codex-google-calendar","codex-slack","codex-notion","codex-google-drive","codex-github","codex-linear"];
+  const recommended = [...catalog].sort((a,b)=>(pref.indexOf(a.id)<0?99:pref.indexOf(a.id))-(pref.indexOf(b.id)<0?99:pref.indexOf(b.id))).slice(0,6);
+  const appIcon = (iconUrl: string|undefined, Icon: LucideIcon, key: string) => (
+    <span className={cn("relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl",tile(key))}>
+      <Icon className="size-6"/>
+      {iconUrl && <img src={iconUrl} alt="" loading="lazy" className="absolute inset-0 size-full bg-white object-contain p-1" onError={(e)=>{(e.target as HTMLImageElement).style.display="none";}}/>}
+    </span>);
   const sections = [...new Set(catalog.map(c=>c.category??"插件"))].filter(c=>cat==="全部"||c===cat);
   const appRow = (c: CatalogItem) => { const Icon=ICONS[c.icon??""]??PuzzleIcon; return (
     <div key={c.id} className="flex min-w-0 items-center gap-3 py-3">
       <button onClick={()=>setCatDetail(c)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl",tile(c.id))}><Icon className="size-6"/></span>
+        {appIcon(c.icon_url, Icon, c.id)}
         <span className="min-w-0"><span className="block truncate font-semibold">{c.name}</span><span className="block truncate text-sm text-muted-foreground">{c.description}</span></span>
       </button>
       {c.installed ? <span className="shrink-0 text-sm text-muted-foreground">{c.enabled?"已连接":"已停用"}</span>
@@ -284,7 +250,7 @@ export default function Tools() {
         <div><h1 className="text-[28px] font-bold tracking-tight">应用</h1>
         <p className="pt-1 text-sm text-muted-foreground">只需连接一次应用或你自己的 MCP 服务器，再选择哪些账号可以使用。</p></div>
         <div className="flex shrink-0 items-center gap-3 pt-2 text-sm text-muted-foreground">
-          <button onClick={()=>setTab("installed")} className="hover:text-foreground">已连接 <span aria-hidden>›</span></button>
+          <button onClick={()=>{setTab(tab==="installed"?"discover":"installed"); setCat("全部");}} className="hover:text-foreground">{tab==="installed"?"发现":"已连接"} <span aria-hidden>›</span></button>
           <button onClick={load} aria-label="刷新" className="hover:text-foreground"><RefreshCwIcon className="size-4"/></button>
         </div>
       </div>
@@ -299,45 +265,28 @@ export default function Tools() {
       <div className="flex flex-wrap gap-1.5 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
 
       <Tabs value={tab} onValueChange={(v) => { setTab(v); setCat("全部"); }}>
-        <TabsList className="mt-4 h-9 rounded-full p-1">
-          <TabsTrigger value="installed">已安装（{market.groups.length}）</TabsTrigger>
-          <TabsTrigger value="discover">发现</TabsTrigger>
-        </TabsList>
         <TabsContent value="installed">
-          <div className="grid gap-3 pt-3 sm:grid-cols-2 xl:grid-cols-3">
-            {gh?.logged_in && ghMatches && ghCard}
-            {groups.map((g) => {
-              const Icon = ICONS[g.icon] ?? PuzzleIcon;
-              return (
-                <Card key={g.id} className={cn("rounded-3xl shadow-none transition duration-200 hover:-translate-y-0.5 hover:shadow-md", !g.enabled && "opacity-60")}>
-                  <CardContent className="flex flex-col gap-2 pt-4">
-                    <div className="flex items-start gap-3">
-                      <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", tile(g.id))}>
-                        <Icon className="size-5" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 font-medium">
-                          {g.name}
-                          <Badge variant={g.status === "运行中" ? "ok" : g.status === "出错" ? "destructive" : "secondary"}>{g.status}</Badge>
-                        </div>
-                        <div className="text-sm text-muted-foreground">{g.description}</div>
-                        <div className="pt-0.5 text-xs text-muted-foreground">{g.category} · {g.tools.length} 个工具</div>
-                        {g.open_note && <div className="pt-0.5 text-xs text-muted-foreground">{g.open_note}</div>}
-                      </div>
-                      <Switch checked={g.enabled} onCheckedChange={(v) => switchGroup(g, v)} aria-label={`${g.name}开关`} />
-                    </div>
-                    {testResults[g.id] && <div className={cn("rounded-lg px-2.5 py-2 text-xs break-all", testResults[g.id].ok?"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":"bg-destructive/10 text-destructive")}>{testResults[g.id].ok?"✓ ":"✗ "}{testResults[g.id].message}（{testResults[g.id].ms} 毫秒）</div>}
-                    <div className="mt-auto flex gap-2 pt-1">
-                      <Button size="sm" variant="outline" onClick={() => setDetail(g)}>详情 · {g.tools.length} 工具</Button>
-                      <Button size="sm" variant="outline" disabled={testing === g.id || !g.enabled} onClick={() => test(g)}>
-                        {testing === g.id ? "测试中…" : "真测试"}
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-          </div>
+          <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-lg font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
+          <div className="grid gap-x-10 sm:grid-cols-2">
+            {gh && ghMatches && (
+              <div className="flex min-w-0 items-center gap-3 py-3">
+                <button onClick={()=>setTab("discover")} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  {appIcon(undefined, GitBranchIcon, "github-sync")}
+                  <span className="min-w-0"><span className="block truncate font-semibold">GitHub 同步</span><span className="block truncate text-sm text-muted-foreground">把代码自动推到你的 GitHub 仓库{gh.last_sync_at?` · 上次同步 ${gh.last_sync_at.replace("T"," ")} ${gh.last_sync_result}`:""}</span></span>
+                </button>
+                {gh.logged_in ? <span className="flex shrink-0 gap-1"><Button size="sm" variant="outline" disabled={gh.phase==="waiting"} onClick={ghSyncNow}>立即同步</Button><Button size="sm" variant="destructive" onClick={ghDisconnect}>断开</Button></span>
+                : <button disabled={gh.phase==="waiting"} onClick={ghInstall} className="shrink-0 px-2 py-2 text-sm font-medium hover:text-primary disabled:opacity-50">{gh.phase==="waiting"?"等登录…":"连接"}</button>}
+              </div>)}
+            {groups.map((g) => { const Icon = ICONS[g.icon] ?? PuzzleIcon; return (
+              <div key={g.id} className={cn("flex min-w-0 items-center gap-3 py-3", !g.enabled && "opacity-60")}>
+                <button onClick={()=>setDetail(g)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  {appIcon(undefined, Icon, g.id)}
+                  <span className="min-w-0"><span className="block truncate font-semibold">{g.name}</span><span className="block truncate text-sm text-muted-foreground">{g.description}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{g.category} · {g.tools.length} 个工具 · {g.status}{g.open_note?` · ${g.open_note}`:""}</span></span>
+                </button>
+                <Switch checked={g.enabled} onCheckedChange={(v)=>switchGroup(g,v)} aria-label={`${g.name}开关`} />
+              </div>); })}
+          </div></section>
           {groups.length === 0 && <p className="pt-3 text-sm text-muted-foreground">没找到匹配的插件，换个词试试。</p>}
         </TabsContent>
         <TabsContent value="discover">
@@ -382,6 +331,8 @@ export default function Tools() {
               </div>
             ))}
             {detailGroup?.tools.length === 0 && <p className="text-sm text-muted-foreground">还没有加载出工具，可能要重启 1MCP。</p>}
+            {detailGroup && testResults[detailGroup.id] && <div className={cn("mt-3 rounded-lg px-2.5 py-2 text-xs break-all", testResults[detailGroup.id].ok?"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":"bg-destructive/10 text-destructive")}>{testResults[detailGroup.id].ok?"✓ ":"✗ "}{testResults[detailGroup.id].message}（{testResults[detailGroup.id].ms} 毫秒）</div>}
+            {detailGroup && <div className="pt-3"><Button size="sm" variant="outline" disabled={testing===detailGroup.id||!detailGroup.enabled} onClick={()=>test(detailGroup)}>{testing===detailGroup.id?"测试中…":"真测试"}</Button></div>}
           </div>
         </DialogContent>
       </Dialog>
@@ -389,7 +340,7 @@ export default function Tools() {
       <Dialog open={!!catDetail} onOpenChange={(o) => !o && setCatDetail(null)}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{catDetail?.name}</DialogTitle>
+            <DialogTitle className="flex items-center gap-3">{catDetail && appIcon(catDetail.icon_url, ICONS[catDetail.icon??""]??PuzzleIcon, catDetail.id)}{catDetail?.name}</DialogTitle>
             <DialogDescription>{catDetail?.detail ?? catDetail?.description}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3 text-sm">
