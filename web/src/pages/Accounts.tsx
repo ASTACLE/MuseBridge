@@ -344,10 +344,10 @@ export default function Accounts() {
                     </div>
                   </div>
                   {p.stage === "waiting_join" && (
-                    <>
+                    <div className="flex w-full flex-wrap gap-2 pl-12">
                       <Button size="sm" variant="outline" onClick={() => recopy(p)}>重新复制接入提示词</Button>
                       <Button size="sm" variant="ghost" onClick={() => cancelInvite(p)}>取消邀请</Button>
-                    </>
+                    </div>
                   )}
                 </div>
               );

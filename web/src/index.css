@@ -1,31 +1,6 @@
 @import "tailwindcss";
-@import "./assets/fonts/harmonyos.css";
 
-/* Fonts: HarmonyOS Sans SC (Chinese, subset embedded, chosen
- * 2026-12-08) + Inter (Latin/digits, variable) + JetBrains Mono
- * (commands/code). Rare characters outside the subset fall back to
- * the system UI font. */
-@font-face {
-  font-family: "Inter";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("./assets/fonts/InterVariable.woff2") format("woff2");
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("./assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("./assets/fonts/JetBrainsMono-Medium.woff2") format("woff2");
-}
+/* System fonts only: no bundled webfonts (repo slimming). */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -157,9 +132,8 @@
     0 12px 32px -16px rgba(60, 50, 30, 0.14);
   --shadow-panel: 0 1px 3px rgba(60, 50, 30, 0.06),
     0 24px 48px -24px rgba(60, 50, 30, 0.18);
-  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC",
-    "Microsoft YaHei UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "HarmonyOS Sans SC", ui-monospace, Consolas,
+  --font-sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, Consolas, "Microsoft YaHei UI",
     monospace;
 }
 
