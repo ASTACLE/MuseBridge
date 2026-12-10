@@ -165,7 +165,7 @@ export default function Tasks() {
               refresh();
             }}
           >
-            <Trash2Icon className="size-3.5" /> 清除已完成/已停止（{finished.length}）
+            <Trash2Icon className="size-3.5" /><span className="mb-clear-label">清除已完成/已停止</span>（{finished.length}）
           </button>
         )}
       </div>

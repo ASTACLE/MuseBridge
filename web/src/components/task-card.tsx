@@ -511,11 +511,11 @@ function ControlBar({ task }: { task: TaskInfo }) {
           </Button>
         ) : task.status === "paused" ? (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("resume")}>
-            <PlayIcon className="size-3.5" /> 恢复
+            <PlayIcon className="size-3.5" /><span className="mb-btn-label">恢复</span>
           </Button>
         ) : task.status === "waiting" ? null : (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("pause")}>
-            <PauseIcon className="size-3.5" /> 暂停
+            <PauseIcon className="size-3.5" /><span className="mb-btn-label">暂停</span>
           </Button>
         )}
         <Button
@@ -526,7 +526,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
             if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
           }}
         >
-          <SquareIcon className="size-3.5" /> 停止
+          <SquareIcon className="size-3.5" /><span className="mb-btn-label">停止</span>
         </Button>
         </div>
       </div>

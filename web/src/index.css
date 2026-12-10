@@ -331,3 +331,22 @@
 }
 
 @media (max-width:480px){.mb-plan-elapsed{display:none}}
+
+/* Compact task chrome (2026-12-10): top tabs one row no wrap/stack,
+   composer one compact container: input row + single toolbar row. */
+@media (max-width:768px){
+  .mb-task-strip{flex-wrap:nowrap!important;gap:6px}
+  .mb-task-strip>div:first-child{flex:1 1 auto!important;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .mb-task-strip>div:first-child::-webkit-scrollbar{display:none}
+  .mb-task-capsule{min-width:0!important;max-width:220px!important;min-height:34px!important;height:34px;padding-top:0;padding-bottom:0}
+  .mb-task-capsule button{min-height:32px!important}
+  .mb-task-ball{width:34px!important;height:34px!important;min-height:34px!important}
+  .mb-clear-finished{min-height:34px!important;height:34px;padding:0 10px;margin-left:0}
+  .mb-clear-label{display:none}
+  .mb-composer{border-radius:20px!important;padding:6px 8px!important;gap:2px!important}
+  .mb-composer input{min-height:34px!important;height:34px;padding:4px 6px!important;font-size:15px}
+  .mb-composer .mb-chips{flex:0 1 auto!important;flex-wrap:nowrap!important;overflow:hidden!important;padding:0!important}
+  .mb-composer .mb-chips>button{min-height:30px!important;height:30px;padding:0 8px!important;font-size:12px}
+  .mb-composer button{min-height:30px!important}
+  .mb-btn-label{display:none}
+}
