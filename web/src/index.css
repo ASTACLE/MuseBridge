@@ -365,3 +365,15 @@
 .mb-composer input{background:transparent!important}
 .mb-composer button{border-radius:999px!important}
 @media (max-width:640px){.mb-composer>div:first-child{flex-wrap:nowrap!important}.mb-composer input{flex:1 1 auto!important;min-width:0!important}.mb-composer>div:first-child>div{flex:0 1 auto!important;justify-content:flex-end!important}}
+
+/* Capsule overflow fix: clip inner elements to pill shape, shrink instead of protruding */
+.mb-composer{overflow:clip!important;box-sizing:border-box;max-width:100%;min-width:0}
+.mb-composer>div{min-width:0!important;max-width:100%}
+.mb-composer input{min-width:0!important;flex:1 1 0!important;text-overflow:ellipsis}
+.mb-composer .mb-chips{overflow:hidden!important;min-width:0!important;flex:0 1 auto!important}
+.mb-composer .mb-chips>button{overflow:hidden!important;text-overflow:ellipsis;min-width:0!important}
+.mb-composer button{flex:none;max-width:100%}
+@media (max-width:640px){.mb-composer{padding:4px 5px 4px 10px!important}.mb-composer .mb-chips>button{max-width:76px!important}}
+
+.mb-composer>p{padding:2px 12px 4px;overflow-wrap:anywhere;min-width:0}
+.mb-composer>div>div{flex-shrink:1!important;min-width:0!important}
