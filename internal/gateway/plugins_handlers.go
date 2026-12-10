@@ -1,7 +1,10 @@
 package gateway
 
 import (
+	"context"
 	"fmt"
+	"log"
+	"time"
 	"net/http"
 	"strings"
 
@@ -70,6 +73,7 @@ func (s *Server) localPluginInstallHandler(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	go s.isolatePlugin(req.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "restart_1mcp": true})
 }
 
@@ -108,4 +112,22 @@ func (s *Server) localPluginRemoveHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "restart_1mcp": true})
+}
+
+// isolatePlugin: a newly installed plugin that keeps 1MCP from
+// serving any tools (503 No MCP servers available while it loads)
+// is auto-disabled after 45s so other plugins keep working.
+func (s *Server) isolatePlugin(id string) {
+	for i := 0; i < 9; i++ {
+		time.Sleep(5 * time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		tools, err := s.mcp.ToolsList(ctx)
+		cancel()
+		if err == nil && len(tools) > 0 {
+			return
+		}
+	}
+	log.Printf("musebridge: plugin %s kept 1MCP down, auto-disabling for isolation", id)
+	_ = s.plugins.Toggle(id, false)
+	s.mcp.Reset()
 }

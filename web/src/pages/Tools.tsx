@@ -116,6 +116,7 @@ export default function Tools() {
   const [verifying, setVerifying] = useState("");
   const [customOpen, setCustomOpen] = useState(false);
   const [sort] = useState("推荐");
+  const [catOpen, setCatOpen] = useState(false);
 
   const load = useCallback(() => {
     fetch("/local/v1/market").then((r) => r.json()).then(setMarket).catch(() => {});
@@ -236,13 +237,13 @@ export default function Tools() {
     </span>);
   const sections = [...new Set(catalog.map(c=>c.category??"插件"))].filter(c=>cat==="全部"||c===cat);
   const appRow = (c: CatalogItem) => { const Icon=ICONS[c.icon??""]??PuzzleIcon; return (
-    <div key={c.id} className="flex min-w-0 items-center gap-3 py-3">
+    <div key={c.id} onClick={()=>setCatDetail(c)} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-3 transition hover:bg-muted/50">
       <button onClick={()=>setCatDetail(c)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
         {appIcon(c.icon_url, Icon, c.id)}
         <span className="min-w-0"><span className="block truncate font-semibold">{c.name}</span><span className="block truncate text-sm text-muted-foreground">{c.description}</span></span>
       </button>
       {c.installed ? <span className="shrink-0 text-sm text-muted-foreground">{c.enabled?"已连接":"已停用"}</span>
-      : <button disabled={verifying===c.id} onClick={()=>c.env_fields?.length?(setEnvVals({}),setInstalling(c)):install(c)} className="shrink-0 px-2 py-2 text-sm font-medium hover:text-primary disabled:opacity-50">{verifying===c.id?"连接中…":"连接"}</button>}
+      : <button disabled={verifying===c.id} onClick={(e)=>{e.stopPropagation(); c.env_fields?.length?(setEnvVals({}),setInstalling(c)):install(c);}} className="shrink-0 px-2 py-2 text-sm font-medium hover:text-primary disabled:opacity-50">{verifying===c.id?"连接中…":"连接"}</button>}
     </div>); };
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col pb-24 sm:pb-8">
@@ -258,15 +259,16 @@ export default function Tools() {
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-[calc(50%-10px)] text-muted-foreground" />
         <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索应用" className="h-12 rounded-full border-2 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pt-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {cats.map((c)=>(<button key={c} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full px-4 py-2 text-sm transition active:scale-95",cat===c?"bg-foreground font-semibold text-background":"bg-muted/60 text-muted-foreground hover:text-foreground")}>{c}</button>))}
+      <div className="flex flex-wrap gap-2 pt-4 pb-1">
+        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<button key={c} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full px-4 py-2 text-sm transition active:scale-95",cat===c?"bg-foreground font-semibold text-background":"bg-muted/60 text-muted-foreground hover:text-foreground")}>{c}</button>))}
+        {cats.length>6 && <button onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full bg-muted/60 px-4 py-2 text-sm text-muted-foreground hover:text-foreground">{catOpen?"收起":"更多 ⌄"}</button>}
       </div>
       <button onClick={()=>setCustomOpen(true)} className="flex w-fit items-center gap-2 rounded-full px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><ServerIcon className="size-4"/>MCP 服务器</button>
       <div className="flex flex-wrap gap-1.5 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
 
       <Tabs value={tab} onValueChange={(v) => { setTab(v); setCat("全部"); }}>
         <TabsContent value="installed">
-          <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-lg font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
+          <section className="pt-6"><button onClick={()=>setTab("discover")} className="pb-2 text-sm text-muted-foreground hover:text-foreground">‹ 返回发现</button><div className="flex items-end justify-between"><h2 className="text-lg font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
           <div className="grid gap-x-10 sm:grid-cols-2">
             {gh && ghMatches && (
               <div className="flex min-w-0 items-center gap-3 py-3">

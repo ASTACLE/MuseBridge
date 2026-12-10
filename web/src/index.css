@@ -189,8 +189,8 @@
   scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
 }
 *::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 6px;
+  height: 6px;
 }
 *::-webkit-scrollbar-button {
   display: none;
@@ -203,7 +203,7 @@
 *::-webkit-scrollbar-thumb {
   background: color-mix(in oklch, var(--foreground) 22%, transparent);
   border-radius: 999px;
-  border: 2px solid transparent;
+  border: 1px solid transparent;
   background-clip: padding-box;
 }
 *::-webkit-scrollbar-thumb:hover {

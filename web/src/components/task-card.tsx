@@ -542,7 +542,8 @@ function ControlBar({ task }: { task: TaskInfo }) {
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-t bg-background pt-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5">
+        <AgentToolbar task={task} />
         <input
           className="min-w-0 flex-1 rounded-full border bg-background px-3.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
           placeholder="要求后续变更，或纠偏…"
@@ -552,9 +553,9 @@ function ControlBar({ task }: { task: TaskInfo }) {
             if (e.key === "Enter" && text.trim()) void act("directive");
           }}
         />
-        <Button size="sm" disabled={busy || !text.trim()} onClick={() => void act("directive")}>
+        {text.trim() && <Button size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("directive")}>
           发送
-        </Button>
+        </Button>}
         {task.status === "waiting" && !task.waiting_auto_at ? (
           <Button size="sm" disabled={busy} onClick={() => void act("approve-waiting")}>
             <PlayIcon className="size-3.5" /> 确认继续
@@ -579,7 +580,6 @@ function ControlBar({ task }: { task: TaskInfo }) {
           <SquareIcon className="size-3.5" /> 停止
         </Button>
       </div>
-      <AgentToolbar task={task} />
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
         <p className="text-xs text-warn">

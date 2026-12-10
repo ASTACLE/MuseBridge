@@ -95,6 +95,15 @@ export default function Tasks() {
         <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
         {tasks.map((t) => {
           const active = current?.id === t.id;
+          const finishedBall = !active && (t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable");
+          if (finishedBall) return (
+            <button key={t.id} title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}，点击展开`} aria-label={`${taskLabel(t)} ${STATUS_LABEL[t.status]}`}
+              onClick={() => setSelected(t.id)}
+              className="relative flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted/40 transition-all duration-200 hover:scale-110 hover:bg-muted">
+              <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
+              {unread(t) && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary ring-1 ring-background" />}
+            </button>
+          );
           return (
           <span
             key={t.id}

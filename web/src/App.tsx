@@ -7,6 +7,7 @@ import {
   XIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
+  ArrowLeftIcon,
   PanelLeftIcon,
   ScrollTextIcon,
   SearchIcon,
@@ -214,6 +215,9 @@ function Shell() {
     return (["tasks","dashboard","accounts","access","logs","settings"].includes(h) ? h : "tasks") as Page;
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [history, setHistory] = useState<Page[]>([]);
+  const goPage = (p: Page) => { if (p !== page) { setHistory(h => [...h.slice(-20), page]); setPage(p); } };
+  const goBack = () => { const prev = history[history.length-1]; if (prev) { setHistory(h => h.slice(0,-1)); setPage(prev); } };
   const [gearOpen, setGearOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("mb-sidebar-collapsed") === "1",
@@ -246,6 +250,7 @@ function Shell() {
             <PanelLeftIcon className="size-4" />
           </button>
         </div>
+        {history.length>0 && <div className="flex items-center"><button onClick={goBack} title="返回" aria-label="返回" className="app-no-drag flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10"><ArrowLeftIcon className="size-4" /></button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
           <span className="truncate text-[13px] text-muted-foreground">{TITLES[page]}</span>
           {connection && !connection.mcp.reachable && (
@@ -276,7 +281,7 @@ function Shell() {
           {gearOpen && (
             <div className="mb-gear-menu">
               {NAV_BOTTOM.map((item) => { const Icon = item.icon; return (
-                <button key={item.id} onClick={() => { setPage(item.id); setGearOpen(false); }} className={cn("mb-gear-row", page === item.id && "mb-gear-row-active")}>
+                <button key={item.id} onClick={() => { goPage(item.id); setGearOpen(false); }} className={cn("mb-gear-row", page === item.id && "mb-gear-row-active")}>
                   <Icon className="size-4" /><span>{item.label}</span>
                 </button> ); })}
             </div>
@@ -297,7 +302,7 @@ function Shell() {
                 item={item}
                 active={page === item.id}
                 iconOnly={collapsed}
-                onClick={() => setPage(item.id)}
+                onClick={() => goPage(item.id)}
               />
             ))}
           </nav>
@@ -309,7 +314,7 @@ function Shell() {
                 item={item}
                 active={page === item.id}
                 iconOnly={collapsed}
-                onClick={() => setPage(item.id)}
+                onClick={() => goPage(item.id)}
               />
             ))}
           </nav>
@@ -328,7 +333,7 @@ function Shell() {
                   className={cn("mb-page mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
                 >
                   {page === "tasks" && <Tasks />}
-                  {page === "dashboard" && <Dashboard onNavigate={setPage} />}
+                  {page === "dashboard" && <Dashboard onNavigate={goPage} />}
                   {page === "accounts" && <Accounts />}
                   {page === "tools" && <Tools />}
                   {page === "access" && <Access />}
@@ -345,14 +350,14 @@ function Shell() {
           const Icon = item.icon;
           const active = page === item.id;
           return (
-            <button key={item.id} onClick={() => setPage(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
+            <button key={item.id} onClick={() => goPage(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
               <span className="mb-bottom-pill"><Icon className="size-5" /></span>
             </button>
           );
         })}
       </nav>
-      {!quiet && <StatusBar onNavigate={setPage} />}
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={setPage} />
+      {!quiet && <StatusBar onNavigate={goPage} />}
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={goPage} />
       <Toaster />
     </div>
   );
