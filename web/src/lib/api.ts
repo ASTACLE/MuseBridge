@@ -148,7 +148,7 @@ export async function undoTask(id: string): Promise<void> {
 }
 
 export async function deleteTask(id: string): Promise<void> {
-  await localJson(`/local/v1/tasks/${id}`, { method: "DELETE" });
+  await localJson(`/local/v1/tasks/${id}/delete`, { method: "POST" });
 }
 
 export async function clearFinishedTasks(): Promise<number> {

@@ -66,6 +66,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/tasks/{id}/control", s.localTaskControlHandler)
 	mux.HandleFunc("/local/v1/tasks/{id}/checkpoint", s.localTaskCheckpointHandler)
 	mux.HandleFunc("/local/v1/tasks/{id}", s.localTaskDeleteHandler)
+	mux.HandleFunc("/local/v1/tasks/{id}/delete", s.localTaskDeleteHandler)
 	mux.HandleFunc("/local/v1/tasks-clear-finished", s.localTasksClearFinishedHandler)
 	mux.HandleFunc("/local/v1/settings", s.localSettingsHandler)
 	mux.HandleFunc("/local/v1/settings/port", s.localPortHandler)

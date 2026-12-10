@@ -146,13 +146,13 @@ func (s *Store) DeleteTask(id string) bool {
 	return true
 }
 
-// ClearFinishedTasks removes every done/stopped task and returns
-// how many went. Running/paused tasks are untouched.
+// ClearFinishedTasks removes every history task (done/stopped/
+// stalled/closeable/paused). Running/waiting tasks are untouched.
 func (s *Store) ClearFinishedTasks() int {
 	s.mu.Lock()
 	ids := []string{}
 	for id, t := range s.tasks {
-		if t.Status == TaskDone || t.Status == TaskStopped || t.Status == TaskStalled || t.Status == TaskCloseable {
+		if t.Status != TaskRunning && t.Status != TaskWaiting {
 			ids = append(ids, id)
 		}
 	}

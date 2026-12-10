@@ -110,7 +110,7 @@ func (s *Server) cancelTaskJobs(taskID string) int {
 // localTaskDeleteHandler: DELETE /local/v1/tasks/{id} — remove
 // one history task (running tasks must be stopped first).
 func (s *Server) localTaskDeleteHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
+	if r.Method != http.MethodDelete && r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}

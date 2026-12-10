@@ -74,7 +74,7 @@ export default function Tasks() {
     t.id !== current?.id &&
     seenRef.current[t.id] !== undefined &&
     seenRef.current[t.id] !== t.last_activity_at;
-  const finished = tasks.filter((t) => t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable");
+  const finished = tasks.filter((t) => t.status !== "running" && t.status !== "waiting");
 
   if (tasks.length === 0) {
     return (
@@ -98,12 +98,21 @@ export default function Tasks() {
           const active = current?.id === t.id;
           const finishedBall = !active && (t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable");
           if (finishedBall) return (
-            <button key={t.id} title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}，点击展开`} aria-label={`${taskLabel(t)} ${STATUS_LABEL[t.status]}`}
+            <span key={t.id} className="group/ball relative shrink-0">
+            <button title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}，点击展开`} aria-label={`${taskLabel(t)} ${STATUS_LABEL[t.status]}`}
               onClick={() => setSelected(t.id)}
               className="mb-task-ball relative flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted/40 transition-all duration-200 hover:z-10 hover:scale-110 hover:bg-muted">
               <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
               {unread(t) && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary ring-1 ring-background" />}
             </button>
+            <button aria-label="删除这个历史任务" title="删除这个历史任务"
+              className="absolute -top-1 -right-1 hidden size-4 items-center justify-center rounded-full border bg-background text-muted-foreground group-hover/ball:flex hover:text-destructive"
+              onClick={async () => {
+                if (!(await confirm({ key: "delete-task", title: `删除历史任务「${taskLabel(t)}」？`, description: "只删这条记录，不动文件。", confirmLabel: "删除", destructive: true }))) return;
+                try { await deleteTask(t.id); } catch { toast.error("删除失败，再试一次"); return; }
+                refresh();
+              }}><XIcon className="size-3" /></button>
+            </span>
           );
           return (
           <span
@@ -142,7 +151,7 @@ export default function Tasks() {
                 className="shrink-0 rounded-full p-0.5 opacity-60 hover:opacity-100"
                 onClick={async () => {
                   if (!(await confirm({ key: "delete-task", title: `删除历史任务「${taskLabel(t)}」？`, description: "只删这条记录，不动文件。", confirmLabel: "删除", destructive: true }))) return;
-                  await deleteTask(t.id).catch(() => toast.error("删除失败，再试一次"));
+                  try { await deleteTask(t.id); } catch { toast.error("删除失败，再试一次"); return; }
                   if (selected === t.id) setSelected("");
                   refresh();
                 }}
@@ -160,13 +169,13 @@ export default function Tasks() {
           <button
             className="mb-clear-finished inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-muted/60"
             onClick={async () => {
-              if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个已完成/已停止任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
-              await clearFinishedTasks().catch(() => toast.error("清理失败，再试一次"));
-              setSelected("");
+              if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
+              try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
+              if (finished.some((t) => t.id === selected)) setSelected("");
               refresh();
             }}
           >
-            <Trash2Icon className="size-3.5" /><span className="mb-clear-label">清除已完成/已停止</span>（{finished.length}）
+            <Trash2Icon className="size-3.5" /><span className="mb-clear-label">清除历史任务</span>（{finished.length}）
           </button>
         )}
       </div>
