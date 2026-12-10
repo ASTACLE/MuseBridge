@@ -377,3 +377,15 @@
 
 .mb-composer>p{padding:2px 12px 4px;overflow-wrap:anywhere;min-width:0}
 .mb-composer>div>div{flex-shrink:1!important;min-width:0!important}
+
+/* Narrow capsule: chips icon-only, input keeps usable width */
+@media (max-width:640px){
+  .mb-composer input{flex:1 1 96px!important;min-width:80px!important}
+  .mb-composer .mb-chips{gap:4px!important;flex:none!important}
+  .mb-composer .mb-chips>button{font-size:0!important;max-width:none!important;padding:0 7px!important;gap:0!important;justify-content:center}
+  .mb-composer .mb-chips>button svg{width:15px;height:15px;flex:none}
+  .mb-composer .mb-chips>span{display:none!important}
+  .mb-composer>div{gap:4px!important}
+  .mb-composer>div>div{gap:4px!important;flex:none!important}
+}
+
