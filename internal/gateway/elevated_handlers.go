@@ -1,0 +1,66 @@
+package gateway
+
+import (
+	"encoding/json"
+	"github.com/ASTACLE/MuseBridge/internal/elevated"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+var elevStore = elevated.NewStore()
+
+func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		writeJSON(w, 200, map[string]any{"requests": elevStore.List()})
+		return
+	}
+	var req elevated.Request
+	if json.NewDecoder(r.Body).Decode(&req) != nil {
+		http.Error(w, "bad json", 400)
+		return
+	}
+	created, err := elevStore.Create(req)
+	if err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	s.audit.Log("local", "elevated_request", created.ID+" "+created.Action+" "+created.Name+" "+created.Purpose, "pending")
+	writeJSON(w, 200, created)
+}
+func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Request) {
+	approve := strings.HasSuffix(r.URL.Path, "/approve")
+	id := r.PathValue("id")
+	req, err := elevStore.Decide(id, approve)
+	if err != nil {
+		http.Error(w, err.Error(), 409)
+		return
+	}
+	if !approve {
+		s.audit.Log("local", "elevated_reject", id, "rejected")
+		writeJSON(w, 200, req)
+		return
+	}
+	s.audit.Log("local", "elevated_approve", id+" "+req.Action+" "+req.Name, "approved")
+	go s.runElevated(req)
+	writeJSON(w, 200, req)
+}
+func (s *Server) runElevated(req elevated.Request) {
+	data, _ := json.Marshal(req)
+	f := filepath.Join(os.TempDir(), "mb-elev-"+req.ID+".json")
+	os.WriteFile(f, data, 0600)
+	defer os.Remove(f)
+	exe, _ := os.Executable()
+	helper := filepath.Join(filepath.Dir(exe), "musebridge-elevated.exe")
+	ps := "Start-Process -FilePath '" + helper + "' -ArgumentList '" + f + "' -Verb RunAs -Wait -WindowStyle Hidden"
+	out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput()
+	ok := err == nil
+	res := strings.TrimSpace(string(out))
+	if err != nil {
+		res += err.Error()
+	}
+	elevStore.Finish(req.ID, res, ok)
+	s.audit.Log("local", "elevated_result", req.ID+" "+res, map[bool]string{true: "ok", false: "failed"}[ok])
+}
