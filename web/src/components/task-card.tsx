@@ -6,6 +6,8 @@ import {
   ChevronUpIcon,
   CircleIcon,
   EyeIcon,
+  FolderIcon,
+  PlusIcon,
   FilePenIcon,
   LoaderIcon,
   PauseIcon,
@@ -350,39 +352,20 @@ function Changes({ task }: { task: TaskInfo }) {
  * (scopes/roots) or globally (auto-continue, mode). Moved here
  * from the Accounts page, which now only renames. */
 type Scopes = { search: boolean; read: boolean; write: boolean; exec: boolean };
-const SCOPE_LABELS: [keyof Scopes, string][] = [
-  ["search", "搜"], ["read", "读"], ["write", "写"], ["exec", "执行"],
-];
-const MODES: [string, string, string][] = [
-  ["strict", "严格", "汇报 5 分钟过期"],
-  ["standard", "标准", "汇报 10 分钟过期"],
-  ["loose", "宽松", "汇报 30 分钟过期"],
-];
-
-function Chip({ label, active, onClick, title }: { label: string; active?: boolean; onClick: () => void; title?: string }) {
-  return (
-    <button type="button" title={title} onClick={onClick}
-      className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 ease-out hover:-translate-y-px hover:shadow active:scale-95",
-        active ? "border-primary/40 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/60")}>
-      {label}
-      <ChevronDownIcon className="size-3 opacity-60" />
-    </button>
-  );
-}
 
 function AgentToolbar({ task }: { task: TaskInfo }) {
-  const [open, setOpen] = useState<"" | "perm" | "ws" | "mode">("");
+  const [open, setOpen] = useState(false);
+  const [popPos, setPopPos] = useState<{left:number;bottom:number}|null>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
   const [auto, setAuto] = useState<boolean | null>(null);
-  const [mode, setMode] = useState("standard");
-  const [account, setAccount] = useState<{ name: string; scopes: Scopes; roots: string[] } | null>(null);
+    const [account, setAccount] = useState<{ name: string; scopes: Scopes; roots: string[] } | null>(null);
   const [folders, setFolders] = useState<string[]>([]);
   const [workspaceBase, setWorkspaceBase] = useState("");
-  const [newWs, setNewWs] = useState("");
   const [msg, setMsg] = useState("");
 
   const load = useCallback(() => {
     fetch("/local/v1/settings").then((r) => r.json()).then((d) => {
-      setAuto(!!d.auto_continue); setMode(d.mode ?? "standard");
+      setAuto(!!d.auto_continue);
     }).catch(() => {});
     fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
       const a = (d.accounts ?? []).find((x: { id: string }) => x.id === task.token_id);
@@ -405,18 +388,11 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
     try { await post("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
     catch (e) { flash((e as Error).message); }
   };
-  const setScope = async (k: keyof Scopes, v: boolean) => {
-    if (!account) return;
-    const scopes = { ...account.scopes, [k]: v };
-    setAccount({ ...account, scopes });
-    try { await post(`/local/v1/accounts/${task.token_id}/update`, { [k]: v }); flash("权限已生效"); }
-    catch (e) { flash((e as Error).message); load(); }
-  };
   const setWorkspace = async (rel: string) => {
     try {
       await post(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
       flash(rel ? `工作区已切到 ${rel}` : "工作区已切到全部项目");
-      setOpen(""); load();
+      setOpen(false); load();
     } catch (e) { flash((e as Error).message); }
   };
   const pickFolder = async () => {
@@ -426,18 +402,6 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
       if (d.cancelled) { flash("没选文件夹"); return; }
       await setWorkspace(d.workspace ?? "");
     } catch (e) { flash((e as Error).message); }
-  };
-  const addWorkspace = async () => {
-    const name = newWs.trim();
-    if (!name) return;
-    try {
-      await post("/local/v1/workspaces/create", { name });
-      setNewWs(""); await setWorkspace(name);
-    } catch (e) { flash((e as Error).message); }
-  };
-  const setModeTo = async (m: string) => {
-    try { await post("/local/v1/settings", { mode: m }); setMode(m); setOpen(""); flash("模式已切换"); }
-    catch (e) { flash((e as Error).message); }
   };
 
   const rootLabel = (() => {
@@ -449,13 +413,9 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
     });
     return names.join("、");
   })();
-  const permLabel = account
-    ? SCOPE_LABELS.filter(([k]) => account.scopes[k]).map(([, l]) => l).join("") || "无权限"
-    : "权限";
-  const modeLabel = MODES.find(([m]) => m === mode)?.[1] ?? "标准";
 
   return (
-    <div className="mb-chips relative flex flex-nowrap items-center gap-1.5 overflow-x-auto">
+    <div className="mb-chips relative flex flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-1">
       <button type="button" role="switch" aria-checked={!!auto} onClick={toggleAuto}
         title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工"
         className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 ease-out hover:-translate-y-px hover:shadow active:scale-95",
@@ -465,55 +425,36 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
         </span>
         自动审批
       </button>
-      <Chip label={`权限 · ${permLabel}`} active={open === "perm"} onClick={() => setOpen(open === "perm" ? "" : "perm")} title="搜/读/写/执行，改动即时生效" />
-      <Chip label={`工作区 · ${rootLabel}`} active={open === "ws"} onClick={() => setOpen(open === "ws" ? "" : "ws")} title="它只能在选中的项目文件夹里干活" />
-      <Chip label={`模式 · ${modeLabel}`} active={open === "mode"} onClick={() => setOpen(open === "mode" ? "" : "mode")} title="汇报新鲜度档位" />
+      <button ref={chipRef} type="button" title="它只能在选中的项目文件夹里干活" onClick={() => { const r = chipRef.current?.getBoundingClientRect(); if (r) setPopPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 296)), bottom: window.innerHeight - r.top + 8 }); setOpen(!open); }}
+        className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 hover:-translate-y-px hover:shadow active:scale-95", open ? "border-primary/40 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/60")}>
+        <FolderIcon className="size-3.5" />{rootLabel}<ChevronDownIcon className="size-3 opacity-60" />
+      </button>
       {msg && <span className="text-xs text-muted-foreground">{msg}</span>}
 
-      {open === "perm" && account && (
-        <div className="absolute bottom-full left-0 z-20 mb-2 flex w-64 flex-col gap-1 rounded-xl border bg-background p-2 shadow-lg">
-          {SCOPE_LABELS.map(([k, label]) => (
-            <button key={k} type="button" onClick={() => setScope(k, !account.scopes[k])}
-              className="flex items-center justify-between rounded-md px-2 py-1.5 text-sm hover:bg-muted/60">
-              <span>{label}{k === "exec" && <span className="ml-1 text-xs text-muted-foreground">能跑命令，权限最大</span>}</span>
-              <span className={cn("relative h-4 w-7 rounded-full transition-colors", account.scopes[k] ? "bg-primary" : "bg-muted-foreground/30")}>
-                <span className={cn("absolute top-0.5 size-3 rounded-full bg-background shadow transition-all", account.scopes[k] ? "left-[14px]" : "left-0.5")} />
-              </span>
-            </button>
-          ))}
-          <p className="px-2 pt-1 text-xs text-muted-foreground">改动立刻生效，按这个账号存。</p>
-        </div>
-      )}
-      {open === "ws" && (
-        <div className="absolute bottom-full left-24 z-20 mb-2 flex max-h-72 w-72 flex-col gap-1 overflow-auto rounded-xl border bg-background p-2 shadow-lg">
+      {open && popPos && (
+        <>
+        <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+        <div style={{ left: popPos.left, bottom: popPos.bottom }} className="fixed z-50 flex max-h-80 w-72 flex-col gap-0.5 overflow-auto rounded-2xl border bg-background p-1.5 shadow-xl">
           <button type="button" onClick={() => setWorkspace("")}
-            className={cn("rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/60", rootLabel === "全部项目" && "font-semibold text-primary")}>
-            全部项目
+            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted/60">
+            <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="flex-1">全部项目</span>
+            {rootLabel === "全部项目" && <CheckIcon className="size-4 text-primary" />}
           </button>
           {folders.map((f) => (
-            <button key={f} type="button" onClick={() => setWorkspace(f)}
-              className={cn("truncate rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/60", rootLabel === f && "font-semibold text-primary")}>
-              {f}
+            <button key={f} type="button" onClick={() => setWorkspace(f)} title={f}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted/60">
+              <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{f}</span>
+              {rootLabel === f && <CheckIcon className="size-4 shrink-0 text-primary" />}
             </button>
           ))}
-          <div className="mt-1 flex gap-1.5 border-t pt-2">
-            <input value={newWs} onChange={(e) => setNewWs(e.target.value)} placeholder="新工作区名"
-              className="min-w-0 flex-1 rounded-md border px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/30"
-              onKeyDown={(e) => { if (e.key === "Enter") void addWorkspace(); }} />
-            <Button size="sm" variant="outline" disabled={!newWs.trim()} onClick={addWorkspace}>添加</Button>
+          <div className="mt-1 border-t pt-1">
+            <button type="button" onClick={pickFolder}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted/60">
+              <PlusIcon className="size-4" />添加工作区…
+            </button>
           </div>
-          <Button size="sm" variant="outline" onClick={pickFolder}>选择文件夹…</Button>
         </div>
-      )}
-      {open === "mode" && (
-        <div className="absolute bottom-full left-48 z-20 mb-2 flex w-56 flex-col gap-1 rounded-xl border bg-background p-2 shadow-lg">
-          {MODES.map(([m, label, desc]) => (
-            <button key={m} type="button" onClick={() => setModeTo(m)}
-              className={cn("rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted/60", mode === m && "font-semibold text-primary")}>
-              {label}<span className="ml-2 text-xs font-normal text-muted-foreground">{desc}</span>
-            </button>
-          ))}
-        </div>
+        </>
       )}
     </div>
   );
