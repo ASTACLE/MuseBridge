@@ -32,6 +32,8 @@ type Plugin struct {
 	Detail      string            `json:"detail,omitempty"`
 	Source      string            `json:"source,omitempty"`
 	Tags        []string          `json:"tags,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Auth        string            `json:"auth,omitempty"`
 	ToolCount   int               `json:"tool_count,omitempty"`
 }
 

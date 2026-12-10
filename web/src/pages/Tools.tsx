@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 
-/* 插件市场（抄 MCPDock/MCPHub 形状）：卡片目录 → 搜索筛选 →
+/* 插件市场（布局参考 OpenMausBot 一键市场 Apache-2.0 + Codex 目录）：卡片目录 → 搜索筛选 →
  * 安装/启用/停用/卸载 → 点开看工具清单 → 一键测试。
  * 已安装 = 现有工具按来源分组；发现 = 精选目录。 */
 
@@ -42,7 +42,7 @@ type CatalogItem = {
   id: string; name: string; description: string; command: string;
   args: string[]; installed: boolean; enabled: boolean; custom?: boolean;
   category?: string; icon?: string; env_fields?: EnvField[];
-  detail?: string; source?: string; tags?: string[]; tool_count?: number;
+  detail?: string; source?: string; tags?: string[]; tool_count?: number; url?: string; auth?: string;
 };
 const TILE = ["bg-blue-500/15 text-blue-600 dark:text-blue-400","bg-emerald-500/15 text-emerald-600 dark:text-emerald-400","bg-violet-500/15 text-violet-600 dark:text-violet-400","bg-amber-500/15 text-amber-600 dark:text-amber-400","bg-rose-500/15 text-rose-600 dark:text-rose-400","bg-cyan-500/15 text-cyan-600 dark:text-cyan-400"];
 const tile = (k:string)=>TILE[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%TILE.length];
@@ -174,7 +174,7 @@ export default function Tools() {
     try {
       await post("/local/v1/plugins/install", { id: item.id, env });
       setInstalling(null); setCatDetail(null); setVerifying(item.id);
-      toast.success(`「${item.name}」已写入配置，正在验证工具是否加载…`);
+      toast.success(item.auth==="oauth" ? `「${item.name}」已写入配置，首次启动会打开浏览器授权，授权后工具自动加载…` : `「${item.name}」已写入配置，正在验证工具是否加载…`);
       for (let i=0;i<20;i++) {
         await new Promise((r)=>setTimeout(r,3000));
         const m = await fetch("/local/v1/market").then((r)=>r.json()).catch(()=>null);
@@ -273,7 +273,7 @@ export default function Tools() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-48 flex-1">
             <div className="text-2xl font-semibold tracking-tight sm:text-3xl">插件</div>
-            <div className="pt-0.5 text-sm text-muted-foreground">为 Muse 添加新能力。精选、分类、搜索，一键安装，关掉即不可见。</div>
+            <div className="pt-0.5 text-sm text-muted-foreground">为 Muse 添加新能力。目录跟随 Codex 官方市场，一键安装，授权一次长期可用。</div>
             <div className="flex flex-wrap gap-1.5 pt-3 text-xs">
               <Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge>
               <Badge variant="secondary">已加载 {market.total} 个工具</Badge>
@@ -311,7 +311,7 @@ export default function Tools() {
                 <span className={cn("flex size-14 items-center justify-center rounded-2xl",tile(c.id))}><Icon className="size-7"/></span>
                 <div className="pt-4 text-lg font-semibold">{c.name}</div>
                 <p className="line-clamp-2 pt-1 text-sm leading-6 text-muted-foreground">{c.description}</p>
-                <div className="pt-3 text-xs font-medium text-primary">{c.installed?"已安装 · 查看详情":"查看并安装 →"}</div>
+                <div className="pt-3 text-xs font-medium text-primary">{c.installed?"已安装 · 查看详情":c.auth==="oauth"?"需授权 · 查看并安装 →":"查看并安装 →"}</div>
               </button>)})}
           </div>
         </section>)}

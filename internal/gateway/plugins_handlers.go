@@ -39,6 +39,14 @@ func (s *Server) localPluginInstallHandler(w http.ResponseWriter, r *http.Reques
 	// Catalog installs take command/args from the catalog, not
 	// from the request, so the UI cannot smuggle a command in
 	// under a catalog name.
+	if len(req.ID) > 6 && req.ID[:6] == "codex-" {
+		resolved, err := plugins.ResolveCodex(req.ID)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		req = resolved
+	}
 	for _, c := range plugins.Catalog {
 		if c.ID == req.ID {
 			env := req.Env
