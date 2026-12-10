@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useEffect } from "react";
 import { cachedJson } from "./lib/api";
 import { AnimatePresence, motion } from "motion/react";
@@ -18,14 +18,14 @@ import {
   WrenchIcon,
   type LucideIcon,
 } from "lucide-react";
-import Dashboard from "./pages/Dashboard";
+const Dashboard = lazy(() => import("./pages/Dashboard"));
 import Tasks from "./pages/Tasks";
 import Mini from "./pages/Mini";
-import Logs from "./pages/Logs";
-import Settings from "./pages/Settings";
-import Accounts from "./pages/Accounts";
-import Tools from "./pages/Tools";
-import Access from "./pages/Access";
+const Logs = lazy(() => import("./pages/Logs"));
+const Settings = lazy(() => import("./pages/Settings"));
+const Accounts = lazy(() => import("./pages/Accounts"));
+const Tools = lazy(() => import("./pages/Tools"));
+const Access = lazy(() => import("./pages/Access"));
 import { ThemeProvider, ThemeToggle } from "./theme";
 import { StatusProvider, useStatus } from "@/lib/status";
 import { cn } from "@/lib/utils";
@@ -335,12 +335,12 @@ function Shell() {
                   className={cn("mb-page mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
                 >
                   {page === "tasks" && <Tasks />}
-                  {page === "dashboard" && <Dashboard onNavigate={goPage} />}
-                  {page === "accounts" && <Accounts />}
-                  {page === "tools" && <Tools />}
-                  {page === "access" && <Access />}
-                  {page === "logs" && <Logs />}
-                  {page === "settings" && <Settings />}
+                  {page === "dashboard" && <Suspense fallback={null}><Dashboard onNavigate={goPage} /></Suspense>}
+                  {page === "accounts" && <Suspense fallback={null}><Accounts /></Suspense>}
+                  {page === "tools" && <Suspense fallback={null}><Tools /></Suspense>}
+                  {page === "access" && <Suspense fallback={null}><Access /></Suspense>}
+                  {page === "logs" && <Suspense fallback={null}><Logs /></Suspense>}
+                  {page === "settings" && <Suspense fallback={null}><Settings /></Suspense>}
                 </motion.div>
               </AnimatePresence>
             </main>

@@ -144,7 +144,10 @@ func (s *Server) localMarketSwitchHandler(w http.ResponseWriter, r *http.Request
 		s.market().SetTool(req.Tool, req.Enabled)
 	} else if req.Group != "" {
 		s.market().SetGroup(req.Group, req.Enabled)
-		_ = s.plugins.Toggle(req.Group, req.Enabled)
+		if err := s.plugins.Toggle(req.Group, req.Enabled); err != nil {
+			http.Error(w, "开关失败："+err.Error(), http.StatusInternalServerError)
+			return
+		}
 	} else {
 		http.Error(w, "缺 group 或 tool", http.StatusBadRequest)
 		return

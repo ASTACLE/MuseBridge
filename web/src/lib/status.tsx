@@ -60,7 +60,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refresh();
-    const id = setInterval(refresh, 800);
+    const id = setInterval(() => { if (!document.hidden) refresh(); }, 2000);
     return () => clearInterval(id);
   }, [refresh]);
 

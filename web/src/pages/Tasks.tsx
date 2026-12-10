@@ -4,6 +4,7 @@ import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
 import { TaskCard, useNow } from "@/components/task-card";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { useConfirm } from "@/components/confirm-dialog";
 
 /* Feedback-stream task page: pick a task, read its narrative
@@ -141,7 +142,7 @@ export default function Tasks() {
                 className="shrink-0 rounded-full p-0.5 opacity-60 hover:opacity-100"
                 onClick={async () => {
                   if (!(await confirm({ key: "delete-task", title: `删除历史任务「${taskLabel(t)}」？`, description: "只删这条记录，不动文件。", confirmLabel: "删除", destructive: true }))) return;
-                  await deleteTask(t.id).catch(() => {});
+                  await deleteTask(t.id).catch(() => toast.error("删除失败，再试一次"));
                   if (selected === t.id) setSelected("");
                   refresh();
                 }}
@@ -160,7 +161,7 @@ export default function Tasks() {
             className="mb-clear-finished inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-muted/60"
             onClick={async () => {
               if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个已完成/已停止任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
-              await clearFinishedTasks().catch(() => {});
+              await clearFinishedTasks().catch(() => toast.error("清理失败，再试一次"));
               setSelected("");
               refresh();
             }}
