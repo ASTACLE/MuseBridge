@@ -51,7 +51,6 @@ var CatalogMeta = map[string]CatalogMetaEntry{
 	"sequential-thinking": {"推理", "list-ordered", nil, "让 Muse 分步拆解复杂问题，可回溯修正思路。", "官方 MCP 服务器", []string{"推理", "规划"}},
 	"time":                {"工具", "clock", nil, "查当前时间和时区换算，避免 Muse 猜时间。", "官方 MCP 服务器", []string{"时间", "时区"}},
 	"playwright":          {"浏览器", "globe", nil, "驱动真实浏览器打开页面、点击、填表、截图。会占用浏览器资源。", "Microsoft Playwright", []string{"浏览器", "自动化", "截图"}},
-	"sqlite":              {"数据", "database", []EnvField{{Key: "DB_PATH", Label: "SQLite 数据库文件路径", Secret: false, Required: true}}, "连接你指定的 SQLite 数据库文件，查表结构和数据。安装时必须填数据库路径。", "官方 MCP 服务器", []string{"数据库", "SQL", "本地"}},
 	"everything":          {"工具", "puzzle", nil, "官方测试服务器，提供回声等无副作用工具，验证插件链路。", "官方 MCP 服务器", []string{"测试", "诊断"}},
 	"brave-search":        {"网络", "search", []EnvField{{Key: "BRAVE_API_KEY", Label: "Brave Search 密钥", Secret: true, Required: true}}, "用 Brave 搜索联网查网页和本地信息，需要你自己的 Brave 密钥。", "官方 MCP 服务器", []string{"搜索", "联网"}},
 	"github":              {"开发", "github", []EnvField{{Key: "GITHUB_PERSONAL_ACCESS_TOKEN", Label: "GitHub 访问令牌", Secret: true, Required: true}}, "查 GitHub 仓库、议题和拉取请求，需要你自己的访问令牌。", "官方 MCP 服务器", []string{"GitHub", "仓库", "议题"}},

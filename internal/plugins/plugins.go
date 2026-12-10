@@ -46,7 +46,6 @@ var Catalog = []Plugin{
 	{ID: "sequential-thinking", Name: "Sequential Thinking", Description: "分步推理工具", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-sequential-thinking"}},
 	{ID: "time", Name: "Time 时间", Description: "时区换算和当前时间", Command: "uvx", Args: []string{"mcp-server-time"}},
 	{ID: "playwright", Name: "Playwright 浏览器", Description: "驱动浏览器打开页面、点击、截图", Command: "npx", Args: []string{"-y", "@playwright/mcp"}},
-	{ID: "sqlite", Name: "SQLite", Description: "查本地 SQLite 数据库", Command: "uvx", Args: []string{"mcp-server-sqlite"}},
 	{ID: "everything", Name: "Everything 测试", Description: "官方测试服务器，验证 MCP 链路是否通", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-everything"}},
 }
 

@@ -38,8 +38,8 @@ func (s *Shell) Ready() error {
 		Title:     "MuseBridge",
 		Width:     1100,
 		Height:    720,
-		MinWidth:  800,
-		MinHeight: 500,
+		MinWidth:  320,
+		MinHeight: 400,
 		Frameless: true,
 		URL:       s.backendURL,
 		// The page draws its own title bar and drives the window

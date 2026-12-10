@@ -30,6 +30,18 @@ var codexCatZh = map[string]string{
 	"Productivity": "效率", "Communication": "沟通", "Creativity": "创意", "Finance": "金融", "Developer Tools": "开发", "Education & Research": "教育研究", "Scientific Research": "科学研究", "Security": "安全", "Data & Analytics": "数据分析", "Business & Operations": "商业运营",
 }
 
+// verifiedCodex: only plugins proven installable here — remote MCP
+// with OAuth dynamic client registration, so mcp-remote can pop the
+// browser authorization and tools load after approval (probed
+// 2026-12-10: 31/65 have no MCP config, 6 are local-relative or
+// mac-only, 16 remote have no DCR/no OAuth metadata and hang in
+// loading without ever popping authorization, e.g. GitHub).
+var verifiedCodex = map[string]bool{
+	"linear": true, "canva": true, "figma": true, "vercel": true,
+	"notion": true, "granola": true, "posthog": true, "dropbox": true,
+	"clickup": true, "consensus": true,
+}
+
 type codexPluginJSON struct {
 	Description string `json:"description"`
 	Interface   struct {
@@ -84,6 +96,13 @@ func CodexCatalog() []Plugin {
 	if json.NewDecoder(resp.Body).Decode(&m) != nil {
 		return codexCache
 	}
+	kept := m.Plugins[:0]
+	for _, p := range m.Plugins {
+		if verifiedCodex[p.Name] {
+			kept = append(kept, p)
+		}
+	}
+	m.Plugins = kept
 	out := make([]Plugin, len(m.Plugins))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 12)
@@ -177,6 +196,9 @@ type codexMCPFile struct {
 // MCP server return an honest error.
 func ResolveCodex(id string) (Plugin, error) {
 	name := strings.TrimPrefix(id, "codex-")
+	if !verifiedCodex[name] {
+		return Plugin{}, fmt.Errorf("这个插件装不通（无 MCP 配置或授权无法弹窗），已下架")
+	}
 	if name == "" || name == id {
 		return Plugin{}, fmt.Errorf("不是 Codex 目录插件")
 	}
