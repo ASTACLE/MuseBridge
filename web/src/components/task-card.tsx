@@ -489,9 +489,9 @@ function ControlBar({ task }: { task: TaskInfo }) {
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
     <div className="mb-composer flex shrink-0 flex-col gap-0 rounded-2xl border bg-card p-1.5 shadow-card">
-      <div className="flex flex-col gap-1.5">
+      <div className="flex flex-nowrap items-center gap-1.5">
         <input
-          className="w-full min-w-0 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted-foreground"
+          className="min-w-[64px] flex-1 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted-foreground"
           placeholder="要求后续变更，或纠偏…"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -499,9 +499,9 @@ function ControlBar({ task }: { task: TaskInfo }) {
             if (e.key === "Enter" && text.trim()) void act("directive");
           }}
         />
-        <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
         <AgentToolbar task={task} />
-        <div className="flex-1" />
+        
         {text.trim() && <Button size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("directive")}>
           发送
         </Button>}
