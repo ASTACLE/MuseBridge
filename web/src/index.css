@@ -358,3 +358,5 @@
 .mb-composer .mb-chips>button,.mb-composer button{min-height:28px!important;height:28px!important;padding-top:0!important;padding-bottom:0!important;font-size:12px}
 
 .mb-composer .mb-chips{overflow:visible!important}.mb-composer .mb-chips>button{max-width:118px;overflow:hidden;white-space:nowrap}@media (max-width:640px){.mb-composer .mb-chips>button{max-width:92px}.mb-composer .mb-btn-label{display:none}}
+@media (max-width:640px){.mb-composer>div:first-child{flex-wrap:wrap!important}.mb-composer input{flex:1 1 100%!important;min-width:0!important}.mb-composer>div:first-child>div{flex:1 1 100%!important;justify-content:space-between!important}.mb-composer .mb-chips>button{max-width:none!important}}
+.mb-composer>div:first-child>div{gap:8px!important}.mb-composer button{margin-left:2px}
