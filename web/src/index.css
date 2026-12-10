@@ -304,5 +304,20 @@
   .mb-page .grid{grid-template-columns:1fr!important}
   .mb-bottom-nav{width:100vw;box-sizing:border-box}
   .mb-bottom-item{min-width:0!important}
-  .mb-page input{flex:1 1 120px;width:auto}
+  .mb-page input{flex:1 1 120px;min-width:0}
+}
+
+/* Mobile task strip: capsule must not squeeze into vertical text.
+   Clear button wraps to its own line; balls stay round 44px. */
+@media (max-width:768px){
+  .mb-task-strip{flex-wrap:wrap!important}
+  .mb-task-strip>div:first-child{flex:1 1 100%}
+  .mb-task-capsule{min-width:170px!important;max-width:100%!important;min-height:44px}
+  .mb-task-capsule .truncate{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;overflow-wrap:normal!important}
+  .mb-task-ball{width:44px!important;height:44px!important;min-height:44px!important;flex:none!important}
+  .mb-clear-finished{margin-left:auto;min-height:40px!important}
+}
+
+@media (max-width:768px){
+  .mb-page input[type="search"],.mb-page input[placeholder*="搜索"]{width:100%!important}
 }

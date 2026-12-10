@@ -91,7 +91,7 @@ export default function Tasks() {
           capsule expands, the rest compress to dot + short name and
           shrink further as more tasks pile up; past the minimum
           width the strip scrolls sideways instead of wrapping. */}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="mb-task-strip flex shrink-0 items-center gap-1.5">
         <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-1.5">
         {tasks.map((t) => {
           const active = current?.id === t.id;
@@ -99,7 +99,7 @@ export default function Tasks() {
           if (finishedBall) return (
             <button key={t.id} title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}，点击展开`} aria-label={`${taskLabel(t)} ${STATUS_LABEL[t.status]}`}
               onClick={() => setSelected(t.id)}
-              className="relative flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted/40 transition-all duration-200 hover:z-10 hover:scale-110 hover:bg-muted">
+              className="mb-task-ball relative flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted/40 transition-all duration-200 hover:z-10 hover:scale-110 hover:bg-muted">
               <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
               {unread(t) && <span className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary ring-1 ring-background" />}
             </button>
@@ -109,7 +109,7 @@ export default function Tasks() {
             key={t.id}
             title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
             className={cn(
-              "group inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px] transition-all duration-200",
+              "mb-task-capsule group inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px] transition-all duration-200",
               t.status === "waiting"
                 ? active
                   ? "max-w-72 min-w-44 flex-[2_1_220px] border-warn bg-warn-bg text-warn"
@@ -157,7 +157,7 @@ export default function Tasks() {
         </div>
         {finished.length > 0 && (
           <button
-            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-muted/60"
+            className="mb-clear-finished inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-muted/60"
             onClick={async () => {
               if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个已完成/已停止任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
               await clearFinishedTasks().catch(() => {});
