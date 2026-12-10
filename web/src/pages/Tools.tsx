@@ -268,12 +268,12 @@ export default function Tools() {
   const ghMatches = match("GitHub 同步", "把代码自动推到 GitHub 仓库", "开发");
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="rounded-2xl border bg-gradient-to-br from-primary/10 via-transparent to-transparent p-4 sm:p-5">
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 pb-24 sm:pb-8">
+      <div className="rounded-3xl border bg-gradient-to-br from-primary/15 via-primary/5 to-transparent p-5 shadow-sm sm:p-7">
         <div className="flex flex-wrap items-center gap-3">
           <div className="min-w-48 flex-1">
-            <div className="text-lg font-semibold tracking-tight">插件市场</div>
-            <div className="pt-0.5 text-sm text-muted-foreground">给 Muse 装能力：安装、开关、测试都在这里，关掉的插件 Muse 直接看不到也调不了。</div>
+            <div className="text-2xl font-semibold tracking-tight sm:text-3xl">插件</div>
+            <div className="pt-0.5 text-sm text-muted-foreground">为 Muse 添加新能力。精选、分类、搜索，一键安装，关掉即不可见。</div>
             <div className="flex flex-wrap gap-1.5 pt-3 text-xs">
               <Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge>
               <Badge variant="secondary">已加载 {market.total} 个工具</Badge>
@@ -292,18 +292,31 @@ export default function Tools() {
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5">
+      <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {cats.map((c) => (
           <button key={c} onClick={() => setCat(c)}
-            className={cn("rounded-full border px-3 py-1 text-[13px] transition-colors",
+            className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-[13px] transition active:scale-95",
               cat === c ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
             {c}
           </button>
         ))}
       </div>
 
+      {tab==="discover" && !query && cat==="全部" && catalog.length>0 && (
+        <section aria-label="精选插件">
+          <div className="flex items-end justify-between pb-2"><h2 className="text-base font-semibold">精选</h2><span className="text-xs text-muted-foreground">左右滑动查看</span></div>
+          <div className="-mx-1 flex snap-x snap-mandatory gap-3 overflow-x-auto px-1 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {catalog.slice(0,5).map(c=>{const Icon=ICONS[c.icon??""]??PuzzleIcon; return (
+              <button key={"f-"+c.id} onClick={()=>setCatDetail(c)} className="group w-[78%] shrink-0 snap-start rounded-3xl border bg-card p-5 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-[.99] sm:w-[46%] lg:w-[32%]">
+                <span className={cn("flex size-14 items-center justify-center rounded-2xl",tile(c.id))}><Icon className="size-7"/></span>
+                <div className="pt-4 text-lg font-semibold">{c.name}</div>
+                <p className="line-clamp-2 pt-1 text-sm leading-6 text-muted-foreground">{c.description}</p>
+                <div className="pt-3 text-xs font-medium text-primary">{c.installed?"已安装 · 查看详情":"查看并安装 →"}</div>
+              </button>)})}
+          </div>
+        </section>)}
       <Tabs value={tab} onValueChange={(v) => { setTab(v); setCat("全部"); }}>
-        <TabsList>
+        <TabsList className="h-10 rounded-full p-1">
           <TabsTrigger value="installed">已安装（{market.groups.length}）</TabsTrigger>
           <TabsTrigger value="discover">发现</TabsTrigger>
         </TabsList>
@@ -313,7 +326,7 @@ export default function Tools() {
             {groups.map((g) => {
               const Icon = ICONS[g.icon] ?? PuzzleIcon;
               return (
-                <Card key={g.id} className={cn("transition hover:-translate-y-0.5 hover:shadow-md", !g.enabled && "opacity-60")}>
+                <Card key={g.id} className={cn("rounded-3xl shadow-none transition duration-200 hover:-translate-y-0.5 hover:shadow-md", !g.enabled && "opacity-60")}>
                   <CardContent className="flex flex-col gap-2 pt-4">
                     <div className="flex items-start gap-3">
                       <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", tile(g.id))}>
@@ -351,7 +364,7 @@ export default function Tools() {
             {catalog.map((c) => {
               const Icon = ICONS[c.icon ?? ""] ?? PuzzleIcon;
               return (
-                <Card key={c.id} className="transition hover:-translate-y-0.5 hover:shadow-md">
+                <Card key={c.id} className="rounded-3xl shadow-none transition duration-200 hover:-translate-y-0.5 hover:shadow-md">
                   <CardContent className="flex flex-col gap-2 pt-4">
                     <div className="flex items-start gap-3">
                       <span className={cn("flex size-11 shrink-0 items-center justify-center rounded-2xl", tile(c.id))}>
