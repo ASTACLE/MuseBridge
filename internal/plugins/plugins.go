@@ -71,7 +71,7 @@ func (s *Store) List() []Plugin {
 		byID[p.ID] = p
 	}
 	out := []Plugin{}
-	for _, c := range Catalog {
+	for _, c := range append(append([]Plugin{}, Catalog...), CodexCatalog()...) {
 		if meta, ok := CatalogMeta[c.ID]; ok {
 			c.Category, c.Icon, c.EnvFields = meta.Category, meta.Icon, meta.Env
 			c.Detail, c.Source, c.Tags = meta.Detail, meta.Source, meta.Tags
