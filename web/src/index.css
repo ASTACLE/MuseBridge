@@ -278,7 +278,6 @@
   .mb-page .grid{grid-template-columns:1fr!important}
   .mb-bottom-nav{width:100vw;box-sizing:border-box}
   .mb-bottom-item{min-width:0!important}
-  .mb-page input{flex:1 1 120px;min-width:0}
 }
 
 /* Mobile task strip: capsule must not squeeze into vertical text.
