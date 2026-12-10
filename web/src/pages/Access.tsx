@@ -90,6 +90,9 @@ export default function Access() {
     gateway?.filter((t) => !READ_TOOLS.includes(t.name)) ?? [];
 
   const ts = conn?.tailscale;
+  const [probedAt, setProbedAt] = useState("");
+  const connected = !!(ts?.running && ts?.serve_gateway);
+  const gwUrl = (conn as unknown as { gateway_url?: string })?.gateway_url ?? "";
   return (
     <div className="flex flex-col gap-5">
       <Card>
@@ -104,13 +107,29 @@ export default function Access() {
                   ? "Tailscale 没在运行，打开它并登录。"
                   : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
           </div>
-          <div>
-            <Button variant="outline" size="sm" onClick={async () => {
-              try { await onboardServe(); toast.success("映射已挂好"); loadConn(); }
-              catch { toast.error("挂映射失败，确认 Tailscale 已登录"); }
-            }}>
-              重新挂载内网映射
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={connected ? "font-medium text-ok" : "font-medium text-muted-foreground"}>
+              {connected ? "● 已连接" : "● 已暂停"}
+            </span>
+            <span className="text-muted-foreground">连接方式：Tailscale Serve（仅 Tailnet 内网，不暴露公网）· HTTPS 端口 9444</span>
+          </div>
+          {gwUrl && (
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-[13px]">{gwUrl}</code>
+              <Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(gwUrl); toast.success("地址已复制"); }}>复制</Button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {connected ? (
+              <Button variant="outline" size="sm" onClick={() => act("/local/v1/onboard/serve/stop", "已暂停连接，Muse 暂时连不进来")}>暂停连接</Button>
+            ) : (
+              <Button size="sm" onClick={async () => {
+                try { await onboardServe(); toast.success("连接已开启"); loadConn(); }
+                catch { toast.error("开启失败，确认 Tailscale 已登录"); }
+              }}>开启连接</Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => { loadConn(); setProbedAt(new Date().toLocaleTimeString()); toast.success("已刷新连接状态"); }}>测试连接</Button>
+            {probedAt && <span className="self-center text-muted-foreground">最近探测 {probedAt}</span>}
           </div>
           <div className="font-medium pt-2">1MCP 接入</div>
           <div className="text-muted-foreground">

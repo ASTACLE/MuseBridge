@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { cachedJson } from "../lib/api";
 import { toast } from "sonner";
 import {
   AppWindowIcon, BookOpenIcon, BrainIcon, ClockIcon, CodeIcon,
@@ -119,7 +120,7 @@ export default function Tools() {
   const [catOpen, setCatOpen] = useState(false);
 
   const load = useCallback(() => {
-    fetch("/local/v1/market").then((r) => r.json()).then(setMarket).catch(() => {});
+    cachedJson("/local/v1/market").then(setMarket).catch(() => {});
     fetch("/local/v1/github-sync").then((r) => r.json()).then(setGh).catch(() => {});
   }, []);
   useEffect(() => {
@@ -127,7 +128,7 @@ export default function Tools() {
     if (location.hash === "#tools-detail") {
       fetch("/local/v1/market").then((r) => r.json()).then((m) => setDetail(m.groups?.[1] ?? m.groups?.[0] ?? null)).catch(() => {});
     }
-    const id = setInterval(load, 5000);
+    const id = setInterval(load, 15000);
     return () => clearInterval(id);
   }, [load]);
   useEffect(() => {

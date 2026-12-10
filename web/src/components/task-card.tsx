@@ -27,7 +27,7 @@ import {
   type TaskChange,
   type TaskInfo,
 } from "@/lib/api";
-import { timeAgo } from "@/lib/format";
+import { formatBytes, timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -77,7 +77,7 @@ const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
 type StreamItem =
   | { kind: "narration"; key: string; text: string; at: string }
   | { kind: "directive"; key: string; text: string; at: string }
-  | { kind: "blocked"; key: string; e: ActivityEvent }
+  | { kind: "blocked"; key: string; e: ActivityEvent; count: number }
   | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
 
 function buildStream(events: ActivityEvent[]): StreamItem[] {
@@ -93,7 +93,9 @@ function buildStream(events: ActivityEvent[]): StreamItem[] {
       continue;
     }
     if (e.status === "blocked") {
-      items.push({ kind: "blocked", key: String(e.id), e });
+      const last = items[items.length - 1];
+      if (last?.kind === "blocked" && blockedText(last.e) === blockedText(e)) last.count++;
+      else items.push({ kind: "blocked", key: String(e.id), e, count: 1 });
       continue;
     }
     const category = e.category ?? "other";
@@ -127,6 +129,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
             <span className="text-bad">-{e.lines_removed ?? 0}</span>
           </span>
         ) : null}
+        {(e.bytes ?? 0) > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes!)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes! / (e.duration_ms / 1000))}/s` : ""}</span>}
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
       {e.output && (
@@ -144,6 +147,8 @@ function GroupLine({ category, events }: { category: string; events: ActivityEve
   const shown = open || runningCmd;
   const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
   const running = events.some((e) => e.status === "running");
+  const totalBytes = events.reduce((s, e) => s + (e.bytes ?? 0), 0);
+  const totalMs = events.reduce((s, e) => s + (e.duration_ms ?? 0), 0);
   const label = running && category === "command"
     ? `正在运行命令…`
     : (SUMMARY[category] ?? SUMMARY.other)(events.length);
@@ -155,6 +160,7 @@ function GroupLine({ category, events }: { category: string; events: ActivityEve
       >
         <Icon className="size-4 shrink-0" />
         <span className={cn(running && "text-foreground")}>{label}</span>
+        {totalBytes > 0 && <span className="text-xs tabular-nums text-muted-foreground">传输 {formatBytes(totalBytes)}{totalMs > 0 ? ` · ${formatBytes(totalBytes / (totalMs / 1000))}/s` : ""}{running ? " · 传输中" : ""}</span>}
         <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
       </button>
       {shown && (
@@ -482,11 +488,10 @@ function ControlBar({ task }: { task: TaskInfo }) {
   };
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-t bg-background pt-3">
-      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto pb-0.5">
-        <AgentToolbar task={task} />
+    <div className="mb-composer flex shrink-0 flex-col gap-1 rounded-3xl border bg-card p-2 shadow-card">
+      <div className="flex flex-col gap-1.5">
         <input
-          className="min-w-0 flex-1 rounded-full border bg-background px-3.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+          className="w-full min-w-0 bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
           placeholder="要求后续变更，或纠偏…"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -494,6 +499,9 @@ function ControlBar({ task }: { task: TaskInfo }) {
             if (e.key === "Enter" && text.trim()) void act("directive");
           }}
         />
+        <div className="flex flex-nowrap items-center gap-1.5 overflow-hidden">
+        <AgentToolbar task={task} />
+        <div className="flex-1" />
         {text.trim() && <Button size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("directive")}>
           发送
         </Button>}
@@ -520,6 +528,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
         >
           <SquareIcon className="size-3.5" /> 停止
         </Button>
+        </div>
       </div>
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
@@ -618,14 +627,14 @@ export function TaskCard({
       ) : (
         <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
       )}
-      <span className={cn("min-w-0 truncate", step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
+      <span className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
       {step.status === "in_progress" && <span className="ml-auto shrink-0 text-[11px] text-primary">当前步</span>}
     </li>
   );
   const waitedSec = task.waiting_since ? Math.max(0, Math.floor((now - new Date(task.waiting_since).getTime()) / 1000)) : 0;
   const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
-    <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
+    <section className={cn("flex flex-col gap-1.5 px-1 py-1.5", !compact && "min-h-0 flex-1")}>
       {(task.status === "waiting" || task.status === "stalled") && (
         <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
           <div className="font-semibold">
@@ -647,7 +656,7 @@ export function TaskCard({
         <button
           onClick={toggleCollapsed}
           title="展开计划"
-          className="flex shrink-0 flex-col gap-2 rounded-xl border bg-muted/40 px-3.5 py-2.5 text-left hover:bg-muted/70"
+          className="flex shrink-0 flex-col gap-2 rounded-2xl border bg-card px-3 py-2 text-left shadow-card hover:bg-muted/40"
         >
           <span className="flex w-full items-center gap-2.5">
             <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
@@ -664,7 +673,7 @@ export function TaskCard({
                 {doneCount}/{task.plan.length} 步
               </span>
             )}
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
+            <span className="mb-plan-elapsed shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           </span>
           {task.plan.length > 0 && (
@@ -676,7 +685,7 @@ export function TaskCard({
           )}
         </button>
       ) : (
-        <div className="flex shrink-0 flex-col gap-1.5 rounded-xl border bg-muted/40 px-3 py-2">
+        <div className="flex shrink-0 flex-col gap-1.5 rounded-2xl border bg-card px-3 py-1.5 shadow-card">
           <div className="flex items-center gap-2">
             <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
             <span className="shrink-0 text-sm font-semibold tabular-nums">{elapsedWord}</span>
@@ -695,6 +704,7 @@ export function TaskCard({
             <span className="w-fit rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
           )}
           {progress}
+          {(task.directives?.length ?? 0) > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{task.directives![task.directives!.length-1].text}</p>}
           {task.plan.length > 0 && (
             <ol className="flex flex-col">
               {doneSteps.length > 0 && !showDone && (
@@ -751,7 +761,7 @@ export function TaskCard({
                 case "blocked":
                   return (
                     <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-[13px]">
-                      {blockedText(item.e)}
+                      {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
                 case "group":

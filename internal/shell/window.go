@@ -38,7 +38,7 @@ func (s *Shell) Ready() error {
 		Title:     "MuseBridge",
 		Width:     1100,
 		Height:    720,
-		MinWidth:  320,
+		MinWidth:  420,
 		MinHeight: 400,
 		Frameless: true,
 		URL:       s.backendURL,

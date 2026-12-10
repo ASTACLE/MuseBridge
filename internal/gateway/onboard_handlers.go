@@ -35,6 +35,7 @@ func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Reques
 		"tailscale": ts,
 		"mcp":       map[string]any{"reachable": mcpOK, "tools": mcpTools, "upgrade": onboard.UpgradeState()},
 		"autostart": onboard.AutostartEnabled(),
+		"gateway_url": func() string { if ts.DNSName != "" { return onboard.GatewayURL(ts.DNSName) }; return "" }(),
 		"roots":     s.roots.Aliases(),
 	})
 }
@@ -53,6 +54,20 @@ func (s *Server) localOnboardServeHandler(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "tailscale": onboard.CheckTailscale(),
 	})
+}
+
+// localOnboardServeStopHandler answers POST
+// /local/v1/onboard/serve/stop: pause tailnet connection.
+func (s *Server) localOnboardServeStopHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := onboard.StopServe(); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tailscale": onboard.CheckTailscale()})
 }
 
 type onboardTokenRequest struct {

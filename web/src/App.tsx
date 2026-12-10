@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useEffect } from "react";
+import { cachedJson } from "./lib/api";
 import { AnimatePresence, motion } from "motion/react";
 import {
   KeyRoundIcon,
@@ -237,7 +239,7 @@ function Shell() {
       <header className="mb-titlebar flex h-10 shrink-0 items-stretch select-none">
         <div className="app-drag flex items-center gap-2 pl-3">
           <Logo />
-          <span className="text-sm font-semibold tracking-tight">MuseBridge</span>
+          <span className="mb-brand text-sm font-semibold tracking-tight">MuseBridge</span>
         </div>
         <div className="flex items-center pl-1">
           <button
@@ -364,6 +366,7 @@ function Shell() {
 }
 
 export default function App() {
+  useEffect(() => { const id = setTimeout(() => { void cachedJson("/local/v1/market").catch(()=>{}); void cachedJson("/local/v1/tools").catch(()=>{}); }, 800); return () => clearTimeout(id); }, []); // mb-prefetch
   const mini = new URLSearchParams(window.location.search).has("mini");
   return (
     <ThemeProvider>

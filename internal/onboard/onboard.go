@@ -104,6 +104,18 @@ func SetupServe(gatewayAddr, mcpLocal string) error {
 	return nil
 }
 
+// StopServe pauses the tailnet mappings (MuseLink-style pause):
+// gateway and 1MCP stop being reachable from the tailnet until
+// SetupServe runs again. Local window keeps working.
+func StopServe() error {
+	for _, port := range []int{GatewayPort, MCPPort} {
+		if _, err := runTailscale("serve", fmt.Sprintf("--https=%d", port), "off"); err != nil {
+			return fmt.Errorf("serve off %d: %w", port, err)
+		}
+	}
+	return nil
+}
+
 // GatewayURL is the address Muse calls, once serve is set up.
 func GatewayURL(dnsName string) string {
 	return fmt.Sprintf("https://%s:%d", dnsName, GatewayPort)
