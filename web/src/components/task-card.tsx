@@ -562,6 +562,25 @@ export function TaskCard({
     try { return localStorage.getItem(`mb-plan-collapsed-${task.id}`); } catch { return null; }
   });
   const [showDone, setShowDone] = useState(false);
+  const streamRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
+  useEffect(() => {
+    const el = streamRef.current;
+    if (el && stickRef.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [lastEventKey, task.status, task.doing]);
+  const onStreamScroll = () => {
+    const el = streamRef.current; if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickRef.current = nearBottom;
+    setShowJump(!nearBottom);
+  };
+  const jumpBottom = () => {
+    const el = streamRef.current; if (!el) return;
+    stickRef.current = true; setShowJump(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
   const prevFinished = useRef(finished);
   useEffect(() => {
     // 任务刚完成时自动折叠（清掉运行中的手动展开）；完成后手动展开再记住。
@@ -709,7 +728,7 @@ export function TaskCard({
         </p>
       ) : (
         <>
-          <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <div ref={streamRef} onScroll={onStreamScroll} className="relative min-h-0 flex-1 overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
             {stream.length === 0 && (
               <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
@@ -743,6 +762,7 @@ export function TaskCard({
 
 
           <Changes task={task} />
+          {showJump && <button onClick={jumpBottom} className="sticky bottom-2 float-right rounded-full border bg-background px-3 py-1 text-xs shadow">回到底部 ↓</button>}
           </div>
           <ControlBar task={task} />
         </>

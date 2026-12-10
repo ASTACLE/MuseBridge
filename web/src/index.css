@@ -291,3 +291,18 @@
   .mb-page img{flex:none}
   [role="dialog"]{width:calc(100vw - 24px)!important;max-height:calc(100dvh - 48px);overflow:auto}
 }
+
+/* Mobile overflow hardening round 2: screenshot-verified 390px.
+   Root cause: flex/grid children min-content pushed page to ~430px,
+   right edge + bottom-nav 5th icon + titlebar gear cut off. */
+@media (max-width:768px){
+  html,body,#root{width:100%;max-width:100vw;overflow-x:hidden}
+  .mb-titlebar{max-width:100vw;overflow:hidden}
+  .mb-content-wrap,.mb-content-wrap>div,main{min-width:0!important;max-width:100vw}
+  .mb-page{width:100%!important;max-width:100vw!important;box-sizing:border-box;overflow-x:hidden}
+  .mb-page *{min-width:0!important;max-width:100%}
+  .mb-page .grid{grid-template-columns:1fr!important}
+  .mb-bottom-nav{width:100vw;box-sizing:border-box}
+  .mb-bottom-item{min-width:0!important}
+  .mb-page input{flex:1 1 120px;width:auto}
+}
