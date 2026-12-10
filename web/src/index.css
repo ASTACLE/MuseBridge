@@ -262,3 +262,32 @@
   .mb-chips::-webkit-scrollbar{display:none}
   .mb-chips>*{flex-shrink:0}
 }
+
+/* Mobile second interaction set (2026-12-10): single column, 44px touch,
+   no squeeze/truncate. Community: 44-48px targets, one column cards,
+   bottom nav 3-5, tables/lists become cards, no hover-only. */
+@media (max-width:768px){
+  html,body{overflow-x:hidden}
+  .mb-page{padding:14px 14px 20px!important}
+  .mb-page button{min-height:44px}
+  .mb-page button.h-6{min-height:24px!important;height:24px!important;width:44px!important;flex:none!important}
+  .mb-titlebar button{min-width:44px;min-height:44px}
+  .mb-bottom-item{min-height:52px}
+  /* single column everywhere: dashboard/tools/accounts grids */
+  .mb-page [class*="grid-cols-2"],.mb-page [class*="sm:grid-cols-2"],.mb-page [class*="lg:grid-cols-"]{grid-template-columns:1fr!important}
+  /* no truncation squeeze: wrap instead */
+  .mb-page .truncate{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;line-height:1.35}
+  .mb-page .max-w-72{max-width:100%!important}
+  /* task capsules: full-width row, clear button wraps below */
+  .mb-page .max-w-40,.mb-page .max-w-72{min-width:0!important}
+  /* composer: chips row, then input + pause/stop row */
+  .mb-page div:has(>.mb-chips){flex-wrap:wrap!important;overflow:visible!important}
+  .mb-chips{flex:1 1 100%;overflow:visible!important;flex-wrap:wrap!important}
+  .mb-chips>button{min-height:44px;white-space:nowrap}
+  .mb-page div:has(>.mb-chips)>input{flex:1 1 150px;min-height:44px}
+  /* settings definition rows stack */
+  .mb-page .w-24{width:auto!important}
+  /* tool rows: name/desc visible, connect button 44 */
+  .mb-page img{flex:none}
+  [role="dialog"]{width:calc(100vw - 24px)!important;max-height:calc(100dvh - 48px);overflow:auto}
+}
