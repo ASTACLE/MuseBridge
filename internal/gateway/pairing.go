@@ -3,8 +3,8 @@ package gateway
 import (
 	"bytes"
 	"crypto/rand"
-	"encoding/base64"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net"
@@ -32,12 +32,12 @@ type pairRequest struct {
 	// UI can re-copy the invite sentence while it is still valid.
 	// Cleared the moment the invite ends (approved/rejected/
 	// cancelled/expired); never written to disk or logs.
-	Code string
-	Name string
+	Code      string
+	Name      string
 	Scopes    token.Scopes
 	Roots     []string
 	ExpiresAt time.Time
-	State     string // waiting_muse / waiting_approval / decided / done / rejected / cancelled / expired
+	State     string    // waiting_muse / waiting_approval / decided / done / rejected / cancelled / expired
 	EndedAt   time.Time // when a terminal state was reached (row retention)
 	// PeersBefore snapshots tailnet devices when the invite started,
 	// so a newly joined device can be shown as step-1 progress.
@@ -428,7 +428,6 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 		"next": "approved; ask the user to copy the access key from the MuseBridge account row, then pop the official custom-connector connect card for them to paste it",
 	})
 }
-
 
 // onboardSentence is what the user pastes to a new Muse: three
 // official-shape steps, no downloaded script, no external code.

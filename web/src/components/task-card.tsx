@@ -488,10 +488,10 @@ function ControlBar({ task }: { task: TaskInfo }) {
   };
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
-    <div className="mb-composer flex shrink-0 flex-col gap-1 rounded-3xl border bg-card p-2 shadow-card">
+    <div className="mb-composer flex shrink-0 flex-col gap-0 rounded-2xl border bg-card p-1.5 shadow-card">
       <div className="flex flex-col gap-1.5">
         <input
-          className="w-full min-w-0 bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
+          className="w-full min-w-0 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted-foreground"
           placeholder="要求后续变更，或纠偏…"
           value={text}
           onChange={(e) => setText(e.target.value)}

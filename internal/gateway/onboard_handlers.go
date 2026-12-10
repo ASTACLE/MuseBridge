@@ -35,8 +35,13 @@ func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Reques
 		"tailscale": ts,
 		"mcp":       map[string]any{"reachable": mcpOK, "tools": mcpTools, "upgrade": onboard.UpgradeState()},
 		"autostart": onboard.AutostartEnabled(),
-		"gateway_url": func() string { if ts.DNSName != "" { return onboard.GatewayURL(ts.DNSName) }; return "" }(),
-		"roots":     s.roots.Aliases(),
+		"gateway_url": func() string {
+			if ts.DNSName != "" {
+				return onboard.GatewayURL(ts.DNSName)
+			}
+			return ""
+		}(),
+		"roots": s.roots.Aliases(),
 	})
 }
 
