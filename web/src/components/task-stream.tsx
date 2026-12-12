@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangleIcon, ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
+import { ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
 import { controlTask, getTaskChanges, retryCheckpoint, undoTask, type ActivityEvent, type TaskChange, type TaskInfo } from "@/lib/api";
 import { formatBytes, timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -141,7 +141,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
       {e.output && (
-        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-lg bg-terminal p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-terminal-foreground">
+        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
           {e.output}
         </pre>
       )}
@@ -209,51 +209,6 @@ export function blockedText(e: ActivityEvent): string {
             ? "它还没报计划领任务"
             : "不符合当前规则";
   return `已拦下${what}：${why}。`;
-}
-
-export function BlockedCard({ taskId, e, count }: { taskId: string; e: ActivityEvent; count: number }) {
-  const [dismissed, setDismissed] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  if (dismissed) return null;
-  const what = TOOL_CN[e.tool] ?? "一次操作";
-  return (
-    <div role="alert" className="my-2 rounded-xl border border-warn/50 border-l-4 bg-card px-4 py-3 shadow-sm">
-      <div className="flex items-center gap-2 text-sm font-semibold">
-        <AlertTriangleIcon className="size-4 shrink-0 text-warn" />
-        已拦下：{what}
-        {count > 1 && <span className="text-xs font-normal text-muted-foreground">重复 {count} 次，已合并</span>}
-      </div>
-      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-        {blockedText(e).replace(`已拦下${what}：`, "")}这次没有执行，不是程序出错。补齐规则后可以让它重试。
-      </p>
-      {sent ? (
-        <p className="mt-2 text-xs font-medium text-ok">已通知它按规则补齐后重试。</p>
-      ) : (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            className="rounded-full"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                await controlTask(taskId, "directive", "刚才被拦的操作已确认，请按规则补齐后重试。");
-                setSent(true);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            通知它重试
-          </Button>
-          <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => setDismissed(true)}>
-            保持拦截
-          </Button>
-        </div>
-      )}
-    </div>
-  );
 }
 
 function splitDiff(diff: string): { path: string; body: string }[] {

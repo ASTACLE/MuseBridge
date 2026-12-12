@@ -290,7 +290,7 @@ const navState = await evalJson(`(() => {
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
     bottomHasLogsSettings: (() => { const t = document.querySelector(".mb-bottom-nav")?.textContent || ""; return t.includes("日志") && t.includes("设置"); })(),
-    blockedCard: document.body.textContent.includes("已拦下：列目录") && document.body.textContent.includes("通知它重试"),
+    blockedCard: document.body.textContent.includes("已拦下列目录") && !document.body.textContent.includes("通知它重试"),
   };
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||

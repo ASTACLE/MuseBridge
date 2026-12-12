@@ -4,7 +4,7 @@ import { CheckIcon, ChevronDownIcon,
 import { controlTask, type ActivityEvent, type TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { BlockedCard, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
+import { blockedText, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
 import { ControlBar } from "@/components/task-controls";
 import { Button } from "@/components/ui/button";
 
@@ -235,7 +235,11 @@ export function TaskCard({
                     </div>
                   );
                 case "blocked":
-                  return <BlockedCard key={item.key} taskId={task.id} e={item.e} count={item.count} />;
+                  return (
+                    <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-sm">
+                      {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
+                    </p>
+                  );
                 case "group":
                   return <GroupLine key={item.key} category={item.category} events={item.events} now={now} />;
               }
