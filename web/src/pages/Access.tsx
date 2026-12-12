@@ -36,9 +36,11 @@ export default function Access() {
   const [error, setError] = useState("");
   const [conn, setConn] = useState<OnboardStatus | null>(null);
   const loadConn = () => getOnboardStatus().then(setConn).catch(() => {});
+  const [elev, setElev] = useState<any[]>([]);
+  const loadElev = () => fetch("/local/v1/elevated").then((r) => r.json()).then((d) => setElev(d.requests ?? [])).catch(() => {});
   useEffect(() => {
-    loadConn();
-    const id = setInterval(loadConn, 5000);
+    loadConn(); loadElev();
+    const id = setInterval(() => { loadConn(); loadElev(); }, 5000);
     return () => clearInterval(id);
   }, []);
   const act = async (url: string, ok: string) => {
@@ -172,6 +174,27 @@ export default function Access() {
         </CardContent>
       </Card>
 
+
+
+      <Card>
+        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+          <div className="font-medium">提权助手</div>
+          <div className="text-muted-foreground">需要管理员权限的操作（防火墙、服务）先在这里批准，批准后 Windows 会弹 UAC，再点一次「是」才执行。</div>
+          {elev.length === 0 && <div className="text-muted-foreground">暂无提权请求</div>}
+          {elev.slice().reverse().map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
+              <div className="min-w-56 flex-1">
+                <div className="font-medium">{r.action} · {r.name}{r.port ? ` · ${r.protocol}/${r.port}` : ""}</div>
+                <div className="text-muted-foreground">{r.purpose} · 状态 {r.status}{r.result ? ` · ${r.result}` : ""}</div>
+              </div>
+              {r.status === "pending" && (<>
+                <Button size="sm" onClick={async () => { await fetch(`/local/v1/elevated/${r.id}/approve`, { method: "POST" }); toast.success("已批准，等 Windows UAC 弹窗点「是」"); loadElev(); }}>批准</Button>
+                <Button variant="outline" size="sm" onClick={async () => { await fetch(`/local/v1/elevated/${r.id}/reject`, { method: "POST" }); loadElev(); }}>拒绝</Button>
+              </>)}
+            </div>
+          ))}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3 pt-4">

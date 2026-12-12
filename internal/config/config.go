@@ -15,7 +15,7 @@ import (
 // and CHANGELOG.md). APIVersion is the /api/v1/ interface version from
 // the design doc section 2.1, not the app version.
 const (
-	Version    = "v0.4.1"
+	Version    = "v0.4.2"
 	APIVersion = "1"
 )
 
@@ -23,15 +23,16 @@ const (
 // never listens on 0.0.0.0.
 const DefaultAddr = "127.0.0.1:18080"
 
-// DefaultMCPAddr is the 1MCP endpoint the gateway talks to: the Tailscale
-// Serve address on the PC (https, port 9443). The real tailnet hostname
-// must NOT be written here: it comes from the MUSEBRIDGE_MCP_ADDR
-// environment variable, and this placeholder only marks where it goes.
-// Direct loopback (:3050) cannot be used: 1MCP 0.40.3 refuses dc tools
-// from loopback sessions with -32000 interaction_capacity_exceeded
-// (legacy interaction lease), while Serve sessions go through the modern
-// bridge and work. See the design doc section 1.4.
-const DefaultMCPAddr = "https://<tailscale-host>:9443/mcp"
+// DefaultMCPAddr is the 1MCP endpoint the gateway talks to first:
+// loopback on the same PC. Verified 2026-12-12 against 1MCP 0.40.3:
+// dc get_config and start_process succeed over loopback repeatedly,
+// so the gateway no longer depends on Tailscale Serve for 1MCP.
+// If loopback connect fails, the client rediscovers the Tailscale
+// Serve address (DiscoverMCPAddr) as fallback, then alternates.
+const DefaultMCPAddr = "http://127.0.0.1:3050/mcp"
+
+// LocalMCPAddr is the loopback 1MCP endpoint (same as default).
+const LocalMCPAddr = DefaultMCPAddr
 
 // Config is the runtime configuration for the skeleton backend.
 type Config struct {
@@ -48,18 +49,11 @@ type Config struct {
 }
 
 // Default returns the skeleton configuration. The 1MCP address comes
-// from MUSEBRIDGE_MCP_ADDR when set; otherwise it is discovered from
-// the local Tailscale CLI (see DiscoverMCPAddr) so a plain
-// double-click connects; if discovery also fails, the placeholder
-// DefaultMCPAddr is used, which fails loudly instead of silently
-// pointing at the wrong endpoint. The MCP client re-runs discovery
-// on connect when it still holds the placeholder, so starting
-// before Tailscale is up no longer needs an app restart.
+// from MUSEBRIDGE_MCP_ADDR when set; otherwise loopback
+// DefaultMCPAddr, with Tailscale Serve rediscovery as fallback on
+// connect failure (see cmd/musebridge alternating rediscover).
 func Default() Config {
 	mcpAddr := os.Getenv("MUSEBRIDGE_MCP_ADDR")
-	if mcpAddr == "" {
-		mcpAddr = DiscoverMCPAddr()
-	}
 	if mcpAddr == "" {
 		mcpAddr = DefaultMCPAddr
 	}

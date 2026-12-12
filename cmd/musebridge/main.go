@@ -62,12 +62,23 @@ func main() {
 		log.Printf("musebridge: launcher ok")
 	}
 	mcpClient := mcp.NewClient(cfg.MCPAddr)
-	// If Tailscale was not up yet at startup, the address above is
-	// the placeholder; let the client re-discover it on connect
-	// instead of staying broken until the app is restarted. An
-	// explicit MUSEBRIDGE_MCP_ADDR always wins and disables this.
+	// 1MCP loopback first; on connect failure alternate between
+	// Tailscale Serve discovery and loopback so neither a dead
+	// Serve mapping nor a loopback lease refusal wedges the gateway.
+	// An explicit MUSEBRIDGE_MCP_ADDR always wins and disables this.
 	if os.Getenv("MUSEBRIDGE_MCP_ADDR") == "" {
-		mcpClient.SetRediscover(config.DiscoverMCPAddr)
+		serveNext := true
+		mcpClient.SetRediscover(func() string {
+			if serveNext {
+				serveNext = false
+				if addr := config.DiscoverMCPAddr(); addr != "" {
+					return addr
+				}
+				return config.LocalMCPAddr
+			}
+			serveNext = true
+			return config.LocalMCPAddr
+		})
 	}
 	srv := gateway.NewServer(cfg,
 		mcpClient,
