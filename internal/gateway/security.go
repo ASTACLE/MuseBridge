@@ -105,7 +105,7 @@ func (s *Server) securityGuard(next http.Handler) http.Handler {
 			if err != nil {
 				host = r.RemoteAddr
 			}
-			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+			if ip := net.ParseIP(host); ip == nil || !(ip.IsLoopback() || s.linkPeer(ip)) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
 				return
 			}
@@ -123,4 +123,25 @@ func (s *Server) securityGuard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// linkPeer reports whether ip sits in the same /24 as the EasyTier
+// listener (ExtraAddr, e.g. 10.0.0.1). The phone reaches the UI
+// through the Osaka node, so /local/ requests arrive from the Osaka
+// member (10.0.0.10), not loopback; the session token and Origin
+// checks below still gate every such request.
+func (s *Server) linkPeer(ip net.IP) bool {
+	if s.cfg.ExtraAddr == "" {
+		return false
+	}
+	h, _, err := net.SplitHostPort(s.cfg.ExtraAddr)
+	if err != nil {
+		return false
+	}
+	base := net.ParseIP(h).To4()
+	peer := ip.To4()
+	if base == nil || peer == nil {
+		return false
+	}
+	return base[0] == peer[0] && base[1] == peer[1] && base[2] == peer[2]
 }
