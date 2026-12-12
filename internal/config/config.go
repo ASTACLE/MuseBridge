@@ -11,13 +11,18 @@ import (
 	"strconv"
 )
 
-// Version is the app version (kept in sync with version.txt, README.md
-// and CHANGELOG.md). APIVersion is the /api/v1/ interface version from
-// the design doc section 2.1, not the app version.
-const (
-	Version    = "v0.4.18"
-	APIVersion = "1"
-)
+// Version is the app version. version.txt at the repo root is
+// the single source of truth: scripts/build.ps1 injects it at
+// link time (-X .../internal/config.Version), and a guard test
+// (version_test.go) fails if web/package.json drifts from it.
+// The "dev" default marks a binary built outside build.ps1 —
+// a hardcoded copy here silently went stale (v0.4.18 while
+// version.txt said v0.4.34), which is why there is none anymore.
+// APIVersion is the /api/v1/ interface version from the design
+// doc section 2.1, not the app version.
+var Version = "dev"
+
+const APIVersion = "1"
 
 // DefaultAddr is the loopback address the backend listens on. The backend
 // never listens on 0.0.0.0.

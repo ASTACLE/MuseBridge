@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 /* Feedback-stream task page: pick a task, read its narrative
- * ledger, steer it from the bottom bar. The switcher labels each
+ * ledger, pause/stop it from the bottom bar. The switcher labels each
  * task by name + start time + Chinese status so same-named tasks
  * stay distinguishable; finished history can be cleared. */
 
@@ -151,7 +151,7 @@ export default function Tasks() {
       <Card><CardContent>
         <p className="text-sm text-muted-foreground">
           还没有任务。Muse 开工时会先报计划，这里就会出现反馈流：
-          已处理多久、正在做什么、探索/运行/更改了什么，一眼能看清，还能纠偏、暂停、停止。
+          已处理多久、正在做什么、探索/运行/更改了什么，一眼能看清，还能暂停、停止。
         </p>
       </CardContent></Card>
     );

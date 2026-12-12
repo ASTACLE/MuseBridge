@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/page-header";
 
 /* Settings: real facts only, no fake switches. Mode and tool tiers
- * live on the Tools page; theme lives in the header toggle. */
+ * live on the Access page （接入配置）; theme lives in the header toggle. */
 export default function Settings() {
   const { connection, activity } = useStatus();
   const [port, setPort] = useState("");
@@ -61,7 +61,7 @@ export default function Settings() {
     [
       "审批强度",
       activity
-        ? `${MODE_LABEL[activity.mode]}（${MODE_DESC[activity.mode]}，在工具页改）`
+        ? `${MODE_LABEL[activity.mode]}（${MODE_DESC[activity.mode]}，在接入配置页改）`
         : "…",
     ],
   ];
@@ -182,12 +182,13 @@ export default function Settings() {
         <CardContent className="flex flex-col gap-2 pt-4 text-sm">
           <div className="font-medium">关于</div>
           <p className="text-muted-foreground">
-            MuseBridge 把任意一个 Muse 账号连到这台电脑：Tailscale
-            是私密通道，网关是唯一的门，1MCP 是本地的手。批准在 Muse
+            MuseBridge 把任意一个 Muse 账号连到这台电脑：EasyTier
+            是主通道、Tailscale 是备用通道，网关是唯一的门，1MCP
+            是本地的手。批准在 Muse
             里完成；网关管账号、工作区、工具档位和强制汇报。
           </p>
           <p className="text-muted-foreground">
-            字体：HarmonyOS Sans SC（华为，免费商用）、Inter、JetBrains Mono。
+            字体：系统字体（Segoe UI / 微软雅黑 / 苹方，等宽用 Consolas），不打包网页字体。
           </p>
         </CardContent>
       </Card>

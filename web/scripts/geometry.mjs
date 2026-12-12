@@ -296,7 +296,7 @@ const navState = await evalJson(`(() => {
     streamHasCodexHeader: document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
-    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>b.textContent.trim()===""); })(),
+    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>/^[0-9]*[+]?$/.test(b.textContent.trim())); })(),
     topHasLogsSettings: (() => { const labels=[...document.querySelectorAll(".mb-top-actions button")].map((b)=>b.getAttribute("aria-label")); return labels.includes("日志") && labels.includes("设置"); })(),
     blockedCard: document.body.textContent.includes("已拦下列目录") && !document.body.textContent.includes("通知它重试"),
   };

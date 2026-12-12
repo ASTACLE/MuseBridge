@@ -18,10 +18,57 @@ export interface TokenInfo {
 }
 
 const inflight = new Map<string, Promise<unknown>>();
-export async function cachedJson<T = unknown>(path: string): Promise<T> {
-  try { const c = sessionStorage.getItem("mb-cache:" + path); if (c) { void fetch(path).then(r=>r.json()).then(d=>sessionStorage.setItem("mb-cache:"+path,JSON.stringify(d))).catch(()=>{}); return JSON.parse(c) as T; } } catch { /* cache unavailable */ }
-  const d = await localJson(path);
-  try { sessionStorage.setItem("mb-cache:" + path, JSON.stringify(d)); } catch { /* cache unavailable */ }
+
+/* Stale-while-revalidate cache for slow list endpoints (market /
+ * tools): paint instantly from sessionStorage, refresh in the
+ * background. Rules that keep the UI honest:
+ * - only ok responses are ever cached (an error body must not
+ *   poison later paints);
+ * - a background refresh notifies listeners via CACHE_UPDATED_EVENT
+ *   so a page showing the stale copy swaps in the new data instead
+ *   of waiting for its next poll;
+ * - { fresh: true } bypasses the stale copy (use after a mutation,
+ *   e.g. a tool switch, so the control does not bounce back);
+ * - a per-path generation stops a slow background refresh from
+ *   overwriting data a fresh fetch already landed. */
+export const CACHE_UPDATED_EVENT = "mb-cache-updated";
+const cacheGen = new Map<string, number>();
+
+function writeCache(path: string, data: unknown, notify: boolean) {
+  try {
+    sessionStorage.setItem("mb-cache:" + path, JSON.stringify(data));
+  } catch { /* cache unavailable */ }
+  if (notify && typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(CACHE_UPDATED_EVENT, { detail: { path, data } }),
+    );
+  }
+}
+
+export async function cachedJson<T = unknown>(
+  path: string,
+  opts?: { fresh?: boolean },
+): Promise<T> {
+  if (!opts?.fresh) {
+    try {
+      const c = sessionStorage.getItem("mb-cache:" + path);
+      if (c) {
+        const gen = cacheGen.get(path) ?? 0;
+        void fetch(path)
+          .then(async (r) => {
+            if (!r.ok) return; // never cache an error body
+            const d: unknown = await r.json();
+            if ((cacheGen.get(path) ?? 0) !== gen) return; // fresher data won
+            writeCache(path, d, true);
+          })
+          .catch(() => {});
+        return JSON.parse(c) as T;
+      }
+    } catch { /* cache unavailable */ }
+  }
+  cacheGen.set(path, (cacheGen.get(path) ?? 0) + 1);
+  const d = await localJson(path); // throws on !ok, so errors never cache
+  writeCache(path, d, false);
   return d as T;
 }
 // Backend errors all share one shape: {"error": msg, "code": stable}.

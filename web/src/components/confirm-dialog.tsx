@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -36,28 +37,85 @@ export function useConfirm(): ConfirmFn {
 }
 
 const skipKey = (key: string) => `mb-confirm-skip:${key}`;
+const skipped = (key: string) => {
+  try {
+    return localStorage.getItem(skipKey(key)) === "1";
+  } catch {
+    return false;
+  }
+};
 
+type Entry = { opts: ConfirmOptions; resolve: (v: boolean) => void };
+
+/* FIFO queue: concurrent confirm() calls line up instead of
+ * overwriting each other. The old single-slot version replaced
+ * the pending resolver on the second call, so the first caller's
+ * promise never settled and its action hung forever. Every entry
+ * here is resolved exactly once: by its own button, by dismiss,
+ * by a same-key "don't ask again" granted to an earlier entry,
+ * or with false if the provider unmounts. */
 export function ConfirmProvider({ children }: { children: ReactNode }) {
-  const [opts, setOpts] = useState<ConfirmOptions | null>(null);
+  const [current, setCurrent] = useState<Entry | null>(null);
   const [dontAsk, setDontAsk] = useState(false);
-  const resolveRef = useRef<((v: boolean) => void) | null>(null);
+  const currentRef = useRef<Entry | null>(null);
+  const queueRef = useRef<Entry[]>([]);
 
-  const confirm = useCallback<ConfirmFn>((o) => {
-    if (localStorage.getItem(skipKey(o.key)) === "1") return Promise.resolve(true);
+  const show = useCallback((entry: Entry | null) => {
+    currentRef.current = entry;
     setDontAsk(false);
-    setOpts(o);
-    return new Promise<boolean>((resolve) => {
-      resolveRef.current = resolve;
-    });
+    setCurrent(entry);
   }, []);
 
-  const settle = (ok: boolean) => {
-    if (ok && dontAsk && opts) localStorage.setItem(skipKey(opts.key), "1");
-    setOpts(null);
-    resolveRef.current?.(ok);
-    resolveRef.current = null;
-  };
+  // Advance to the next queued entry, auto-resolving any whose
+  // key was just granted "don't ask again".
+  const advance = useCallback(() => {
+    let next = queueRef.current.shift() ?? null;
+    while (next && skipped(next.opts.key)) {
+      next.resolve(true);
+      next = queueRef.current.shift() ?? null;
+    }
+    show(next);
+  }, [show]);
 
+  const confirm = useCallback<ConfirmFn>(
+    (opts) => {
+      if (skipped(opts.key)) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const entry: Entry = { opts, resolve };
+        if (currentRef.current) queueRef.current.push(entry);
+        else show(entry);
+      });
+    },
+    [show],
+  );
+
+  const settle = useCallback(
+    (ok: boolean) => {
+      const entry = currentRef.current;
+      if (!entry) return; // already settled (e.g. Dialog close echo)
+      currentRef.current = null;
+      if (ok && dontAsk) {
+        try {
+          localStorage.setItem(skipKey(entry.opts.key), "1");
+        } catch { /* storage unavailable; just ask again next time */ }
+      }
+      entry.resolve(ok);
+      advance();
+    },
+    [advance, dontAsk],
+  );
+
+  useEffect(
+    () => () => {
+      currentRef.current?.resolve(false);
+      currentRef.current = null;
+      for (const e of queueRef.current) e.resolve(false);
+      queueRef.current = [];
+    },
+    [],
+  );
+
+  const opts = current?.opts ?? null;
   return (
     <ConfirmContext.Provider value={confirm}>
       {children}

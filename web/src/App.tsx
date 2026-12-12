@@ -126,11 +126,13 @@ function NavButton({
   iconOnly?: boolean;
 }) {
   const Icon = item.icon;
+  const showBadge = badge !== undefined && badge > 0;
+  const label = showBadge ? `${item.label}，${badge} 个任务等你确认` : item.label;
   return (
     <button
       onClick={onClick}
-      title={item.label}
-      aria-label={item.label}
+      title={label}
+      aria-label={label}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex w-full items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors",
@@ -142,9 +144,12 @@ function NavButton({
     >
       <Icon className="size-4 shrink-0" />
       {iconOnly ? <span className="text-xs leading-none">{item.label}</span> : item.label}
-      {badge !== undefined && badge > 0 && (
-        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-primary-foreground">
-          {badge}
+      {showBadge && (
+        <span className={cn(
+          "flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-primary-foreground",
+          iconOnly ? "absolute top-0 right-0 h-4 min-w-4 px-1" : "ml-auto",
+        )}>
+          {badge > 99 ? "99+" : badge}
         </span>
       )}
     </button>
@@ -224,7 +229,8 @@ function Shell() {
       localStorage.setItem("mb-sidebar-collapsed", v ? "0" : "1");
       return !v;
     });
-  const { connection } = useStatus();
+  const { connection, activity } = useStatus();
+  const waitingCount = (activity?.tasks ?? []).filter((t) => t.status === "waiting").length;
 
   return (
     <div className="flex h-full flex-col bg-sidebar">
@@ -278,6 +284,7 @@ function Shell() {
                 key={item.id}
                 item={item}
                 active={page === item.id}
+                badge={item.id === "tasks" ? waitingCount : undefined}
                 iconOnly={collapsed}
                 onClick={() => goPage(item.id)}
               />
@@ -328,9 +335,18 @@ function Shell() {
         {NAV.map((item) => {
           const Icon = item.icon;
           const active = page === item.id;
+          const badge = item.id === "tasks" ? waitingCount : 0;
+          const label = badge > 0 ? `${item.label}，${badge} 个任务等你确认` : item.label;
           return (
-            <button key={item.id} onClick={() => goPage(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
-              <span className="mb-bottom-pill"><Icon className="size-5" /></span>
+            <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
+              <span className="mb-bottom-pill relative">
+                <Icon className="size-5" />
+                {badge > 0 && (
+                  <span className="absolute -top-2 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-primary-foreground">
+                    {badge > 99 ? "99+" : badge}
+                  </span>
+                )}
+              </span>
             </button>
           );
         })}

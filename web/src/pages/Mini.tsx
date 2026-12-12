@@ -67,10 +67,13 @@ export default function Mini() {
         </Button>
       </div>
 
-      {(activity?.tasks ?? []).some((t) => t.status === "running") ? (
+      {(activity?.tasks ?? []).some((t) => t.status === "running" || t.status === "waiting") ? (
         <div className="flex flex-col gap-3 overflow-y-auto">
+          {/* Waiting first: it is blocked on Xiaowen's confirmation,
+              so it must not hide below (or behind) running tasks. */}
           {(activity?.tasks ?? [])
-            .filter((t) => t.status === "running")
+            .filter((t) => t.status === "running" || t.status === "waiting")
+            .sort((a, b) => Number(b.status === "waiting") - Number(a.status === "waiting"))
             .map((task) => (
               <TaskCard key={task.id} task={task} now={now} events={[]} compact />
             ))}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
+  errorMessage,
   getOnboardStatus,
   listTools,
   onboardServe,
@@ -43,6 +44,7 @@ export default function Access() {
   const [conn, setConn] = useState<OnboardStatus | null>(null);
   const loadConn = () => getOnboardStatus().then(setConn).catch(() => {});
   const [elev, setElev] = useState<ElevatedRequest[]>([]);
+  const [probedAt, setProbedAt] = useState("");
   const loadElev = () => fetch("/local/v1/elevated").then((r) => r.json()).then((d) => setElev(d.requests ?? [])).catch(() => {});
   useEffect(() => {
     loadConn(); loadElev();
@@ -51,11 +53,46 @@ export default function Access() {
   }, []);
   const act = async (url: string, ok: string) => {
     try {
-      await fetch(url, { method: "POST" });
+      const r = await fetch(url, { method: "POST" });
+      if (!r.ok) throw new Error(await errorMessage(r));
       toast.success(ok);
-      loadConn();
+    } catch (e) {
+      toast.error(`操作失败：${(e as Error).message}`);
+    }
+    loadConn();
+  };
+  const decideElev = async (r: ElevatedRequest, approve: boolean) => {
+    try {
+      const res = await fetch(
+        `/local/v1/elevated/${r.id}/${approve ? "approve" : "reject"}`,
+        { method: "POST" },
+      );
+      if (!res.ok) throw new Error(await errorMessage(res));
+      toast.success(approve ? "已批准，等 Windows UAC 弹窗点「是」" : "已拒绝这次提权请求");
+    } catch (e) {
+      toast.error(`${approve ? "批准" : "拒绝"}失败：${(e as Error).message}`);
+    }
+    loadElev();
+  };
+  const copyAddr = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success("地址已复制");
     } catch {
-      toast.error("操作失败");
+      toast.error("复制失败，地址没复制上，手动选中上面的地址复制");
+    }
+  };
+  // Await a fresh status read, then conclude from that — not from
+  // whatever state happened to be on screen before the click.
+  const testConn = async () => {
+    try {
+      const fresh = await getOnboardStatus();
+      setConn(fresh);
+      setProbedAt(new Date().toLocaleTimeString());
+      if (fresh.easytier?.listening) toast.success("EasyTier 主通道正常");
+      else toast.error("EasyTier 主通道未监听，Muse 暂时只能走备用通道");
+    } catch (e) {
+      toast.error(`测试失败，没读到连接状态：${(e as Error).message}`);
     }
   };
 
@@ -99,7 +136,6 @@ export default function Access() {
 
   const ts = conn?.tailscale;
   const et = conn?.easytier;
-  const [probedAt, setProbedAt] = useState("");
   const etConnected = !!et?.listening;
   const tsConnected = !!(ts?.running && ts?.serve_gateway);
   const gwUrl = conn?.gateway_url ?? "";
@@ -122,7 +158,7 @@ export default function Access() {
           {etUrl && (
             <div className="flex flex-wrap items-center gap-2">
               <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{etUrl}</code>
-              <Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(etUrl); toast.success("地址已复制"); }}>复制</Button>
+              <Button variant="outline" size="sm" onClick={() => copyAddr(etUrl)}>复制</Button>
             </div>
           )}
           <div className="flex flex-wrap gap-2">
@@ -131,7 +167,7 @@ export default function Access() {
             ) : (
               <Button size="sm" onClick={() => act("/local/v1/easytier/start", "主通道已开启")}>开启连接</Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => { loadConn(); setProbedAt(new Date().toLocaleTimeString()); toast.success(etConnected ? "EasyTier 主通道正常" : "EasyTier 主通道未监听"); }}>测试连接</Button>
+            <Button variant="outline" size="sm" onClick={testConn}>测试连接</Button>
             {probedAt && <span className="self-center text-muted-foreground">最近探测 {probedAt}</span>}
           </div>
           <div className="font-medium pt-2">尾网备用（Tailscale）</div>
@@ -147,7 +183,7 @@ export default function Access() {
           {gwUrl && (
             <div className="flex flex-wrap items-center gap-2">
               <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{gwUrl}</code>
-              <Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(gwUrl); toast.success("地址已复制"); }}>复制</Button>
+              <Button variant="outline" size="sm" onClick={() => copyAddr(gwUrl)}>复制</Button>
             </div>
           )}
           <div className="flex flex-wrap gap-2">
@@ -195,8 +231,8 @@ export default function Access() {
                 <div className="text-muted-foreground">{r.purpose} · 状态 {r.status}{r.result ? ` · ${r.result}` : ""}</div>
               </div>
               {r.status === "pending" && (<>
-                <Button size="sm" onClick={async () => { await fetch(`/local/v1/elevated/${r.id}/approve`, { method: "POST" }); toast.success("已批准，等 Windows UAC 弹窗点「是」"); loadElev(); }}>批准</Button>
-                <Button variant="outline" size="sm" onClick={async () => { await fetch(`/local/v1/elevated/${r.id}/reject`, { method: "POST" }); loadElev(); }}>拒绝</Button>
+                <Button size="sm" onClick={() => decideElev(r, true)}>批准</Button>
+                <Button variant="outline" size="sm" onClick={() => decideElev(r, false)}>拒绝</Button>
               </>)}
             </div>
           ))}

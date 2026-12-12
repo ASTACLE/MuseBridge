@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { cachedJson, errorMessage } from "../lib/api";
+import { CACHE_UPDATED_EVENT, cachedJson, errorMessage } from "../lib/api";
 import { toast } from "sonner";
 import {
   AppWindowIcon, BookOpenIcon, BrainIcon, ClockIcon, CodeIcon,
@@ -102,16 +102,28 @@ export default function Tools() {
   const [testResults, setTestResults] = useState<Record<string,{ok:boolean;message:string;ms:number}>>({});
   const [catOpen, setCatOpen] = useState(false);
 
-  const load = useCallback(() => {
-    cachedJson<Market>("/local/v1/market").then(setMarket).catch(() => {});
+  // fresh=true after a mutation (switch/uninstall): bypass the
+  // stale cache copy so the control does not bounce back to the
+  // pre-switch state. Plain load() paints from cache instantly and
+  // the background refresh swaps new data in via the event below.
+  const load = useCallback((fresh = false) => {
+    cachedJson<Market>("/local/v1/market", { fresh }).then(setMarket).catch(() => {});
     fetch("/local/v1/github-sync").then((r) => r.json()).then(setGh).catch(() => {});
+  }, []);
+  useEffect(() => {
+    const onCache = (e: Event) => {
+      const d = (e as CustomEvent<{ path: string; data: Market }>).detail;
+      if (d?.path === "/local/v1/market") setMarket(d.data);
+    };
+    window.addEventListener(CACHE_UPDATED_EVENT, onCache);
+    return () => window.removeEventListener(CACHE_UPDATED_EVENT, onCache);
   }, []);
   useEffect(() => {
     load();
     if (location.hash === "#tools-detail") {
       fetch("/local/v1/market").then((r) => r.json()).then((m) => setDetail(m.groups?.[1] ?? m.groups?.[0] ?? null)).catch(() => {});
     }
-    const id = setInterval(load, 15000);
+    const id = setInterval(() => load(true), 15000);
     return () => clearInterval(id);
   }, [load]);
   useEffect(() => {
@@ -131,17 +143,23 @@ export default function Tools() {
     (name + desc).toLowerCase().includes(query.trim().toLowerCase());
 
   const switchGroup = async (g: Group, enabled: boolean) => {
+    const prev = market;
+    // Optimistic: flip now, confirm with a fresh fetch after; a
+    // stale-cache reload here used to bounce the switch back.
+    setMarket((m) => m && { ...m, groups: m.groups.map((x) => x.id === g.id ? { ...x, enabled } : x) });
     try {
       await post("/local/v1/market/switch", { group: g.id, enabled });
       toast.success(enabled ? `「${g.name}」已启用，已同步到 1MCP` : `「${g.name}」已停用，已同步到 1MCP，Muse 看不到也调不了`);
-      load();
-    } catch { toast.error("开关失败"); }
+      load(true);
+    } catch { setMarket(prev); toast.error("开关失败"); }
   };
   const switchTool = async (tool: string, enabled: boolean) => {
+    const prev = market;
+    setMarket((m) => m && { ...m, groups: m.groups.map((x) => ({ ...x, tools: x.tools.map((t) => t.name === tool ? { ...t, enabled } : t) })) });
     try {
       await post("/local/v1/market/switch", { tool, enabled });
-      load();
-    } catch { toast.error("开关失败"); }
+      load(true);
+    } catch { setMarket(prev); toast.error("开关失败"); }
   };
   const test = async (g: Group) => {
     setTesting(g.id);
@@ -157,7 +175,7 @@ export default function Tools() {
     try {
       await post("/local/v1/plugins/remove", { id: g.id });
       toast.success(`「${g.name}」已卸载`);
-      setDetail(null); load();
+      setDetail(null); load(true);
     } catch { toast.error("卸载失败"); }
   };
 
@@ -173,14 +191,14 @@ export default function Tools() {
     try {
       const r = await post("/local/v1/github-sync/install", {});
       toast.success(r.message ?? "浏览器会打开 GitHub 登录页");
-      load();
+      load(true);
     } catch { toast.error("没能打开登录窗口，再试一次"); }
   };
   const ghSyncNow = async () => {
     try {
       const r = await post("/local/v1/github-sync/sync", {});
       if (r.ok) toast.success(r.message); else toast.error(r.message);
-      load();
+      load(true);
     } catch { toast.error("同步没启动，再试一次"); }
   };
   const ghDisconnect = async () => {
@@ -188,7 +206,7 @@ export default function Tools() {
     try {
       const r = await post("/local/v1/github-sync/disconnect", {});
       toast.success(r.message);
-      load();
+      load(true);
     } catch { toast.error("断开失败"); }
   };
   const ghMatches = match("GitHub 同步", "把代码自动推到 GitHub 仓库", "开发");
@@ -200,7 +218,7 @@ export default function Tools() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col pb-24 sm:pb-8">
       <PageHeader title="工具" description="已装工具的管理：开关、测试、卸载。">
-          <Button variant="ghost" size="icon" onClick={load} aria-label="刷新"><RefreshCwIcon className="size-4"/></Button>
+          <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新"><RefreshCwIcon className="size-4"/></Button>
       </PageHeader>
       <div className="relative pt-6">
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-[calc(50%-10px)] text-muted-foreground" />

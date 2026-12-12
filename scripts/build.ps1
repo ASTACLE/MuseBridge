@@ -20,6 +20,12 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# version.txt is the single source of truth for the app version;
+# it is injected into internal/config.Version at link time below
+# (the binary has no hardcoded copy to go stale).
+$version = (Get-Content "$root\version.txt" -Raw).Trim()
+if (-not $version) { throw "version.txt is empty" }
+
 # Proxy is opt-in via environment variable, never hardcoded, so
 # the same script runs on CI (no proxy) and on the PC (local
 # proxy): set MUSEBRIDGE_PROXY=http://127.0.0.1:7890 before
@@ -70,15 +76,14 @@ if ($LASTEXITCODE -ne 0) { throw "rsrc failed ($LASTEXITCODE)" }
 # the same binary on any machine.
 go build -trimpath -buildvcs=false -o musebridge-launcher.exe ./cmd/launcher
 if ($LASTEXITCODE -ne 0) { throw "go build launcher failed ($LASTEXITCODE)" }
-go build -trimpath -buildvcs=false -ldflags "-H windowsgui" -o musebridge.exe ./cmd/musebridge
+go build -trimpath -buildvcs=false -ldflags "-H windowsgui -X github.com/ASTACLE/MuseBridge/internal/config.Version=$version" -o musebridge.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build gui failed ($LASTEXITCODE)" }
-go build -trimpath -buildvcs=false -o musebridge-console.exe ./cmd/musebridge
+go build -trimpath -buildvcs=false -ldflags "-X github.com/ASTACLE/MuseBridge/internal/config.Version=$version" -o musebridge-console.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build console failed ($LASTEXITCODE)" }
 Write-Host "built musebridge-launcher.exe, musebridge.exe, musebridge-console.exe (dev)"
 
 # Assemble the clean delivery package. Only shippable files go in;
 # the console build and everything else stay in the dev tree.
-$version = (Get-Content "$root\version.txt" -Raw).Trim()
 $pkg = "$root\release\MuseBridge-$version"
 if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
 New-Item -ItemType Directory -Path $pkg -Force | Out-Null

@@ -119,22 +119,54 @@ func (s *Store) Create(r Request) (Request, error) {
 	if e := Validate(r); e != nil {
 		return r, e
 	}
-	b := make([]byte, 6)
-	rand.Read(b)
-	r.ID = "el_" + hex.EncodeToString(b)
-	r.Status = "pending"
-	r.Created = time.Now().Format(time.RFC3339)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A failed rand must not mint a predictable/zero id, and a
+	// collision must not silently replace a pending request.
+	for {
+		b := make([]byte, 6)
+		if _, err := rand.Read(b); err != nil {
+			return r, fmt.Errorf("generate request id: %w", err)
+		}
+		r.ID = "el_" + hex.EncodeToString(b)
+		if _, exists := s.items[r.ID]; !exists {
+			break
+		}
+	}
+	r.Status = "pending"
+	r.Created = time.Now().Format(time.RFC3339)
 	cp := r
 	s.items[r.ID] = &cp
 	s.order = append(s.order, r.ID)
 	s.saveLocked()
 	return r, nil
 }
+
+// expireLocked marks pending requests older than pendingTTL as
+// expired. The TTL used to apply only when reloading from disk,
+// so a request created in a long-running process stayed
+// approvable forever. Caller holds mu.
+func (s *Store) expireLocked() {
+	changed := false
+	for _, r := range s.items {
+		if r.Status != "pending" {
+			continue
+		}
+		created, err := time.Parse(time.RFC3339, r.Created)
+		if err != nil || time.Since(created) > pendingTTL {
+			r.Status = "expired"
+			changed = true
+		}
+	}
+	if changed {
+		s.saveLocked()
+	}
+}
+
 func (s *Store) List() []Request {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked()
 	out := []Request{}
 	for _, id := range s.order {
 		out = append(out, *s.items[id])
@@ -144,9 +176,13 @@ func (s *Store) List() []Request {
 func (s *Store) Decide(id string, approve bool) (Request, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked()
 	r, ok := s.items[id]
 	if !ok {
 		return Request{}, fmt.Errorf("not found")
+	}
+	if r.Status == "expired" {
+		return *r, fmt.Errorf("expired: pending longer than %s, ask again", pendingTTL)
 	}
 	if r.Status != "pending" {
 		return *r, fmt.Errorf("already decided")

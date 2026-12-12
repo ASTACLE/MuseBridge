@@ -103,9 +103,18 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	}
 	var currentTask *activity.Task
 	if req.TaskID != "" {
-		if t, ok := s.act.TaskByID(req.TaskID); ok {
-			currentTask = &t
+		// Ownership first: a report naming another token's task (or
+		// an unknown id) is refused before anything mutates — no
+		// task update, no waiting mark, not even SetReport (which
+		// would refresh the caller's report TTL on a refused call).
+		t, ok := s.act.TaskByID(req.TaskID)
+		if !ok || t.TokenID != tok.ID {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "unknown task_id " + req.TaskID + ": report a plan to start a task and get a task_id",
+			})
+			return
 		}
+		currentTask = &t
 	}
 	if msg, hint := validateReportV2(&req, currentTask); msg != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg})
@@ -185,6 +194,15 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 			s.attachCheckpoint(tok, &task)
 		} else {
 			out["reused_task"] = true
+		}
+		// A reused paused/waiting task keeps that state (StartTask
+		// no longer auto-resumes it); say so explicitly so the
+		// agent does not read the 200 as permission to proceed.
+		if task.Status == activity.TaskPaused {
+			out["task_paused"] = true
+		}
+		if task.Status == activity.TaskWaiting {
+			out["task_waiting"] = true
 		}
 		out["task_id"] = task.ID
 		out["task"] = task

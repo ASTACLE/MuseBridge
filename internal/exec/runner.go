@@ -1,13 +1,13 @@
 package exec
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"sync"
 	"time"
 
@@ -21,6 +21,12 @@ import (
 // A job that prints more is truncated with a note; the cap keeps a
 // runaway command from eating the gateway's memory.
 const maxOutputBytes = 1 << 20
+
+// maxResults caps remembered job results. Terminal results past
+// the cap are evicted oldest-first; running jobs are never
+// evicted, so the map may exceed the cap only while that many
+// jobs are genuinely in flight.
+const maxResults = 100
 
 // Runner starts approved jobs and remembers their results. It
 // holds one launcher process per running job; killing the launcher
@@ -120,9 +126,8 @@ func (r *Runner) Start(job *Job) error {
 	cmd := exec.Command(r.launcherPath, argv...)
 	procwin.Hide(cmd) // launcher is a console exe; without this every job flashes a black window
 	cmd.Dir = job.Cwd
-	var stdout, stderr bytes.Buffer
-	outBuf := &lockedBuffer{buf: &stdout}
-	errBuf := &lockedBuffer{buf: &stderr}
+	outBuf := &lockedBuffer{}
+	errBuf := &lockedBuffer{}
 	cmd.Stdout = outBuf
 	cmd.Stderr = errBuf
 	res.stdout = outBuf
@@ -147,7 +152,7 @@ func (r *Runner) Start(job *Job) error {
 		r.audit.Log(job.TokenID, audit.OpExecStart,
 			fmt.Sprintf("job %s %s", job.ID, jobSummary(job)), "started")
 	}
-	go r.wait(job, res, cmd, &stdout, &stderr, scriptPath)
+	go r.wait(job, res, cmd, outBuf, errBuf, scriptPath)
 	return nil
 }
 
@@ -183,7 +188,7 @@ func joinArgs(args []string) string {
 // failing), cancelled (Cancel asked for it), or timeout (the job's
 // timeout_sec ran out). Killing the launcher is what kills the
 // tree — the launcher's death closes the Job Object handle.
-func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *bytes.Buffer, scriptPath string) {
+func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *lockedBuffer, scriptPath string) {
 	defer func() {
 		if scriptPath != "" {
 			_ = os.Remove(scriptPath)
@@ -247,9 +252,10 @@ func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *byte
 	}
 }
 
-// finish records a terminal result, drops the process handle, and
-// wakes pollers so a waiting caller sees
-// the job finish.
+// finish records a terminal result, drops the process handle and
+// the live output buffers (the recorded Output string is the
+// copy that stays), evicts old terminal results past maxResults,
+// and wakes pollers so a waiting caller sees the job finish.
 func (r *Runner) finish(job *Job, res *Result, status string, code *int, output string, launcherError bool) {
 	r.mu.Lock()
 	res.Status = status
@@ -257,11 +263,40 @@ func (r *Runner) finish(job *Job, res *Result, status string, code *int, output 
 	res.Output = output
 	res.LauncherError = launcherError
 	res.FinishedAt = time.Now().UTC()
+	res.stdout = nil
+	res.stderr = nil
 	delete(r.cmds, job.ID)
+	r.pruneLocked()
 	notify := r.notify
 	r.mu.Unlock()
 	if notify != nil {
 		notify()
+	}
+}
+
+// pruneLocked evicts oldest terminal results while more than
+// maxResults results are remembered. Caller holds mu.
+func (r *Runner) pruneLocked() {
+	if len(r.results) <= maxResults {
+		return
+	}
+	var terminal []*Result
+	for _, res := range r.results {
+		if IsTerminal(res.Status) {
+			terminal = append(terminal, res)
+		}
+	}
+	sort.Slice(terminal, func(i, j int) bool {
+		if !terminal[i].FinishedAt.Equal(terminal[j].FinishedAt) {
+			return terminal[i].FinishedAt.Before(terminal[j].FinishedAt)
+		}
+		return terminal[i].StartedAt.Before(terminal[j].StartedAt)
+	})
+	for _, res := range terminal {
+		if len(r.results) <= maxResults {
+			break
+		}
+		delete(r.results, res.JobID)
 	}
 }
 
@@ -286,7 +321,9 @@ func combineOutput(stdout, stderr string) string {
 		out += stderr
 	}
 	if len(out) > maxOutputBytes {
-		out = out[:maxOutputBytes] + "\n[output truncated at 1 MiB]"
+		// Keep the tail, same as lockedBuffer: stderr at the end
+		// is usually the part that explains the failure.
+		out = truncationMarker + out[len(out)-(maxOutputBytes-len(truncationMarker)):]
 	}
 	return out
 }
@@ -357,21 +394,53 @@ func (r *Runner) Cancel(id string) bool {
 	return true
 }
 
-// lockedBuffer is a bytes.Buffer safe for concurrent writes from
-// the launcher's stdout and stderr pipes.
+// lockedBuffer collects one output stream, safe for concurrent
+// writes from the launcher's stdout/stderr pipes. It is capped
+// at maxOutputBytes keeping the TAIL (the end of a runaway log
+// is what diagnoses it): bytes past the cap drop the oldest
+// data, never block or short-write the child, and String marks
+// the truncation. Without the cap a job printing gigabytes grew
+// gateway memory without bound until it finished.
 type lockedBuffer struct {
-	mu  sync.Mutex
-	buf *bytes.Buffer
+	mu        sync.Mutex
+	data      []byte
+	dropped   int64
+	truncated bool
 }
+
+// truncationMarker prefixes String output once bytes were dropped;
+// the data cap leaves room for it so String stays within
+// maxOutputBytes.
+const truncationMarker = "[output truncated: earlier output dropped, showing tail]\n"
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	dataCap := maxOutputBytes - len(truncationMarker)
+	if len(p) >= dataCap {
+		// One write bigger than the whole cap: keep only its tail.
+		b.dropped += int64(len(b.data)) + int64(len(p)-dataCap)
+		b.data = append(b.data[:0], p[len(p)-dataCap:]...)
+		b.truncated = true
+		return len(p), nil
+	}
+	if over := len(b.data) + len(p) - dataCap; over > 0 {
+		b.dropped += int64(over)
+		b.truncated = true
+		// Shift the tail down in place; append then re-slices
+		// would keep the dropped prefix alive in the array.
+		copy(b.data, b.data[over:])
+		b.data = b.data[:len(b.data)-over]
+	}
+	b.data = append(b.data, p...)
+	return len(p), nil
 }
 
 func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.String()
+	if b.truncated {
+		return truncationMarker + string(b.data)
+	}
+	return string(b.data)
 }

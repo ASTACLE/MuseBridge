@@ -51,12 +51,18 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 			if purpose != "" {
 				dup.Purpose = purpose
 			}
-			dup.Status = TaskRunning
+			// Re-reporting the plan must not undo a user pause or
+			// a waiting-for-confirmation state: only the user
+			// (resume / confirm) releases those. Other states
+			// (running/stalled/closeable) resume as before.
+			if dup.Status != TaskPaused && dup.Status != TaskWaiting {
+				dup.Status = TaskRunning
+				dup.Waiting = ""
+				dup.WaitingReason = ""
+				dup.WaitingSince = nil
+				dup.WaitingAutoAt = nil
+			}
 			dup.FinishedAt = nil
-			dup.Waiting = ""
-			dup.WaitingReason = ""
-			dup.WaitingSince = nil
-			dup.WaitingAutoAt = nil
 			dup.LastReportAt = now
 			dup.LastActivityAt = now
 			normalizeCurrentStep(dup)

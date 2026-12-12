@@ -16,6 +16,10 @@ func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"requests": s.elev.List()})
 		return
 	}
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
 	var req elevated.Request
 	if json.NewDecoder(r.Body).Decode(&req) != nil {
 		writeAPIError(w, 400, "bad json")
@@ -30,6 +34,12 @@ func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, created)
 }
 func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Request) {
+	// POST only: approving a privileged action must never be a
+	// GET a stray link/prefetch could trigger.
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
 	approve := strings.HasSuffix(r.URL.Path, "/approve")
 	id := r.PathValue("id")
 	req, err := s.elev.Decide(id, approve)

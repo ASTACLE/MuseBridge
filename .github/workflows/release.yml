@@ -3,8 +3,9 @@ name: release
 # Tag v* -> build the Windows package on windows-latest (same
 # scripts/build.ps1 as a local build), zip it with a SHA256
 # checksum file, and publish both as a GitHub Release.
-# The tag must match version.txt; bump version.txt (and the
-# version in internal/config, README, CHANGELOG) before tagging.
+# The tag must match version.txt (the single version source;
+# build.ps1 injects it into the binary). Bump version.txt,
+# web/package.json and CHANGELOG before tagging.
 on:
   push:
     tags: ["v*"]

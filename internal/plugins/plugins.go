@@ -5,6 +5,8 @@ package plugins
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -70,43 +72,108 @@ func (s *Store) Toggle(id string, enabled bool) error {
 	for i, cur := range s.list {
 		if cur.ID == id {
 			s.list[i].Enabled = enabled
-			return s.syncLocked()
+			if err := s.syncLocked(); err != nil {
+				s.list[i].Enabled = cur.Enabled // roll back: nothing was mirrored
+				return err
+			}
+			return nil
 		}
 	}
 	return nil // built-in group: switch state lives in market.json only
 }
 
-// Remove uninstalls a plugin.
+// Remove uninstalls a plugin this store installed. Built-in
+// groups (dc/files/git/...) and unknown ids are refused: before
+// this guard, Remove("dc") deleted the built-in dc entry from
+// 1MCP's mcp.json even though it was never in the installed list.
 func (s *Store) Remove(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := s.list[:0]
+	for _, g := range Groups {
+		if g.ID == id {
+			return fmt.Errorf("plugin %q is built in and cannot be removed", id)
+		}
+	}
+	found := false
 	for _, cur := range s.list {
+		if cur.ID == id {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return fmt.Errorf("plugin %q is not installed", id)
+	}
+	old := s.list
+	out := make([]Plugin, 0, len(old)-1)
+	for _, cur := range old {
 		if cur.ID != id {
 			out = append(out, cur)
 		}
 	}
 	s.list = out
 	if err := s.syncLocked(); err != nil {
+		s.list = old // roll back: nothing was mirrored
 		return err
 	}
 	return removeFromMCPConfig(id)
 }
 
+// mcpConfigPath is 1MCP's config file ("" when APPDATA is unset,
+// e.g. tests on a non-Windows box).
+func mcpConfigPath() string {
+	appData := os.Getenv("APPDATA")
+	if appData == "" {
+		return ""
+	}
+	return filepath.Join(appData, "1mcp", "mcp.json")
+}
+
+// readMCPConfig parses mcp.json. A missing file is an empty
+// config; a file that exists but does not parse (or whose
+// mcpServers is not an object) is an error, and callers must
+// refuse to overwrite it — silently replacing a corrupt-but-
+// recoverable config with only our entries would destroy every
+// pre-existing server definition in it.
+func readMCPConfig(path string) (cfg map[string]any, data []byte, err error) {
+	data, err = os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]any{}, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("read mcp.json: %w", err)
+	}
+	cfg = map[string]any{}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix(string(data), "\ufeff")), &cfg); err != nil {
+		return nil, nil, fmt.Errorf("mcp.json does not parse, refusing to overwrite it: %w", err)
+	}
+	if raw, present := cfg["mcpServers"]; present {
+		if _, ok := raw.(map[string]any); !ok {
+			return nil, nil, fmt.Errorf("mcp.json mcpServers is not an object, refusing to overwrite it")
+		}
+	}
+	return cfg, data, nil
+}
+
 // syncLocked saves state and mirrors enabled plugins into
 // %APPDATA%\1mcp\mcp.json mcpServers, preserving other entries.
 func (s *Store) syncLocked() error {
+	path := mcpConfigPath()
+	if path == "" {
+		return s.saveLocked()
+	}
+	// Parse first: on a corrupt mcp.json nothing is written at
+	// all (neither plugins.json nor mcp.json), so the caller can
+	// roll back its in-memory change and the user can fix the
+	// file by hand.
+	cfg, data, err := readMCPConfig(path)
+	if err != nil {
+		return err
+	}
 	if err := s.saveLocked(); err != nil {
 		return err
 	}
-	appData := os.Getenv("APPDATA")
-	if appData == "" {
-		return nil
-	}
-	path := filepath.Join(appData, "1mcp", "mcp.json")
-	cfg := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
-		_ = json.Unmarshal([]byte(strings.TrimPrefix(string(data), "\ufeff")), &cfg)
+	if data != nil {
 		_ = os.WriteFile(path+".bak", data, 0o600)
 	}
 	servers, _ := cfg["mcpServers"].(map[string]any)
@@ -131,24 +198,24 @@ func (s *Store) syncLocked() error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent(cfg, "", "  ")
-	return os.WriteFile(path, data, 0o600)
+	out, _ := json.MarshalIndent(cfg, "", "  ")
+	return os.WriteFile(path, out, 0o600)
 }
 
 // removeFromMCPConfig deletes one server entry on uninstall.
+// Only called for ids Remove verified as installed here. A
+// corrupt mcp.json is reported, never overwritten.
 func removeFromMCPConfig(id string) error {
-	appData := os.Getenv("APPDATA")
-	if appData == "" {
+	path := mcpConfigPath()
+	if path == "" {
 		return nil
 	}
-	path := filepath.Join(appData, "1mcp", "mcp.json")
-	data, err := os.ReadFile(path)
+	cfg, data, err := readMCPConfig(path)
 	if err != nil {
-		return nil
+		return err
 	}
-	cfg := map[string]any{}
-	if json.Unmarshal(data, &cfg) != nil {
-		return nil
+	if data == nil {
+		return nil // no mcp.json: nothing to remove
 	}
 	if servers, ok := cfg["mcpServers"].(map[string]any); ok {
 		delete(servers, id)

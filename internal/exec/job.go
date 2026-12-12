@@ -156,6 +156,8 @@ func (r *Result) Snapshot() *Result {
 	out := *r
 	out.cancelling = false
 	out.timingOut = false
+	out.stdout = nil // live buffers stay with the runner, not snapshots
+	out.stderr = nil
 	if r.ExitCode != nil {
 		code := *r.ExitCode
 		out.ExitCode = &code

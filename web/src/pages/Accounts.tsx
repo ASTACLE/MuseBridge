@@ -204,20 +204,31 @@ export default function Accounts() {
     setBusy(true);
     try {
       const r = await post("/local/v1/accounts/add", {});
-      await navigator.clipboard.writeText(r.copy_text).catch(() => {});
+      // Clipboard can fail (focus/permission); never claim "已复制"
+      // unless the write actually landed. The invite itself is
+      // valid either way — the waiting row can re-copy it.
+      let copied = true;
+      try { await navigator.clipboard.writeText(r.copy_text); }
+      catch { copied = false; }
       if (replaceId) await post(`/local/v1/pairing/${replaceId}/cancel`).catch(() => {});
-      toast.success("接入提示词已复制，粘贴给要接入的 Muse 就行");
+      if (copied) toast.success("接入提示词已复制，粘贴给要接入的 Muse 就行");
+      else toast.error("邀请已生成，但接入提示词没复制上（剪贴板被拦）。在下面「等待加入」那一行点「重新复制接入提示词」");
       load();
     } catch (e) { toast.error(`发邀请失败：${(e as Error).message}`); }
     setBusy(false);
   };
 
   const recopy = async (p: Pending) => {
+    let r;
     try {
-      const r = await post(`/local/v1/pairing/${p.id}/copy`);
+      r = await post(`/local/v1/pairing/${p.id}/copy`);
+    } catch (e) { toast.error((e as Error).message); load(); return; }
+    try {
       await navigator.clipboard.writeText(r.copy_text);
       toast.success("接入提示词已重新复制");
-    } catch (e) { toast.error((e as Error).message); load(); }
+    } catch {
+      toast.error("没复制上（剪贴板被拦），点页面任意处让窗口获得焦点，再点一次「重新复制接入提示词」");
+    }
   };
 
   const cancelInvite = async (p: Pending) => {
@@ -251,12 +262,17 @@ export default function Accounts() {
 
   const copyAccessKey = async (a: Account, reset = false) => {
     if (reset && !(await confirm({ key: "reset-key", title: `重置「${a.name}」的接入密钥？`, description: "旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。", confirmLabel: "重置", destructive: true }))) return;
+    let r;
     try {
-      const r = await post(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
+      r = await post(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
+    } catch (e) { toast.error((e as Error).message); load(); return; }
+    try {
       await navigator.clipboard.writeText(r.access_key);
       toast.success("接入密钥已复制，粘贴到 Muse 弹出的连接卡里");
-      load();
-    } catch (e) { toast.error((e as Error).message); load(); }
+    } catch {
+      toast.error("接入密钥没复制上（剪贴板被拦），点页面任意处让窗口获得焦点，再点一次「复制接入密钥」");
+    }
+    load();
   };
 
   const empty = accounts !== null && accounts.length === 0 && pending.length === 0;

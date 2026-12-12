@@ -79,5 +79,7 @@
 
 ## 版本
 
-语义化版本，记录见 [CHANGELOG.md](CHANGELOG.md)；版本号统一在
-`version.txt`、`web/package.json` 与 `internal/config`。
+语义化版本，记录见 [CHANGELOG.md](CHANGELOG.md)；版本号以根目录
+`version.txt` 为唯一来源，构建时注入二进制（`internal/config.Version`
+无硬编码副本），`web/package.json` 与它保持一致（有守门测试盯着，
+不一致测试会红）。
