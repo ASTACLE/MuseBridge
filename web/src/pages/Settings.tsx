@@ -65,7 +65,7 @@ export default function Settings() {
   ];
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <Card>
         <CardContent className="flex flex-col pt-4">
           {rows.map(([k, v]) => (

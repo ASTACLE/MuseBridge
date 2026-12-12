@@ -68,7 +68,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         }}
       >
         <DialogContent showCloseButton={false} className="gap-0 p-0 sm:max-w-sm">
-          <DialogHeader className="flex-row items-start gap-3 px-5 pt-5 pb-1">
+          <DialogHeader className="flex-row items-start gap-3 px-6 pt-6 pb-1">
             <span
               className={
                 opts?.destructive
@@ -87,14 +87,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               )}
             </div>
           </DialogHeader>
-          <label className="flex cursor-pointer items-center gap-2 px-5 pt-3 pb-1 text-sm text-muted-foreground select-none">
+          <label className="flex cursor-pointer items-center gap-2 px-6 pt-3 pb-1 text-sm text-muted-foreground select-none">
             <Checkbox
               checked={dontAsk}
               onCheckedChange={(v) => setDontAsk(v === true)}
             />
             下次不要再提示
           </label>
-          <DialogFooter className="px-5 pt-3 pb-5">
+          <DialogFooter className="px-6 pt-3 pb-6">
             <Button variant="outline" onClick={() => settle(false)}>
               取消
             </Button>
