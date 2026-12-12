@@ -142,10 +142,17 @@ if ($toStop.Count -gt 0) {
     Write-Host ("stopping pid " + (($toStop | ForEach-Object { $_.Id }) -join ','))
     $toStop | Stop-Process -Force
     foreach ($proc in $toStop) {
-        # Wait-Process throws if the process already exited.
-        try { Wait-Process -Id $proc.Id -Timeout 15 } catch { }
-        if (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) {
-            throw "musebridge pid $($proc.Id) did not exit within 15s"
+        # Poll fresh process objects; Wait-Process/Get-Process on the
+        # cached object can keep reporting a dead pid as alive.
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            if (-not (Get-Process musebridge -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Id -eq $proc.Id })) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if (Get-Process musebridge -ErrorAction SilentlyContinue |
+                Where-Object { $_.Id -eq $proc.Id }) {
+            throw "musebridge pid $($proc.Id) did not exit within 30s"
         }
     }
     Start-Sleep -Seconds 1
