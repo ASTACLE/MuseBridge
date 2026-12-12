@@ -226,9 +226,12 @@ export function TaskCard({
               switch (item.kind) {
                 case "narration":
                   return (
-                    <p key={item.key} className="py-1 text-sm leading-relaxed">
-                      {item.text}
-                    </p>
+                    <div key={item.key} className="py-1">
+                      <p className="text-sm leading-relaxed">{item.text}</p>
+                      {item.detail && item.detail !== item.text && (
+                        <p className="text-xs leading-relaxed text-muted-foreground">目的：{item.detail}</p>
+                      )}
+                    </div>
                   );
                 case "directive":
                   return (

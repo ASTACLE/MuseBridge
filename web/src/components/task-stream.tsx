@@ -49,7 +49,7 @@ const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
 };
 
 type StreamItem =
-  | { kind: "narration"; key: string; text: string; at: string }
+  | { kind: "narration"; key: string; text: string; detail?: string; at: string }
   | { kind: "directive"; key: string; text: string; at: string }
   | { kind: "blocked"; key: string; e: ActivityEvent; count: number }
   | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
@@ -59,7 +59,7 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
   const items: StreamItem[] = [];
   for (const e of chronological) {
     if (e.tool === "report") {
-      items.push({ kind: "narration", key: String(e.id), text: e.target, at: e.at });
+      items.push({ kind: "narration", key: String(e.id), text: e.target, detail: e.detail, at: e.at });
       continue;
     }
     if (e.category === "directive" || e.tool === "directive") {
@@ -93,7 +93,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
             e.status === "ok" ? "bg-ok" : e.status === "running" ? "bg-primary animate-pulse" : "bg-bad",
           )}
         />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground" title={e.detail || e.target}>
+        <span className="min-w-0 flex-1 font-mono text-xs break-all text-muted-foreground" title={e.detail || e.target}>
           {e.target}
           {e.detail ? ` · ${e.detail}` : ""}
         </span>
@@ -117,7 +117,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
 
 export function GroupLine({ category, events }: { category: string; events: ActivityEvent[] }) {
   const runningCmd = category === "command" && events.some((e) => e.status === "running");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true); // detailed by default, click to fold
   const shown = open || runningCmd;
   const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
   const running = events.some((e) => e.status === "running");
@@ -183,7 +183,7 @@ export function Changes({ task }: { task: TaskInfo }) {
   const confirm = useConfirm();
   const [changes, setChanges] = useState<TaskChange[] | null>(null);
   const [diff, setDiff] = useState("");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true); // detailed by default, click to fold
   const [openFile, setOpenFile] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");

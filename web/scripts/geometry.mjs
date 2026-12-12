@@ -46,6 +46,7 @@ const mocks = {
     reports: [{ token_id: "tok-demo", project: "示例项目", progress: 50, doing: "正在落地改动", purpose: "视觉回归", at: iso(1) }],
     tasks: [task],
     events: [
+      { id: 0, at: iso(5), token_id: "tok-demo", tool: "report", target: "正在落地改动：改任务页布局", detail: "让反馈流一眼看清在做什么、为什么做", duration_ms: 0, status: "ok", task_id: "t-demo" },
       { id: 1, at: iso(3), token_id: "tok-demo", tool: "read", target: "DESIGN.md", duration_ms: 40, status: "ok", task_id: "t-demo", category: "read" },
       { id: 2, at: iso(2), token_id: "tok-demo", tool: "write", target: "web/src/index.css", duration_ms: 80, status: "ok", task_id: "t-demo", category: "write", lines_added: 3, lines_removed: 1 },
       { id: 3, at: iso(1), token_id: "tok-demo", tool: "exec", target: "npm run build", duration_ms: 900, status: "ok", task_id: "t-demo", category: "exec" },
@@ -239,6 +240,36 @@ for (const v of VARIANTS) {
       writeFileSync(join(process.env.MB_SHOT_DIR, `${name}.png`), Buffer.from(shot.data, "base64"));
     }
   }
+}
+// ---------- task tabs collapse/expand interaction ----------
+await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await page("Page.navigate", { url: `${origin}/?v=collapse#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const clickText = async (text) => {
+  const res = await page("Runtime.evaluate", {
+    expression: `(() => { const b=[...document.querySelectorAll("button")].find(x=>x.textContent.includes(${JSON.stringify(text)})); if(!b) return false; b.click(); return true; })()`,
+    returnByValue: true,
+  });
+  await new Promise((r) => setTimeout(r, 400));
+  return res.result.value;
+};
+const hasTabs = async () => {
+  const res = await page("Runtime.evaluate", { expression: `!!document.querySelector("#mb-task-tabs")`, returnByValue: true });
+  return res.result.value;
+};
+if (!(await clickText("折叠标签")) || (await hasTabs())) { failures++; console.log("geometry FAIL tasks-collapse: tabs still visible"); }
+else {
+  const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
+  const bad = res.result.value || [];
+  if (bad.length) { failures++; console.log(`geometry FAIL tasks-narrow-collapsed: ${bad.join("; ")}`); }
+  else console.log("geometry OK tasks-narrow-collapsed");
+  if (process.env.MB_SHOT_DIR) {
+    const shot = await page("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(process.env.MB_SHOT_DIR, "tasks-narrow-collapsed.png"), Buffer.from(shot.data, "base64"));
+  }
+  if (!(await clickText("共 1 个")) || !(await hasTabs())) { failures++; console.log("geometry FAIL tasks-expand: tabs not back"); }
+  else console.log("geometry OK tasks-expand");
 }
 ws.close();
 proc.kill();

@@ -144,7 +144,7 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		if task.Status == activity.TaskStopped {
 			out["task_stopped"] = true
 		}
-		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok"})
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
 	case len(req.Plan) > 0 || req.Workspace != "":
 		task := s.act.StartTask(tok.ID, req.Project, req.Workspace, req.Plan, req.Doing, req.Purpose)
 		if req.Finish {
@@ -162,10 +162,10 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		if task.Warning != "" {
 			out["warning"] = task.Warning
 		}
-		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: "task started"})
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
 	default:
 		out["hint"] = "还没领任务：下一步 POST /api/v1/report 报计划 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"} 拿到 task_id，写/执行调用带 task_id 重试"
-		s.act.Record(activity.Event{TokenID: tok.ID, Tool: "report", Target: req.Doing, Status: "ok"})
+		s.act.Record(activity.Event{TokenID: tok.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
 	}
 	s.auditLog(tok.ID, audit.OpReport, req.Project+" "+req.Doing, "ok")
 	writeJSON(w, http.StatusOK, out)
