@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDownIcon, ChevronUpIcon, Trash2Icon, XIcon } from "lucide-react";
+import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
 import { TaskCard, useNow } from "@/components/task-card";
@@ -63,16 +63,6 @@ export default function Tasks() {
   const events = activity?.events ?? [];
   const [selected, setSelected] = useState<string>("");
   const [seen, setSeen] = useState<Record<string, string>>({});
-  // Top task tabs can fold away to give the feedback stream room;
-  // the choice sticks across reloads. Collapsed still shows the
-  // current task on a slim strip so context is never lost.
-  const [tabsCollapsed, setTabsCollapsed] = useState<boolean>(() => {
-    try { return localStorage.getItem("mb-task-tabs-collapsed") === "1"; } catch { return false; }
-  });
-  const toggleTabs = () => setTabsCollapsed((v) => {
-    try { localStorage.setItem("mb-task-tabs-collapsed", v ? "0" : "1"); } catch { /* private mode */ }
-    return !v;
-  });
   // Pin the selection once tasks first appear; new activity in
   // another task must not steal the view, it only gets an unread dot.
   // Adjusting state during render (React's recommended pattern for
@@ -116,14 +106,8 @@ export default function Tasks() {
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <h1 className="text-xl font-semibold">任务</h1>
         {waiting > 0 && <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">等你确认 {waiting}</span>}
-        <Button variant="ghost" size="sm" className="ml-auto rounded-full text-muted-foreground"
-          aria-expanded={!tabsCollapsed} aria-controls="mb-task-tabs"
-          title={tabsCollapsed ? "展开任务标签" : "折叠任务标签"} onClick={toggleTabs}>
-          {tabsCollapsed ? <ChevronDownIcon className="size-4" /> : <ChevronUpIcon className="size-4" />}
-          {tabsCollapsed ? `展开标签（${tasks.length}）` : "折叠标签"}
-        </Button>
         {finished.length > 0 && (
-          <Button variant="outline" size="sm" className="rounded-full text-muted-foreground shadow-none"
+          <Button variant="outline" size="sm" className="ml-auto rounded-full text-muted-foreground shadow-none"
             onClick={async () => {
               if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
               try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
@@ -135,30 +119,31 @@ export default function Tasks() {
         )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {tabsCollapsed && current ? (
-          <button type="button" onClick={toggleTabs} aria-expanded={false} aria-controls="mb-task-tabs"
-            title="展开任务标签"
-            className="flex shrink-0 items-center gap-2 self-start rounded-full bg-secondary px-3 py-2 text-sm">
-            <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[current.status])} />
-            <span className="max-w-64 truncate font-medium">{taskLabel(current)}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[current.status]}</span>
-            <span className="shrink-0 text-xs text-muted-foreground">共 {tasks.length} 个</span>
-            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
-          </button>
-        ) : (
-        <nav id="mb-task-tabs" aria-label="任务列表" className="mb-task-list flex shrink-0 gap-1 overflow-x-auto pb-1">
+        {/* Circle fold (Xiaowen's original, restored 2026-12-13):
+            current task expands to a full-name pill, every other
+            task folds to a small ball; hover a ball for its name,
+            click to switch. No scrollbar, no overflow menu. */}
+        <nav id="mb-task-tabs" aria-label="任务列表" className="mb-task-list flex shrink-0 flex-wrap items-center gap-2">
           {tasks.map((t) => {
             const active = current?.id === t.id;
-            return (
-              <div key={t.id} className={cn("group flex shrink-0 items-center gap-1 rounded-full pr-1", active ? "bg-secondary" : "hover:bg-muted/60")}>
-                <button onClick={() => setSelected(t.id)} aria-current={active ? "true" : undefined}
+            if (!active) {
+              return (
+                <button key={t.id} onClick={() => setSelected(t.id)}
+                  aria-label={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
                   title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
-                  className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm">
-                  <span className="relative shrink-0">
-                    <span className={cn("block size-2 rounded-full", STATUS_DOT[t.status])} />
-                    {unread(t) && <span className="absolute -top-1 -right-1 size-1.5 rounded-full bg-primary ring-1 ring-background" />}
-                  </span>
-                  <span className={cn("whitespace-nowrap", active && "font-medium")}>{taskLabel(t)}</span>
+                  className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-secondary">
+                  <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
+                  {unread(t) && <span className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background" />}
+                </button>
+              );
+            }
+            return (
+              <div key={t.id} className="flex min-w-0 items-center gap-1 rounded-full bg-secondary pr-1">
+                <button onClick={() => setSelected(t.id)} aria-current="true"
+                  title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
+                  className="flex min-w-0 items-center gap-2 px-3 py-2 text-left text-sm">
+                  <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[t.status])} />
+                  <span className="truncate font-medium">{taskLabel(t)}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[t.status]}</span>
                 </button>
                 {deletable(t) && (
@@ -171,7 +156,6 @@ export default function Tasks() {
             );
           })}
         </nav>
-        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {current && (
             <TaskCard key={current.id} task={current} now={now}

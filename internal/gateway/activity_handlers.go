@@ -52,6 +52,9 @@ type reportRequest struct {
 	Waiting       *bool  `json:"waiting"`
 	WaitingReason string `json:"waiting_reason"`
 	Status        string `json:"status"` // alias: "waiting" also marks the wait
+	// Actions: concrete tool actions since last report; VM-local
+	// work never passes the gateway, each becomes a stream line.
+	Actions []string `json:"actions"`
 }
 
 // reportHandler answers POST /api/v1/report. Three shapes:
@@ -166,6 +169,15 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	default:
 		out["hint"] = "还没领任务：下一步 POST /api/v1/report 报计划 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"} 拿到 task_id，写/执行调用带 task_id 重试"
 		s.act.Record(activity.Event{TokenID: tok.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
+	}
+	for i, a := range req.Actions {
+		if i >= 20 {
+			break
+		}
+		if a = strings.TrimSpace(a); a != "" {
+			tid, _ := out["task_id"].(string)
+			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: tid, Tool: "action", Target: a, Status: "ok", Category: "action"})
+		}
 	}
 	s.auditLog(tok.ID, audit.OpReport, req.Project+" "+req.Doing, "ok")
 	writeJSON(w, http.StatusOK, out)

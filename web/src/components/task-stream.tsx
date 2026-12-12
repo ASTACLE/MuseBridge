@@ -38,6 +38,7 @@ const SUMMARY: Record<string, (n: number) => string> = {
   write: (n) => `已写入 ${n} 个文件`,
   command: (n) => `已运行 ${n} 条命令`,
   other: (n) => `已调用 ${n} 个工具`,
+  action: (n) => `已做 ${n} 个动作`,
 };
 
 const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
@@ -46,6 +47,7 @@ const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
   write: FilePenIcon,
   command: TerminalIcon,
   other: WrenchIcon,
+  action: WrenchIcon,
 };
 
 type StreamItem =
@@ -93,8 +95,9 @@ function EventDetail({ e }: { e: ActivityEvent }) {
             e.status === "ok" ? "bg-ok" : e.status === "running" ? "bg-primary animate-pulse" : "bg-bad",
           )}
         />
-        <span className="min-w-0 flex-1 font-mono text-xs break-all text-muted-foreground" title={e.detail || e.target}>
-          {e.target}
+        <span className="min-w-0 flex-1 text-xs break-all text-muted-foreground" title={e.detail || e.target}>
+          <span className="font-medium text-foreground/70">{TOOL_CN[e.tool] ?? e.tool}</span>{" "}
+          <span className="font-mono">{e.target}</span>
           {e.detail ? ` · ${e.detail}` : ""}
         </span>
         {(e.lines_added || e.lines_removed) ? (
@@ -129,10 +132,10 @@ export function GroupLine({ category, events }: { category: string; events: Acti
   return (
     <div>
       <button
-        className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm text-foreground/70 hover:bg-muted/50"
+        className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm text-muted-foreground hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
       >
-        <Icon className="size-4 shrink-0" />
+        <Icon className="size-3.5 shrink-0" />
         <span className={cn(running && "text-foreground")}>{label}</span>
         {totalBytes > 0 && <span className="text-xs tabular-nums text-muted-foreground">传输 {formatBytes(totalBytes)}{totalMs > 0 ? ` · ${formatBytes(totalBytes / (totalMs / 1000))}/s` : ""}{running ? " · 传输中" : ""}</span>}
         <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
@@ -150,7 +153,7 @@ export function GroupLine({ category, events }: { category: string; events: Acti
 
 const TOOL_CN: Record<string, string> = {
   write: "写入文件", mkdir: "建目录", exec: "运行命令",
-  read: "读取文件", list: "列目录", search: "搜索",
+  read: "读取文件", list: "列目录", search: "搜索", action: "动作", report: "汇报",
 };
 
 export function blockedText(e: ActivityEvent): string {
@@ -247,7 +250,7 @@ export function Changes({ task }: { task: TaskInfo }) {
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <button
-          className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm text-muted-foreground hover:bg-muted/50"
+          className="inline-flex items-center gap-2 rounded-md px-1 py-1 text-sm text-muted-foreground hover:bg-muted/50"
           onClick={() => { setOpen((v) => !v); if (!open) void load(); }}
         >
           <FilePenIcon className="size-3.5" />

@@ -81,15 +81,8 @@ export function TaskCard({
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
   const elapsedWord = elapsed(task, endMs);
   const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
-  const progress = task.plan.length > 0 && (
-    <div className="flex gap-1">
-      {task.plan.map((step, i) => (
-        <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
-      ))}
-    </div>
-  );
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
-    <li key={i} className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-sm leading-5", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
+    <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-5", step.status === "in_progress" && "font-medium")}>
       {step.status === "done" ? (
         <CheckIcon className="size-3.5 shrink-0 text-ok" />
       ) : step.status === "in_progress" ? (
@@ -97,7 +90,7 @@ export function TaskCard({
       ) : (
         <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
       )}
-      <span className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
+      <span className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground")}>{step.title}</span>
       {step.status === "in_progress" && <span className="ml-auto shrink-0 text-xs text-primary">当前步</span>}
     </li>
   );
@@ -138,7 +131,7 @@ export function TaskCard({
           onClick={toggleCollapsed}
           title="展开计划"
           aria-expanded={false}
-          className="flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2 text-left shadow-card hover:bg-muted/40"
+          className="flex shrink-0 flex-col gap-1 px-1 py-1 text-left"
         >
           <span className="flex w-full items-center gap-3">
             <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
@@ -149,26 +142,19 @@ export function TaskCard({
               <span className="block truncate text-xs text-muted-foreground">{projectName}</span>
             </span>
             {task.plan.length > 0 && (
-              <span className="shrink-0 rounded-full bg-background px-2 py-1 text-xs font-medium tabular-nums">
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                 {doneCount}/{task.plan.length} 步
               </span>
             )}
             <span className="mb-plan-elapsed shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           </span>
-          {task.plan.length > 0 && (
-            <span className="flex w-full gap-1">
-              {task.plan.map((step, i) => (
-                <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
-              ))}
-            </span>
-          )}
         </button>
       ) : (
-        <div className="flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2 shadow-card">
+        <div className="flex shrink-0 flex-col gap-1 border-b pb-2">
           <div className="flex items-center gap-2">
             <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
-            <span className="shrink-0 text-sm font-semibold tabular-nums">{elapsedWord}</span>
+            <span className="shrink-0 text-sm text-muted-foreground tabular-nums">已处理 {elapsedWord}</span>
             <span className="min-w-0 flex-1 truncate text-sm text-foreground/70">{projectName}</span>
             <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
               {task.status === "running" && `最后活动 ${timeAgo(task.last_activity_at)}`}
@@ -182,7 +168,6 @@ export function TaskCard({
           {silent && (
             <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
           )}
-          {progress}
           {(task.directives?.length ?? 0) > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{task.directives![task.directives!.length-1].text}</p>}
           {task.plan.length > 0 && (
             <ol className="flex flex-col">

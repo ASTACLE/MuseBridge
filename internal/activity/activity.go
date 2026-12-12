@@ -330,6 +330,29 @@ func (s *Store) Record(e Event) int64 {
 	if e.Category == "" {
 		e.Category = CategoryOf(e.Tool, e.Status)
 	}
+	// Read-only tool calls often carry no task_id; without this
+	// their events belong to no task and the feedback stream
+	// (which filters by task) never shows the tool details.
+	// Attach them to the token's latest still-active task.
+	if e.TaskID == "" && e.TokenID != "" {
+		var best *Task
+		for _, t := range s.tasks {
+			if t.TokenID != e.TokenID {
+				continue
+			}
+			switch t.Status {
+			case TaskRunning, TaskWaiting, TaskPaused:
+			default:
+				continue
+			}
+			if best == nil || t.LastActivityAt.After(best.LastActivityAt) {
+				best = t
+			}
+		}
+		if best != nil {
+			e.TaskID = best.ID
+		}
+	}
 	s.events = append(s.events, e)
 	if e.TaskID != "" {
 		if t, ok := s.tasks[e.TaskID]; ok {

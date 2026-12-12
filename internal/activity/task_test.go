@@ -108,6 +108,18 @@ func TestSnapshotCarriesTasksAndCategories(t *testing.T) {
 	}
 }
 
+func TestRecordWithoutTaskIDAttachesToCurrentTask(t *testing.T) {
+	s := NewStore(t.TempDir())
+	task := s.StartTask("tok1", "p", "w", []string{"a"}, "doing", "")
+	// Read-only calls often carry no task_id; the event must still
+	// land on the token's current task or the stream hides it.
+	s.Record(Event{TokenID: "tok1", Tool: "read", Target: "DESIGN.md", Status: "ok"})
+	snap := s.Snapshot(10)
+	if len(snap.Events) != 1 || snap.Events[0].TaskID != task.ID {
+		t.Fatalf("event not attached to current task: %+v", snap.Events)
+	}
+}
+
 func TestStalledSweepFreezesAndCleansTestTasks(t *testing.T) {
 	s := &Store{tasks: map[string]*Task{}, fileClaims: map[string]string{}}
 	real := s.StartTask("tok", "真实项目", "ws", []string{"第一步"}, "干活", "目的")
