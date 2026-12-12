@@ -29,7 +29,9 @@ func (s *Server) localEventsHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	ch, cancel := s.act.Subscribe()
 	defer cancel()
-	fmt.Fprintf(w, "event: version\ndata: %d\n\n", s.act.Version())
+	if _, err := fmt.Fprintf(w, "event: version\ndata: %d\n\n", s.act.Version()); err != nil {
+		return
+	}
 	fl.Flush()
 	beat := time.NewTicker(25 * time.Second)
 	defer beat.Stop()
@@ -38,10 +40,14 @@ func (s *Server) localEventsHandler(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case v := <-ch:
-			fmt.Fprintf(w, "event: version\ndata: %d\n\n", v)
+			if _, err := fmt.Fprintf(w, "event: version\ndata: %d\n\n", v); err != nil {
+				return
+			}
 			fl.Flush()
 		case <-beat.C:
-			fmt.Fprint(w, ": heartbeat\n\n")
+			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+				return
+			}
 			fl.Flush()
 		}
 	}

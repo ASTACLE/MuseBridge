@@ -73,6 +73,7 @@ func TestElevatedDecidePostOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer aud.Close() // Windows cannot remove the temp dir while audit.log is open
 	s := &Server{elev: elevated.NewStore(), audit: aud}
 	created, err := s.elev.Create(elevated.Request{Action: "service-start", Name: "Spooler", Purpose: "测试"})
 	if err != nil {
