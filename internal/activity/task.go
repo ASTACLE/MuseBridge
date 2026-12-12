@@ -94,6 +94,10 @@ type Task struct {
 	// until the agent updates the plan (2026-12-10).
 	CallsSincePlanUpdate int  `json:"calls_since_plan_update,omitempty"`
 	Reused               bool `json:"-"`
+	// Stall auto-recovery lease (phase 3).
+	RecoveryCount      int        `json:"recovery_count,omitempty"`
+	RecoveryLeaseUntil *time.Time `json:"recovery_lease_until,omitempty"`
+	RecoveryEscalated  bool       `json:"recovery_escalated,omitempty"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.

@@ -21,6 +21,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/health", healthHandler)
 	mux.HandleFunc("/api/v1/report", s.requireAuth(s.reportHandler))
 	mux.HandleFunc("/api/v1/roots", s.requireAuth(s.rootsHandler))
+	mux.HandleFunc("/api/v1/watchdog/tasks", s.requireAuth(s.watchdogTasksHandler))
+	mux.HandleFunc("/api/v1/watchdog/claim", s.requireAuth(s.watchdogClaimHandler))
 	mux.HandleFunc("/api/v1/list", s.requireOp(token.OpRead, "list", s.listHandler))
 	mux.HandleFunc("/api/v1/read", s.requireOp(token.OpRead, "read", s.readHandler))
 	mux.HandleFunc("/api/v1/write", s.requireOp(token.OpWrite, "write", s.writeHandler))
