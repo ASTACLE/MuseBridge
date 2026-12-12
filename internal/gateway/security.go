@@ -106,7 +106,7 @@ func (s *Server) securityGuard(next http.Handler) http.Handler {
 			if err != nil {
 				host = r.RemoteAddr
 			}
-			if ip := net.ParseIP(host); ip == nil || !(ip.IsLoopback() || s.linkPeer(ip)) {
+			if ip := net.ParseIP(host); ip == nil || (!ip.IsLoopback() && !s.linkPeer(ip)) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
 				return
 			}
