@@ -1,8 +1,9 @@
 // Design-system guard (DESIGN.md at repo root). Fails on off-scale values.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const src = new URL("../src", import.meta.url).pathname;
+const src = fileURLToPath(new URL("../src", import.meta.url));
 const rules = [
   [/text-\[\d+px\]/g, "arbitrary font size, use text-xs/sm/base/xl/display"],
   [/\b(?:amber|emerald|violet|rose|cyan|red|green|blue|yellow|orange|zinc|gray|slate|stone|neutral|pink|purple|indigo|teal|lime|sky|fuchsia)-\d{2,3}\b/g, "raw palette color, use semantic token"],
