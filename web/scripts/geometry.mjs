@@ -49,6 +49,11 @@ const mocks = {
       { ...task, id: "t-demo-2", project: "布局交互8项重做", status: "done", started_at: iso(30), last_activity_at: iso(20) },
       { ...task, id: "t-demo-3", project: "任务页Material重做", status: "done", started_at: iso(60), last_activity_at: iso(50) },
       { ...task, id: "t-demo-4", project: "顶部标签折叠换社区方案", status: "waiting", started_at: iso(90), last_activity_at: iso(80) },
+      { ...task, id: "t-demo-5", project: "圈圈折叠恢复", status: "done", started_at: iso(120), last_activity_at: iso(110) },
+      { ...task, id: "t-demo-6", project: "反馈流详细叙事", status: "done", started_at: iso(150), last_activity_at: iso(140) },
+      { ...task, id: "t-demo-7", project: "底部药丸改回", status: "done", started_at: iso(180), last_activity_at: iso(170) },
+      { ...task, id: "t-demo-8", project: "布局交互重做", status: "done", started_at: iso(210), last_activity_at: iso(200) },
+      { ...task, id: "t-demo-9", project: "任务页重做", status: "done", started_at: iso(240), last_activity_at: iso(230) },
     ],
     events: [
       { id: 0, at: iso(5), token_id: "tok-demo", tool: "report", target: "正在落地改动：改任务页布局", detail: "让反馈流一眼看清在做什么、为什么做", duration_ms: 0, status: "ok", task_id: "t-demo" },
@@ -247,9 +252,10 @@ for (const v of VARIANTS) {
   }
 }
 // ---------- task circle-fold interaction ----------
-// Current task expands to a full-name pill, others fold to balls;
-// click a ball to switch. No scrollbar, no overflow menu. Also
-// assert tool-action details render in the Codex-style stream.
+// Current task expands to a full-name pill, others fold to balls
+// on one row; whatever does not fit folds into the last blue
+// "+N" ball, which opens a detail list to pick from. No wrap,
+// no scrollbar. Also assert tool-action details render.
 await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
 await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 await page("Page.navigate", { url: `${origin}/?v=circle#tasks` });
@@ -273,6 +279,8 @@ const navState = await evalJson(`(() => {
     overflowX: cs.overflowX,
     scrollW: nav.scrollWidth, clientW: nav.clientWidth,
     balls: balls.length,
+    navH: nav.clientHeight,
+    more: (balls.find((b) => b.textContent.trim().startsWith("+")) || {}).textContent?.trim() || "",
     ballTitles: balls.map((b) => b.title),
     current: nav.querySelector('[aria-current="true"]')?.textContent.trim() || "",
     streamHasToolDetail: document.body.textContent.includes("读取文件") && document.body.textContent.includes("DESIGN.md"),
@@ -280,21 +288,25 @@ const navState = await evalJson(`(() => {
   };
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
-    navState.scrollW > navState.clientW + 1 || navState.balls !== 3 ||
+    navState.scrollW > navState.clientW + 1 || navState.navH > 44 || !navState.more ||
     !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {
   const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
   const bad = res.result.value || [];
   if (bad.length) { failures++; console.log(`geometry FAIL tasks-narrow-circle: ${bad.join("; ")}`); }
-  else console.log(`geometry OK tasks-narrow-circle (${navState.balls} balls, tool details visible)`);
+  else console.log(`geometry OK tasks-narrow-circle (${navState.balls} balls incl ${navState.more}, one row, tool details visible)`);
   await shot("tasks-narrow-circle.png");
-  const picked = await evalJson(`(() => { const nav=document.querySelector("#mb-task-tabs"); const ball=[...nav.querySelectorAll("button[aria-label]")].find((b)=>!b.getAttribute("aria-label").startsWith("删除")); if(!ball) return ""; const label=ball.title; ball.click(); return label; })()`);
+  const opened = await evalJson(`(() => { const nav=document.querySelector("#mb-task-tabs"); const more=[...nav.querySelectorAll("button")].find((b)=>b.textContent.trim().startsWith("+")); if(!more) return 0; more.click(); return 1; })()`);
   await new Promise((r) => setTimeout(r, 500));
-  const after = await evalJson(`(() => { const nav=document.querySelector("#mb-task-tabs"); const cur=nav?.querySelector('[aria-current="true"]'); return { current: cur?.textContent.trim() || "", balls: [...nav.querySelectorAll("button[aria-label]")].filter((b)=>!b.getAttribute("aria-label").startsWith("删除")).length }; })()`);
-  if (!picked || !after.current.includes(picked.split(" · ")[0]) || after.balls !== 3) {
-    failures++; console.log(`geometry FAIL tasks-circle-pick: picked=${picked} after=${JSON.stringify(after)}`);
-  } else console.log(`geometry OK tasks-circle-pick (current now: ${after.current})`);
+  const menuCount = await evalJson(`document.querySelectorAll('#mb-task-tabs [role="menuitem"]').length`);
+  await shot("tasks-narrow-more.png");
+  const picked = await evalJson(`(() => { const item=document.querySelector('#mb-task-tabs [role="menuitem"]'); if(!item) return ""; const label=item.textContent.trim(); item.click(); return label; })()`);
+  await new Promise((r) => setTimeout(r, 500));
+  const after = await evalJson(`(() => { const nav=document.querySelector("#mb-task-tabs"); const cur=nav?.querySelector('[aria-current="true"]'); return { current: cur?.textContent.trim() || "", navH: nav?.clientHeight || 0, menuOpen: !!nav?.querySelector('[role="menu"]') }; })()`);
+  if (!opened || menuCount < 2 || !picked || !after.current || after.navH > 44 || after.menuOpen) {
+    failures++; console.log(`geometry FAIL tasks-more-pick: opened=${opened} menu=${menuCount} picked=${picked} after=${JSON.stringify(after)}`);
+  } else console.log(`geometry OK tasks-more-pick (+N menu ${menuCount} items, current now: ${after.current})`);
   await shot("tasks-narrow-circle-picked.png");
 }
 ws.close();

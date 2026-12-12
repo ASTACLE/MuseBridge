@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
@@ -83,6 +83,71 @@ export default function Tasks() {
     seen[t.id] !== t.last_activity_at;
   const finished = tasks.filter((t) => t.status !== "running" && t.status !== "waiting");
 
+  /* +N overflow circle (Xiaowen 2026-12-13): the top row never
+   * wraps and never scrolls. The current task stays expanded as a
+   * pill, as many balls as fit stay visible, and everything that
+   * does not fit folds into the last blue "+N" ball; clicking it
+   * opens a detail list of the folded tasks. Running/waiting
+   * tasks keep their balls outside first, finished ones fold
+   * first. Capacity is measured from the real container and pill
+   * widths, so widening/narrowing the window re-folds live. */
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [navW, setNavW] = useState(0);
+  const [pillW, setPillW] = useState(320);
+  const hasTasks = tasks.length > 0;
+  const navRef = useRef<HTMLElement | null>(null);
+  const pillLabelRef = useRef<HTMLSpanElement | null>(null);
+  const pillStatusRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setNavW(el.clientWidth));
+    ro.observe(el);
+    setNavW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [hasTasks]);
+  useEffect(() => {
+    // Desired pill width from untruncated label (scrollWidth keeps
+    // the full text width even while visually truncated).
+    const label = pillLabelRef.current;
+    if (!label) return;
+    const status = pillStatusRef.current?.offsetWidth ?? 0;
+    const want = label.scrollWidth + status + 76;
+    if (Math.abs(want - pillW) > 2) setPillW(want);
+  }, [pillW, current?.id, current?.status]);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (!navRef.current?.contains(e.target as Node)) setMoreOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+  const BALL = 44; // 36px ball + 8px gap
+  const others = tasks
+    .filter((t) => t.id !== current?.id)
+    .sort((a, b) => {
+      const rank = (t: TaskInfo) =>
+        t.status === "waiting" || t.status === "running" ? 0 : 1;
+      return rank(a) - rank(b);
+    });
+  const pillCap = navW > 0 ? Math.min(pillW, Math.max(160, navW * 0.62)) : pillW;
+  const room = navW > 0 ? navW - pillCap - 8 : Number.POSITIVE_INFINITY;
+  const visibleCount =
+    others.length * BALL <= room
+      ? others.length
+      : Math.max(0, Math.floor((room - BALL) / BALL));
+  const visibleOthers = others.slice(0, visibleCount);
+  const hiddenOthers = others.slice(visibleCount);
+  if (moreOpen && hiddenOthers.length === 0) setMoreOpen(false);
+
   if (tasks.length === 0) {
     return (
       <Card><CardContent>
@@ -119,42 +184,72 @@ export default function Tasks() {
         )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {/* Circle fold (Xiaowen's original, restored 2026-12-13):
-            current task expands to a full-name pill, every other
-            task folds to a small ball; hover a ball for its name,
-            click to switch. No scrollbar, no overflow menu. */}
-        <nav id="mb-task-tabs" aria-label="任务列表" className="mb-task-list flex shrink-0 flex-wrap items-center gap-2">
-          {tasks.map((t) => {
-            const active = current?.id === t.id;
-            if (!active) {
-              return (
-                <button key={t.id} onClick={() => setSelected(t.id)}
-                  aria-label={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
-                  title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
-                  className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-secondary">
-                  <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
-                  {unread(t) && <span className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background" />}
+        {/* Circle fold + "+N" overflow (Xiaowen 2026-12-13):
+            current task expands to a full-name pill, other tasks
+            fold to balls on the same single row; whatever does
+            not fit folds into the last blue "+N" ball, which
+            opens a detail list. No wrap, no scrollbar. */}
+        <nav id="mb-task-tabs" aria-label="任务列表" ref={navRef}
+          className="mb-task-list relative flex shrink-0 flex-nowrap items-center gap-2">
+          {current && (
+            <div style={{ maxWidth: pillCap }}
+              className="flex min-w-0 shrink items-center gap-1 rounded-full bg-secondary pr-1">
+              <button onClick={() => setSelected(current.id)} aria-current="true"
+                title={`${taskLabel(current)} · ${STATUS_LABEL[current.status]}`}
+                className="flex min-w-0 items-center gap-2 px-3 py-2 text-left text-sm">
+                <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[current.status])} />
+                <span ref={pillLabelRef} className="truncate font-medium">{taskLabel(current)}</span>
+                <span ref={pillStatusRef} className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[current.status]}</span>
+              </button>
+              {deletable(current) && (
+                <button aria-label={`删除历史任务 ${taskLabel(current)}`} title="删除这个历史任务"
+                  className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive" onClick={() => void del(current)}>
+                  <XIcon className="size-3.5" />
                 </button>
-              );
-            }
-            return (
-              <div key={t.id} className="flex min-w-0 items-center gap-1 rounded-full bg-secondary pr-1">
-                <button onClick={() => setSelected(t.id)} aria-current="true"
-                  title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
-                  className="flex min-w-0 items-center gap-2 px-3 py-2 text-left text-sm">
-                  <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[t.status])} />
-                  <span className="truncate font-medium">{taskLabel(t)}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[t.status]}</span>
-                </button>
-                {deletable(t) && (
-                  <button aria-label={`删除历史任务 ${taskLabel(t)}`} title="删除这个历史任务"
-                    className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive" onClick={() => void del(t)}>
-                    <XIcon className="size-3.5" />
+              )}
+            </div>
+          )}
+          {visibleOthers.map((t) => (
+            <button key={t.id} onClick={() => setSelected(t.id)}
+              aria-label={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
+              title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-secondary">
+              <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
+              {unread(t) && <span className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background" />}
+            </button>
+          ))}
+          {hiddenOthers.length > 0 && (
+            <button onClick={() => setMoreOpen((v) => !v)}
+              aria-expanded={moreOpen} aria-haspopup="true"
+              aria-label={`还有 ${hiddenOthers.length} 个任务，点开看详情`}
+              title={`还有 ${hiddenOthers.length} 个任务`}
+              className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+              +{hiddenOthers.length}
+              {hiddenOthers.some(unread) && <span className="absolute top-0 right-0 size-2 rounded-full bg-warn ring-2 ring-background" />}
+            </button>
+          )}
+          {moreOpen && hiddenOthers.length > 0 && (
+            <div role="menu" aria-label="收起的任务"
+              className="absolute top-full right-0 left-0 z-20 mt-2 max-h-80 overflow-y-auto rounded-xl bg-popover p-2 text-popover-foreground shadow-panel">
+              {hiddenOthers.map((t) => (
+                <div key={t.id} className="flex items-center gap-1 rounded-lg hover:bg-muted">
+                  <button role="menuitem" onClick={() => { setSelected(t.id); setMoreOpen(false); }}
+                    className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm">
+                    <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[t.status])} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{taskLabel(t)}</span>
+                    {unread(t) && <span className="size-2 shrink-0 rounded-full bg-primary" />}
+                    <span className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[t.status]}</span>
                   </button>
-                )}
-              </div>
-            );
-          })}
+                  {deletable(t) && (
+                    <button aria-label={`删除历史任务 ${taskLabel(t)}`} title="删除这个历史任务"
+                      className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive" onClick={() => void del(t)}>
+                      <XIcon className="size-3.5" />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </nav>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {current && (

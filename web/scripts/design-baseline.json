@@ -104,8 +104,8 @@
    "reason": "log list row"
   },
   "pages/Tasks.tsx": {
-   "count": 4,
-   "reason": "task capsule / ball / icon buttons"
+   "count": 6,
+   "reason": "task capsule / ball / +N overflow ball / detail menu rows / icon buttons"
   },
   "pages/Tools.tsx": {
    "count": 1,
