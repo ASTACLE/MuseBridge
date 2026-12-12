@@ -393,6 +393,21 @@ if (!pillWide || pillWide.state !== "visible" || pillWide.opacity !== "1") {
 } else {
   console.log("geometry OK tasks-pill-wide (resident on wide screens)");
 }
+// Pill overflow menu manages auto-approve + workspace (restored).
+await evalJson(`(() => { document.querySelector('[aria-label="自动审批和工作区"]')?.click(); })()`);
+await new Promise((r) => setTimeout(r, 800));
+const menuText = await evalJson(`(() => document.querySelector("[data-mb-control-pill]")?.textContent ?? "")()`);
+await evalJson(`(() => { [...document.querySelectorAll("[data-mb-control-pill] button")].find((b) => b.textContent.includes("工作区："))?.click(); })()`);
+await new Promise((r) => setTimeout(r, 500));
+const menuText2 = await evalJson(`(() => document.querySelector("[data-mb-control-pill]")?.textContent ?? "")()`);
+await shot("tasks-wide-pill-menu.png");
+if (!menuText.includes("自动审批") || !menuText.includes("工作区：") ||
+    !menuText2.includes("全部项目") || !menuText2.includes("添加工作区")) {
+  failures++;
+  console.log(`geometry FAIL tasks-pill-menu: ${JSON.stringify({ menuText, menuText2 })}`);
+} else {
+  console.log("geometry OK tasks-pill-menu (auto-approve + workspace in pill overflow)");
+}
 ws.close();
 proc.kill();
 server.close();

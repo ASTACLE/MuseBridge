@@ -1,15 +1,20 @@
-import { useState } from "react";
-import { PauseIcon, PlayIcon, SquareIcon } from "lucide-react";
-import { controlTask, type TaskInfo } from "@/lib/api";
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
+  PauseIcon, PlayIcon, PlusIcon, SquareIcon,
+} from "lucide-react";
+import { controlTask, errorMessage, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 import { useNow } from "@/components/task-stream";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 
-/* Bottom control pill (original pill style chosen by the user):
- * one frosted pill holding status dot + word + clock, pause as a
- * quiet segment inside the same pill, stop as the accent button.
- * Global settings live in Settings (auto-approve) and Accounts
- * (workspace), not in this pill. */
+/* Bottom control pill: one frosted floating pill holding status
+ * dot + word + clock, pause as a quiet segment, stop as the accent
+ * button. The overflow menu (restored 2026-12-13 from the pre-
+ * layout-rework pill, commit cad99bd) manages auto-approve and the
+ * task account's workspace, applying immediately. */
 
 function clockElapsed(task: TaskInfo, toMs: number): string {
   let ms = toMs - new Date(task.started_at).getTime() - (task.paused_total_ms ?? 0);
@@ -25,20 +30,111 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [menu, setMenu] = useState(false);
+  const [wsOpen, setWsOpen] = useState(false);
+  const [auto, setAuto] = useState<boolean | null>(null);
+  const [roots, setRoots] = useState<string[]>([]);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [workspaceBase, setWorkspaceBase] = useState("");
+
+  const load = useCallback(() => {
+    fetch("/local/v1/settings").then((r) => r.json()).then((d) => setAuto(!!d.auto_continue)).catch(() => {});
+    fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
+      const a = (d.accounts ?? []).find((x: { id: string }) => x.id === task.token_id);
+      if (a) setRoots(a.roots ?? []);
+      if (d.workspace_base) setWorkspaceBase(d.workspace_base);
+    }).catch(() => {});
+    fetch("/local/v1/workspaces").then((r) => r.json()).then((d) => setFolders(d.folders ?? [])).catch(() => {});
+  }, [task.token_id]);
+  useEffect(() => { if (menu) load(); }, [menu, load]);
+
   if (["done", "stopped", "stalled", "closeable"].includes(task.status)) return null;
+
+  const post = async (url: string, body: unknown) => {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(await errorMessage(r));
+    return r.json().catch(() => ({}));
+  };
+  const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const act = async (action: "pause" | "resume" | "stop" | "approve-waiting") => {
     setBusy(true); setMsg("");
     try { await controlTask(task.id, action, ""); }
-    catch (err) { setMsg(err instanceof Error ? err.message : "操作失败"); }
+    catch (err) { flash(err instanceof Error ? err.message : "操作失败"); }
     finally { setBusy(false); }
   };
+  const toggleAuto = async () => {
+    const next = !auto;
+    try { await post("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
+    catch (e) { flash((e as Error).message); }
+  };
+  const setWorkspace = async (rel: string) => {
+    try {
+      await post(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
+      flash(rel ? `工作区已切到 ${rel}` : "工作区已切到全部项目");
+      setWsOpen(false); load();
+    } catch (e) { flash((e as Error).message); }
+  };
+  const pickFolder = async () => {
+    flash("已弹出文件夹选择框…");
+    try {
+      const d = await post("/local/v1/workspaces/pick", {});
+      if (d.cancelled) { flash("没选文件夹"); return; }
+      await setWorkspace(d.workspace ?? "");
+    } catch (e) { flash((e as Error).message); }
+  };
+  const rootLabel = roots.length === 0 ? "全部项目" : roots.map((r) => {
+    const norm = r.replace(/[\\/]+$/, "");
+    if (workspaceBase && norm.toLowerCase() === workspaceBase.replace(/[\\/]+$/, "").toLowerCase()) return "全部项目";
+    return norm.split(/[\\/]/).pop() || norm;
+  }).join("、");
+
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
   const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
   const accentBtn = "inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
+  const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
   return (
-    <div className="flex shrink-0 flex-col items-center gap-1 self-center">
+    <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
+      {menu && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
+          <div className="absolute right-0 bottom-full z-50 mb-2 w-64 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
+            <div className="flex items-center gap-2 px-3 py-2"
+              title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
+              <span className={cn("flex-1 text-sm", auto && "font-medium text-primary")}>
+                自动审批：{auto === null ? "…" : auto ? "开" : "关"}
+              </span>
+              <Switch aria-label="自动审批" checked={!!auto} onCheckedChange={() => void toggleAuto()} />
+            </div>
+            <Button type="button" variant="ghost" className={menuItem} onClick={() => setWsOpen(!wsOpen)}
+              title="它只能在选中的项目文件夹里干活">
+              <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0 flex-1 truncate">工作区：{rootLabel}</span>
+              <ChevronDownIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", wsOpen && "rotate-180")} />
+            </Button>
+            {wsOpen && (
+              <div className="max-h-56 overflow-auto border-t bg-muted/30 py-1">
+                <Button type="button" variant="ghost" className={menuItem} onClick={() => void setWorkspace("")}>
+                  <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="flex-1">全部项目</span>
+                  {rootLabel === "全部项目" && <CheckIcon className="size-4 text-primary" />}
+                </Button>
+                {folders.map((f) => (
+                  <Button key={f} type="button" variant="ghost" className={menuItem} onClick={() => void setWorkspace(f)} title={f}>
+                    <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{f}</span>
+                    {rootLabel === f && <CheckIcon className="size-4 shrink-0 text-primary" />}
+                  </Button>
+                ))}
+                <Button type="button" variant="ghost" className={menuItem} onClick={() => void pickFolder()}>
+                  <PlusIcon className="size-4 shrink-0" />添加工作区…
+                </Button>
+              </div>
+            )}
+            {msg && <p className="border-t px-3 py-2 text-xs text-muted-foreground">{msg}</p>}
+          </div>
+        </>
+      )}
       <div className="flex items-center gap-2 rounded-full border border-border bg-card/85 py-2 pr-2 pl-4 shadow-float backdrop-blur-xl">
         <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
         <span className="text-sm font-medium whitespace-nowrap tabular-nums">
@@ -68,8 +164,14 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             </button>
           </>
         )}
+        <Button type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
+          aria-expanded={menu}
+          onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); }}
+          className={cn("rounded-full", menu && "bg-muted text-foreground")}>
+          <MoreHorizontalIcon className="size-5" />
+        </Button>
       </div>
-      {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      {!menu && msg && <p className="text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
         <p className="text-xs text-warn">
           有 {task.directives!.length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
