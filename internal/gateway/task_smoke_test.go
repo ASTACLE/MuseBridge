@@ -72,7 +72,7 @@ func TestTaskFlowSmoke(t *testing.T) {
 		t.Fatalf("write with task_id still gate-refused: %d %v", code, out)
 	}
 	// Tick step 1, move to step 2, finish.
-	code, out = post("/api/v1/report", `{"task_id":"`+taskID+`","doing":"做第二步","done_step":1,"current_step":2}`)
+	code, out = post("/api/v1/report", `{"report_version":2,"task_id":"`+taskID+`","narrative":"我已经把第一步做完了，现在开始做第二步来验证打钩","actions":[{"verb":"已验证","object":"第一步","result":"通过"}],"done_step":1,"current_step":2}`)
 	if code != http.StatusOK {
 		t.Fatalf("step update: %d %v", code, out)
 	}

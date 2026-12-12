@@ -71,6 +71,22 @@ type Event struct {
 	Detail       string    `json:"detail,omitempty"`
 	JobID        string    `json:"job_id,omitempty"`
 	Output       string    `json:"output,omitempty"`
+	// Summary is set only on the explicit finish event; the
+	// frontend renders the completion block from it, never by
+	// guessing which narration was last.
+	Summary *FinishSummary `json:"summary,omitempty"`
+	// ReasonCode/NextStep structure blocked events so the UI
+	// never guesses the cause from substrings.
+	ReasonCode string `json:"reason_code,omitempty"`
+	NextStep   string `json:"next_step,omitempty"`
+}
+
+// FinishSummary is the structured completion report: conclusion,
+// verification evidence, changed files.
+type FinishSummary struct {
+	Conclusion string    `json:"conclusion"`
+	Evidence   []string  `json:"evidence"`
+	Files      *[]string `json:"files"`
 }
 
 // Settings persists mode + tool tiers in the data directory.
@@ -330,29 +346,10 @@ func (s *Store) Record(e Event) int64 {
 	if e.Category == "" {
 		e.Category = CategoryOf(e.Tool, e.Status)
 	}
-	// Read-only tool calls often carry no task_id; without this
-	// their events belong to no task and the feedback stream
-	// (which filters by task) never shows the tool details.
-	// Attach them to the token's latest still-active task.
-	if e.TaskID == "" && e.TokenID != "" {
-		var best *Task
-		for _, t := range s.tasks {
-			if t.TokenID != e.TokenID {
-				continue
-			}
-			switch t.Status {
-			case TaskRunning, TaskWaiting, TaskPaused:
-			default:
-				continue
-			}
-			if best == nil || t.LastActivityAt.After(best.LastActivityAt) {
-				best = t
-			}
-		}
-		if best != nil {
-			e.TaskID = best.ID
-		}
-	}
+	// No task_id guessing (2026-12-13): an event without an
+	// explicit task_id belongs to no task. Guessing the latest
+	// active task cross-wired parallel sessions; helpers inject
+	// the real task_id instead.
 	s.events = append(s.events, e)
 	if e.TaskID != "" {
 		if t, ok := s.tasks[e.TaskID]; ok {

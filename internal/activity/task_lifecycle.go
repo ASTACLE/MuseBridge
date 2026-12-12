@@ -347,3 +347,15 @@ func (s *Store) ClaimFile(taskID, path string) (owner string, ok bool) {
 // running anymore (agent finished without reporting, or died).
 // It is marked stalled and its clock freezes at last activity,
 // instead of showing fake "进行中" forever (2026-12-09).
+
+// SetTaskInstruction stores the user's original instruction once
+// (first non-empty wins, so later reports cannot rewrite it).
+func (s *Store) SetTaskInstruction(id, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if t, ok := s.tasks[id]; ok && t.Instruction == "" && text != "" {
+		t.Instruction = text
+		s.bumpLocked()
+		s.persistLocked()
+	}
+}

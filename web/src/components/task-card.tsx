@@ -199,32 +199,37 @@ export function TaskCard({
             {stream.length === 0 && (
               <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
             )}
-            {stream.map((item, itemIndex) => {
+            {stream.map((item) => {
               switch (item.kind) {
                 case "narration": {
                   const detail = item.detail && item.detail !== item.text && item.detail !== "task started" && !item.text.includes(item.detail)
                     ? item.detail
                     : "";
-                  const isSummary = task.status === "done" && itemIndex === stream.length - 1;
-                  if (isSummary) {
-                    return (
-                      <div key={item.key} className="my-3 rounded-xl bg-card px-4 py-3 shadow-card">
-                        <div className="flex items-center gap-2 text-sm font-semibold">
-                          <CheckIcon className="size-4 shrink-0 text-ok" />
-                          全部完成
-                        </div>
-                        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                          {item.text}
-                          {detail && <span> {detail}</span>}
-                        </p>
-                      </div>
-                    );
-                  }
                   return (
                     <p key={item.key} className="py-1 text-sm leading-relaxed">
                       {item.text}
                       {detail && <span className="text-muted-foreground"> {detail}</span>}
                     </p>
+                  );
+                }
+                case "finish": {
+                  const sum = item.e.summary;
+                  return (
+                    <div key={item.key} className="my-3 rounded-xl bg-card px-4 py-3 shadow-card">
+                      <div className="flex items-center gap-2 text-sm font-semibold">
+                        <CheckIcon className="size-4 shrink-0 text-ok" />
+                        全部完成
+                      </div>
+                      <p className="mt-1 text-sm leading-relaxed">{sum?.conclusion || item.e.target}</p>
+                      {sum && sum.evidence.length > 0 && (
+                        <ul className="mt-1 flex flex-col gap-1 text-sm text-muted-foreground">
+                          {sum.evidence.map((ev) => <li key={ev}>验证：{ev}</li>)}
+                        </ul>
+                      )}
+                      {sum && sum.files.length > 0 && (
+                        <p className="mt-1 text-xs break-all text-muted-foreground">改动文件：{sum.files.join("、")}</p>
+                      )}
+                    </div>
                   );
                 }
                 case "directive":

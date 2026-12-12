@@ -60,9 +60,11 @@ type Task struct {
 	Plan        []PlanStep `json:"plan"`
 	CurrentStep int        `json:"current_step"` // 1-based, 0 = none
 	Doing       string     `json:"doing"`
-	Purpose     string     `json:"purpose"`
-	Status      string     `json:"status"` // running | paused | done | stopped | stalled | waiting
-	Waiting     string     `json:"waiting,omitempty"`
+	// Instruction is the user's original words, the stream anchor.
+	Instruction string `json:"instruction,omitempty"`
+	Purpose     string `json:"purpose"`
+	Status      string `json:"status"` // running | paused | done | stopped | stalled | waiting
+	Waiting     string `json:"waiting,omitempty"`
 	// WaitingReason: why the agent is waiting for confirmation,
 	// in plain Chinese, shown in the task-page banner.
 	WaitingReason string `json:"waiting_reason,omitempty"`

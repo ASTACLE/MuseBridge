@@ -78,6 +78,7 @@ export interface TaskInfo {
   purpose: string;
   status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable" | "waiting";
   directives?: { text: string; at: string }[];
+  instruction?: string;
   waiting?: string;
   waiting_reason?: string;
   waiting_since?: string;
@@ -110,6 +111,9 @@ export interface ActivityEvent {
   detail?: string;
   job_id?: string;
   output?: string;
+  summary?: { conclusion: string; evidence: string[]; files: string[] };
+  reason_code?: string;
+  next_step?: string;
 }
 
 export interface ActivitySnapshot {

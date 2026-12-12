@@ -84,6 +84,7 @@ function durationWord(ms: number): string {
 type StreamItem =
   | { kind: "narration"; key: string; text: string; detail?: string; at: string }
   | { kind: "directive"; key: string; text: string; at: string }
+  | { kind: "finish"; key: string; e: ActivityEvent; at: string }
   | { kind: "blocked"; key: string; e: ActivityEvent; count: number }
   | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
 
@@ -91,6 +92,10 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
   const chronological = [...events].sort((a, b) => a.id - b.id);
   const items: StreamItem[] = [];
   for (const e of chronological) {
+    if (e.category === "finish" || e.tool === "finish") {
+      items.push({ kind: "finish", key: String(e.id), e, at: e.at });
+      continue;
+    }
     if (e.tool === "report") {
       items.push({ kind: "narration", key: String(e.id), text: e.target, detail: e.detail, at: e.at });
       continue;

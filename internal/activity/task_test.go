@@ -108,15 +108,16 @@ func TestSnapshotCarriesTasksAndCategories(t *testing.T) {
 	}
 }
 
-func TestRecordWithoutTaskIDAttachesToCurrentTask(t *testing.T) {
+func TestRecordWithoutTaskIDIsNotGuessed(t *testing.T) {
 	s := NewStore(t.TempDir())
 	task := s.StartTask("tok1", "p", "w", []string{"a"}, "doing", "")
-	// Read-only calls often carry no task_id; the event must still
-	// land on the token's current task or the stream hides it.
+	_ = task
+	// No guessing (2026-12-13): without task_id the event belongs
+	// to no task; helpers inject the real id instead.
 	s.Record(Event{TokenID: "tok1", Tool: "read", Target: "DESIGN.md", Status: "ok"})
 	snap := s.Snapshot(10)
-	if len(snap.Events) != 1 || snap.Events[0].TaskID != task.ID {
-		t.Fatalf("event not attached to current task: %+v", snap.Events)
+	if len(snap.Events) != 1 || snap.Events[0].TaskID == task.ID {
+		t.Fatalf("event without task_id must not be guessed: %+v", snap.Events)
 	}
 }
 

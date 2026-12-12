@@ -54,7 +54,17 @@ type reportRequest struct {
 	Status        string `json:"status"` // alias: "waiting" also marks the wait
 	// Actions: concrete tool actions since last report; VM-local
 	// work never passes the gateway, each becomes a stream line.
-	Actions []string `json:"actions"`
+	// v2 objects {verb,object,result}; legacy strings still parse.
+	Actions []reportAction `json:"actions"`
+	// Report v2 (2026-12-13): narrative is one human sentence
+	// (what + why); summary is required to finish.
+	ReportVersion int                     `json:"report_version"`
+	Narrative     string                  `json:"narrative"`
+	Summary       *activity.FinishSummary `json:"summary"`
+	// Instruction: the user's original words for this task,
+	// stored at creation as the stream anchor.
+	Instruction string `json:"instruction"`
+	upgradeHint string
 }
 
 // reportHandler answers POST /api/v1/report. Three shapes:
@@ -84,14 +94,29 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 			return
 		}
 	}
-	if strings.TrimSpace(req.Doing) == "" && !req.Finish {
+	if strings.TrimSpace(req.Doing) == "" && strings.TrimSpace(req.Narrative) == "" && !req.Finish {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error": "doing is required: say what you are doing right now",
 		})
 		return
 	}
+	var currentTask *activity.Task
+	if req.TaskID != "" {
+		if t, ok := s.act.TaskByID(req.TaskID); ok {
+			currentTask = &t
+		}
+	}
+	if msg, hint := validateReportV2(&req, currentTask); msg != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": msg})
+		return
+	} else {
+		req.upgradeHint = hint
+	}
 	if strings.TrimSpace(req.Project) == "" {
 		req.Project = strings.TrimSpace(req.Title)
+	}
+	if strings.TrimSpace(req.Doing) == "" {
+		req.Doing = req.Narrative
 	}
 	rep := s.act.SetReport(activity.Report{
 		TokenID: tok.ID, Project: req.Project, Progress: req.Progress,
@@ -147,7 +172,7 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		if task.Status == activity.TaskStopped {
 			out["task_stopped"] = true
 		}
-		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: reportText(&req), Status: "ok", Detail: req.Purpose})
 	case len(req.Plan) > 0 || req.Workspace != "":
 		task := s.act.StartTask(tok.ID, req.Project, req.Workspace, req.Plan, req.Doing, req.Purpose)
 		if req.Finish {
@@ -165,18 +190,31 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		if task.Warning != "" {
 			out["warning"] = task.Warning
 		}
-		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: reportText(&req), Status: "ok", Detail: req.Purpose})
 	default:
 		out["hint"] = "还没领任务：下一步 POST /api/v1/report 报计划 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"} 拿到 task_id，写/执行调用带 task_id 重试"
-		s.act.Record(activity.Event{TokenID: tok.ID, Tool: "report", Target: req.Doing, Status: "ok", Detail: req.Purpose})
+		s.act.Record(activity.Event{TokenID: tok.ID, Tool: "report", Target: reportText(&req), Status: "ok", Detail: req.Purpose})
+	}
+	if strings.TrimSpace(req.Instruction) != "" {
+		if tid, _ := out["task_id"].(string); tid != "" {
+			s.act.SetTaskInstruction(tid, strings.TrimSpace(req.Instruction))
+		}
+	}
+	if req.upgradeHint != "" {
+		out["upgrade_hint"] = req.upgradeHint
 	}
 	for i, a := range req.Actions {
 		if i >= 20 {
 			break
 		}
-		if a = strings.TrimSpace(a); a != "" {
+		if text := a.text(); text != "" {
 			tid, _ := out["task_id"].(string)
-			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: tid, Tool: "action", Target: a, Status: "ok", Category: "action"})
+			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: tid, Tool: "action", Target: text, Status: "ok", Category: "action"})
+		}
+	}
+	if req.Finish {
+		if tid, _ := out["task_id"].(string); tid != "" {
+			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: tid, Tool: "finish", Target: req.Narrative, Status: "ok", Category: "finish", Summary: req.Summary})
 		}
 	}
 	s.auditLog(tok.ID, audit.OpReport, req.Project+" "+req.Doing, "ok")
