@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/ASTACLE/MuseBridge/internal/elevated"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os"
 	"os/exec"
 	"strconv"
@@ -39,6 +40,7 @@ func main() {
 	case "service-restart":
 		cmd = exec.Command("powershell", "-NoProfile", "-Command", "Restart-Service -Name $args[0]", r.Name)
 	}
+	procwin.Hide(cmd) // helper runs hidden; its children must not flash either
 	out, err := cmd.CombinedOutput()
 	fmt.Print(string(out))
 	if err != nil {

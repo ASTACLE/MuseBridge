@@ -3,6 +3,7 @@ package gateway
 import (
 	"encoding/json"
 	"github.com/ASTACLE/MuseBridge/internal/elevated"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"net/http"
 	"os"
 	"os/exec"
@@ -56,7 +57,9 @@ func (s *Server) runElevated(req elevated.Request) {
 	exe, _ := os.Executable()
 	helper := filepath.Join(filepath.Dir(exe), "musebridge-elevated.exe")
 	ps := "Start-Process -FilePath '" + helper + "' -ArgumentList '" + f + "' -Verb RunAs -Wait -WindowStyle Hidden"
-	out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).CombinedOutput()
+	cmd := exec.Command("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps)
+	procwin.Hide(cmd) // only the UAC prompt may show, never a console flash
+	out, err := cmd.CombinedOutput()
 	ok := err == nil
 	res := strings.TrimSpace(string(out))
 	if err != nil {

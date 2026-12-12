@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/activity"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 )
 
 // exec_diff.go: commands that edit files through a shell never
@@ -26,6 +27,7 @@ func gitSnapshot(dir string) map[string]gitFileStat {
 	}
 	run := func(args ...string) string {
 		cmd := exec.Command("git", args...)
+		procwin.Hide(cmd) // GUI parent has no console; unhidden git flashes a black window (6x per exec)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1")
 		data, err := cmd.Output()
