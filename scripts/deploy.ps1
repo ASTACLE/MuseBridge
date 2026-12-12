@@ -1,0 +1,245 @@
+# deploy.ps1: one-command local deploy of MuseBridge.
+#
+#   scripts\deploy.ps1
+#
+# Pipeline (fail-fast: the first failure stops the deploy and the
+# app is left stopped; fix the cause and re-run):
+#   1. preflight  - resolve paths/version, optional proxy
+#   2. stop       - stop the running musebridge.exe (only the one
+#                   under the deploy dirs; a musebridge running
+#                   from elsewhere aborts the deploy, because the
+#                   health check would otherwise pass against the
+#                   old instance on the same port)
+#   3. build      - scripts/build.ps1 (frontend + Go + package)
+#   4. deploy     - copy musebridge.exe + musebridge-launcher.exe
+#                   to BOTH the v03 root and the release runtime
+#                   dir (release/MuseBridge-<version>/)
+#   5. verify     - SHA256 of both copies must match the built exe
+#   6. restart    - scheduled task MuseBridge-Launch when present,
+#                   else start the release-dir exe directly
+#   7. health     - poll /api/v1/health until ok=true or timeout
+#
+# Paths are parameters so the same script works when the repo and
+# the running install are different directories:
+#   scripts\deploy.ps1 -DeployRoot D:\Workspace\Muse\MuseBridge-v03
+#
+# Proxy is opt-in, never hardcoded: pass -Proxy or set the
+# MUSEBRIDGE_PROXY environment variable, e.g.
+#   $env:MUSEBRIDGE_PROXY = "http://127.0.0.1:7890"
+#   scripts\deploy.ps1
+# With neither set, the inherited HTTP(S)_PROXY (if any) is used
+# as-is. Loopback is always added to NO_PROXY so the health check
+# never goes through a proxy.
+param(
+    # Repo checkout containing scripts/build.ps1. Default: the
+    # parent of this script's folder.
+    [string]$RepoRoot = "",
+    # v03 root the exes are deployed to. Default: same as RepoRoot.
+    [string]$DeployRoot = "",
+    # Release runtime dir. Default:
+    # <DeployRoot>\release\MuseBridge-<version from version.txt>
+    [string]$ReleaseDir = "",
+    # Optional proxy for the build's network calls.
+    [string]$Proxy = $env:MUSEBRIDGE_PROXY,
+    [string]$HealthUrl = "http://127.0.0.1:18080/api/v1/health",
+    [int]$HealthTimeoutSec = 60,
+    # Scheduled task that launches the app; empty string forces a
+    # direct Start-Process of the release-dir exe.
+    [string]$TaskName = "MuseBridge-Launch",
+    # Re-deploy the exes already built in RepoRoot (no rebuild).
+    [switch]$SkipBuild
+)
+
+$ErrorActionPreference = "Stop"
+
+function Step($msg) { Write-Host "==> $msg" }
+
+function Test-UnderDir($path, $dir) {
+    $p = [IO.Path]::GetFullPath($path)
+    $d = [IO.Path]::GetFullPath($dir).TrimEnd('\') + '\'
+    return $p.StartsWith($d, [StringComparison]::OrdinalIgnoreCase)
+}
+
+function Test-SamePath($a, $b) {
+    return [IO.Path]::GetFullPath($a) -ieq [IO.Path]::GetFullPath($b)
+}
+
+# True when some process holds the file open (copy would fail).
+function Test-FileLocked($path) {
+    if (-not (Test-Path $path)) { return $false }
+    try {
+        $fs = [IO.File]::Open($path, 'Open', 'ReadWrite', 'None')
+        $fs.Dispose()
+        return $false
+    } catch {
+        return $true
+    }
+}
+
+# --- 1. preflight -------------------------------------------------
+Step "preflight"
+if (-not $RepoRoot)   { $RepoRoot = Split-Path -Parent $PSScriptRoot }
+if (-not $DeployRoot) { $DeployRoot = $RepoRoot }
+$RepoRoot   = [IO.Path]::GetFullPath($RepoRoot)
+$DeployRoot = [IO.Path]::GetFullPath($DeployRoot)
+
+$buildScript = Join-Path $RepoRoot "scripts\build.ps1"
+if (-not (Test-Path $buildScript)) {
+    throw "build script not found: $buildScript (check -RepoRoot)"
+}
+$versionFile = Join-Path $RepoRoot "version.txt"
+if (-not (Test-Path $versionFile)) {
+    throw "version.txt not found: $versionFile (check -RepoRoot)"
+}
+$version = (Get-Content $versionFile -Raw).Trim()
+if (-not $ReleaseDir) {
+    $ReleaseDir = Join-Path $DeployRoot "release\MuseBridge-$version"
+}
+$ReleaseDir = [IO.Path]::GetFullPath($ReleaseDir)
+
+if ($Proxy) {
+    $env:HTTPS_PROXY = $Proxy
+    $env:HTTP_PROXY  = $Proxy
+    Write-Host "proxy: $Proxy"
+}
+# Health check (and any loopback call) must bypass the proxy.
+$noProxy = @($env:NO_PROXY -split ',' | Where-Object { $_ })
+foreach ($h in @('127.0.0.1', 'localhost')) {
+    if ($noProxy -notcontains $h) { $noProxy += $h }
+}
+$env:NO_PROXY = $noProxy -join ','
+
+$exeNames = @('musebridge.exe', 'musebridge-launcher.exe')
+Write-Host "version:    $version"
+Write-Host "repo root:  $RepoRoot"
+Write-Host "deploy to:  $DeployRoot"
+Write-Host "release dir: $ReleaseDir"
+
+# --- 2. stop the running instance ---------------------------------
+Step "stop running musebridge"
+# A locked launcher means a job is running through it; abort
+# before touching anything rather than half-deploying.
+foreach ($dir in @($DeployRoot, $ReleaseDir)) {
+    $launcher = Join-Path $dir 'musebridge-launcher.exe'
+    if (Test-FileLocked $launcher) {
+        throw "$launcher is in use (a job is running?); wait for it to finish and re-run"
+    }
+}
+$running = @(Get-Process musebridge -ErrorAction SilentlyContinue)
+$toStop = @()
+foreach ($proc in $running) {
+    $path = $proc.Path
+    if (-not $path) {
+        throw "musebridge pid $($proc.Id) is running but its path cannot be read (elevated?); close it manually and re-run"
+    }
+    if ((Test-UnderDir $path $DeployRoot) -or (Test-UnderDir $path $ReleaseDir) -or (Test-UnderDir $path $RepoRoot)) {
+        $toStop += $proc
+    } else {
+        throw "musebridge is running from $path, outside the deploy dirs; close that instance first (it would answer the health check instead of the new build)"
+    }
+}
+if ($toStop.Count -gt 0) {
+    Write-Host ("stopping pid " + (($toStop | ForEach-Object { $_.Id }) -join ','))
+    $toStop | Stop-Process -Force
+    foreach ($proc in $toStop) {
+        # Wait-Process throws if the process already exited.
+        try { Wait-Process -Id $proc.Id -Timeout 15 } catch { }
+        if (Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) {
+            throw "musebridge pid $($proc.Id) did not exit within 15s"
+        }
+    }
+    Start-Sleep -Seconds 1
+} else {
+    Write-Host "no running instance"
+}
+
+# --- 3. build -------------------------------------------------------
+if ($SkipBuild) {
+    Step "build skipped (-SkipBuild)"
+} else {
+    Step "build (scripts/build.ps1)"
+    Push-Location $RepoRoot
+    try {
+        & $buildScript
+    } finally {
+        Pop-Location
+    }
+}
+foreach ($name in $exeNames) {
+    $src = Join-Path $RepoRoot $name
+    if (-not (Test-Path $src)) {
+        throw "built exe missing: $src"
+    }
+}
+
+# --- 4. deploy to both places ---------------------------------------
+Step "deploy exes to v03 root + release dir"
+foreach ($dir in @($DeployRoot, $ReleaseDir)) {
+    if (-not (Test-Path $dir)) {
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    }
+    foreach ($name in $exeNames) {
+        $src = Join-Path $RepoRoot $name
+        $dst = Join-Path $dir $name
+        if (Test-SamePath $src $dst) {
+            Write-Host "already in place: $dst"
+        } else {
+            Copy-Item $src $dst -Force
+            Write-Host "copied: $dst"
+        }
+    }
+}
+
+# --- 5. hash verify ---------------------------------------------------
+Step "verify SHA256"
+foreach ($name in $exeNames) {
+    $srcHash = (Get-FileHash (Join-Path $RepoRoot $name) -Algorithm SHA256).Hash
+    foreach ($dir in @($DeployRoot, $ReleaseDir)) {
+        $dst = Join-Path $dir $name
+        $dstHash = (Get-FileHash $dst -Algorithm SHA256).Hash
+        if ($dstHash -ne $srcHash) {
+            throw "hash mismatch: $dst`n  built:    $srcHash`n  deployed: $dstHash"
+        }
+        Write-Host "ok $dst $dstHash"
+    }
+}
+
+# --- 6. restart -------------------------------------------------------
+Step "restart"
+$task = $null
+if ($TaskName) {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+}
+if ($task) {
+    Start-ScheduledTask -TaskName $TaskName
+    Write-Host "started scheduled task $TaskName"
+} else {
+    $exe = Join-Path $ReleaseDir 'musebridge.exe'
+    Start-Process -FilePath $exe -WorkingDirectory $ReleaseDir
+    Write-Host "started $exe"
+}
+
+# --- 7. health check ----------------------------------------------------
+Step "health check $HealthUrl (timeout ${HealthTimeoutSec}s)"
+$deadline = (Get-Date).AddSeconds($HealthTimeoutSec)
+$lastError = "no response yet"
+while ((Get-Date) -lt $deadline) {
+    try {
+        $r = Invoke-WebRequest -Uri $HealthUrl -TimeoutSec 5 -UseBasicParsing
+        if ($r.StatusCode -eq 200) {
+            $body = $r.Content | ConvertFrom-Json
+            if ($body.ok -eq $true) {
+                Write-Host "health ok: $($r.Content)"
+                Write-Host "deploy complete: $version -> $DeployRoot + $ReleaseDir"
+                return
+            }
+            $lastError = "health returned ok != true: $($r.Content)"
+        } else {
+            $lastError = "health returned HTTP $($r.StatusCode)"
+        }
+    } catch {
+        $lastError = $_.Exception.Message
+    }
+    Start-Sleep -Seconds 2
+}
+throw "health check failed after ${HealthTimeoutSec}s ($lastError); the new exe was deployed and started - check the musebridge process and its log"

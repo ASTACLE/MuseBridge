@@ -1,0 +1,104 @@
+name: release
+
+# Tag v* -> build the Windows package on windows-latest (same
+# scripts/build.ps1 as a local build), zip it with a SHA256
+# checksum file, and publish both as a GitHub Release.
+# The tag must match version.txt; bump version.txt (and the
+# version in internal/config, README, CHANGELOG) before tagging.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build + GitHub Release
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: tag must match version.txt
+        shell: pwsh
+        run: |
+          $version = (Get-Content version.txt -Raw).Trim()
+          if ($version -ne $env:GITHUB_REF_NAME) {
+            throw "tag $env:GITHUB_REF_NAME != version.txt $version; bump version.txt before tagging"
+          }
+          Write-Host "releasing $version"
+
+      # build.ps1 embeds the app icon with rsrc and expects it in
+      # %USERPROFILE%\go\bin (or on PATH).
+      - name: install rsrc (icon embedder)
+        shell: pwsh
+        run: |
+          go install github.com/akavel/rsrc@latest
+          if ($LASTEXITCODE -ne 0) { throw "go install rsrc failed ($LASTEXITCODE)" }
+
+      # Slim 1MCP bundle that build.ps1 packs into the package.
+      - name: bundle slim 1MCP
+        shell: pwsh
+        run: ./scripts/bundle-1mcp.ps1
+
+      # No proxy on the runner: build.ps1 only uses one when
+      # MUSEBRIDGE_PROXY is set, which it is not here.
+      - name: build package
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - name: zip + SHA256 checksum
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME
+          $pkg = "release/MuseBridge-$version"
+          if (-not (Test-Path "$pkg/musebridge.exe")) {
+            throw "package not assembled: $pkg/musebridge.exe missing"
+          }
+          $zip = "MuseBridge-$version-windows-amd64.zip"
+          Compress-Archive -Path $pkg -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+
+      - name: publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # gh release view is expected to fail when the release
+          # does not exist yet; judge by $LASTEXITCODE, not by
+          # pwsh's native-command error preference.
+          $PSNativeCommandUseErrorActionPreference = $false
+          $version = $env:GITHUB_REF_NAME
+          $zip = "MuseBridge-$version-windows-amd64.zip"
+          # Re-running a tag updates the assets instead of failing
+          # on "release already exists".
+          gh release view $version *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $version $zip SHA256SUMS.txt --clobber
+          } else {
+            gh release create $version $zip SHA256SUMS.txt `
+              --title "MuseBridge $version" `
+              --generate-notes
+          }
+          if ($LASTEXITCODE -ne 0) { throw "gh release failed ($LASTEXITCODE)" }

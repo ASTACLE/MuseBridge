@@ -42,6 +42,7 @@ avatars/
 
 # Evidence screenshots / temp files never enter the repo
 /docs/*.png
+web/tests/visual/output/
 /tmp/
 *.tsbuildinfo
 .env

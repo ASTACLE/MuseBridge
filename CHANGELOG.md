@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.8（2026-12-13）
+- P1 前端组件测试：Vitest+Testing Library 49 测（format 纯函数、Button/Badge/Switch），CI web 门加 test。
+- P1 发布自动化：scripts/deploy.ps1 一条命令构建→双处部署→哈希校验→重启→health；release.yml 打 tag 自动构建+SHA256+GitHub Release；build.ps1 代理改可选环境变量。
+- P1 仓库残留清理：视觉输出图归档、.gitignore 忽略输出目录。
+
 ## v0.4.7（2026-12-13）
 - 精简守门：CI 日常轻量（Go vet/全测+前端 design/lint/build），打 tag 才跑全量（Windows 全测、golangci-lint、govulncheck）；Dependabot 周更；lefthook 只做秒级快检查；ESLint 前端代码门。
 - 清存量违规：Windows 路径测试拆到 windows 标签文件（Linux 全测转绿）、前端 any/空 catch/Date.now 纯度修复；Tasks 选中钉住与未读跟踪两条 React 规则暂降警告棘轮，CI 可见待重构。

@@ -15,6 +15,9 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^26.6.11",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -22,9 +25,11 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
+    "jsdom": "^31.2.0",
     "typescript": "^5.8.0",
     "typescript-eslint": "^8.75.0",
-    "vite": "^7.0.0"
+    "vite": "^7.0.0",
+    "vitest": "^5.1.2"
   },
   "name": "musebridge-web",
   "private": true,
@@ -34,8 +39,10 @@
     "preview": "vite preview",
     "check:design": "node scripts/check-design.mjs",
     "lint": "eslint src",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "geometry": "node scripts/geometry.mjs"
   },
   "type": "module",
-  "version": "0.4.7"
+  "version": "0.4.8"
 }

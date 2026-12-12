@@ -20,9 +20,14 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-# The PC reaches the internet through the local proxy.
-$env:HTTPS_PROXY = "http://127.0.0.1:7890"
-$env:HTTP_PROXY = "http://127.0.0.1:7890"
+# Proxy is opt-in via environment variable, never hardcoded, so
+# the same script runs on CI (no proxy) and on the PC (local
+# proxy): set MUSEBRIDGE_PROXY=http://127.0.0.1:7890 before
+# running. Unset, the inherited HTTP(S)_PROXY is used as-is.
+if ($env:MUSEBRIDGE_PROXY) {
+    $env:HTTPS_PROXY = $env:MUSEBRIDGE_PROXY
+    $env:HTTP_PROXY = $env:MUSEBRIDGE_PROXY
+}
 
 go version
 node --version

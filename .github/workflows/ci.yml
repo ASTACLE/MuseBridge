@@ -1,6 +1,6 @@
 name: ci
 
-# Daily (push/PR): light gate — Go vet+test, web design/lint/build.
+# Daily (push/PR): light gate — Go vet+test, web design/lint/test/build.
 # Release (tag v*): full gate adds Windows test, golangci-lint,
 # govulncheck. Personal project: keep daily feedback fast.
 on:
@@ -33,7 +33,7 @@ jobs:
       - run: go test -shuffle=on ./...
 
   web:
-    name: web design/lint/build
+    name: web design/lint/test/build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -51,6 +51,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check:design
       - run: pnpm run lint
+      - run: pnpm test
       - run: pnpm run build
 
   full:
