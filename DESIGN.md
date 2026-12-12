@@ -41,7 +41,8 @@
 ## 阴影：三档
 
 `shadow-sm`（按钮/小控件）/ `shadow-card`（卡片）/
-`shadow-panel`（面板/对话框/浮层）。禁止 `shadow-md/lg/xl/xs`
+`shadow-panel`（面板/对话框/浮层）/ `shadow-float`（悬浮在滚动
+内容之上的胶囊，四周阴影）。禁止 `shadow-md/lg/xl/xs`
 和任意值阴影。
 
 ## 动效：两档时长，一条曲线

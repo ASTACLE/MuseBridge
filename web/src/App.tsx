@@ -330,7 +330,7 @@ function Shell() {
           const active = page === item.id;
           return (
             <button key={item.id} onClick={() => goPage(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
-              <span className="mb-bottom-pill"><Icon className="size-5" /></span><span>{item.label}</span>
+              <span className="mb-bottom-pill"><Icon className="size-5" /></span>
             </button>
           );
         })}

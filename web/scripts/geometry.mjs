@@ -201,7 +201,14 @@ const INVARIANTS = `(() => {
   const de = document.documentElement;
   if (de.scrollWidth > vw + 1) out.push("page h-overflow " + de.scrollWidth + ">" + vw);
   const vis = (el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-    return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" ? r : null; };
+    if (!(r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none")) return null;
+    // Elements inside a faded-out, non-interactive overlay (the
+    // tucked-away control pill) are not really on screen.
+    for (let n = el; n; n = n.parentElement) {
+      const ns = getComputedStyle(n);
+      if (ns.opacity === "0" && ns.pointerEvents === "none") return null;
+    }
+    return r; };
   const inter = [...document.querySelectorAll("button,a,input,select,textarea,[role=button],[role=switch]")];
   const rects = [];
   for (const el of inter) { const r = vis(el); if (!r) continue;
@@ -289,7 +296,7 @@ const navState = await evalJson(`(() => {
     streamHasCodexHeader: document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
-    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const t=items.map((b)=>b.textContent.trim()).join(" "); return items.length===5 && !t.includes("日志") && !t.includes("设置"); })(),
+    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>b.textContent.trim()===""); })(),
     topHasLogsSettings: (() => { const labels=[...document.querySelectorAll(".mb-top-actions button")].map((b)=>b.getAttribute("aria-label")); return labels.includes("日志") && labels.includes("设置"); })(),
     blockedCard: document.body.textContent.includes("已拦下列目录") && !document.body.textContent.includes("通知它重试"),
   };
@@ -315,6 +322,76 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
     failures++; console.log(`geometry FAIL tasks-more-pick: opened=${opened} menu=${menuCount} picked=${picked} after=${JSON.stringify(after)}`);
   } else console.log(`geometry OK tasks-more-pick (+N menu ${menuCount} items, current now: ${after.current})`);
   await shot("tasks-narrow-circle-picked.png");
+}
+// ---------- floating control pill scroll show/hide ----------
+// Hidden by default; scrolling down toward the latest brings it
+// out, scrolling up to browse or clicking the stream tucks it
+// away. It floats over the stream (absolute) with a shadow.
+await page("Page.navigate", { url: `${origin}/?v=pill#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const pillState = () => evalJson(`(() => {
+  const pill = document.querySelector("[data-mb-control-pill]");
+  if (!pill) return null;
+  const cs = getComputedStyle(pill);
+  const inner = pill.querySelector(".shadow-float");
+  return {
+    state: pill.getAttribute("data-mb-control-pill"),
+    opacity: cs.opacity, pointerEvents: cs.pointerEvents,
+    position: cs.position,
+    shadow: inner ? getComputedStyle(inner).boxShadow : "",
+    text: pill.textContent.trim().slice(0, 24),
+  };
+})()`);
+const pill0 = await pillState();
+await shot("tasks-narrow-pill-hidden.png");
+// Make the stream scrollable, then scroll down -> pill out.
+await evalJson(`(() => {
+  const pill = document.querySelector("[data-mb-control-pill]");
+  const stream = pill.parentElement.querySelector(":scope > div");
+  const filler = document.createElement("div");
+  filler.style.height = "1600px"; filler.id = "mb-pill-filler";
+  stream.prepend(filler);
+  stream.scrollTop = 0;
+  return stream.scrollHeight;
+})()`);
+await new Promise((r) => setTimeout(r, 1300));
+const scrollDebug = await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); const before = { top: s.scrollTop, h: s.scrollHeight, ch: s.clientHeight, cls: s.className }; s.scrollTop = 500; return { before, after: s.scrollTop }; })()`);
+await new Promise((r) => setTimeout(r, 600));
+const pill1 = { ...(await pillState()), scrollDebug };
+await shot("tasks-narrow-pill-visible.png");
+// Scroll up to browse -> pill tucks away.
+await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 100; })()`);
+await new Promise((r) => setTimeout(r, 600));
+const pill2 = await pillState();
+// Scroll down again, then click the stream -> hides.
+await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 600; })()`);
+await new Promise((r) => setTimeout(r, 600));
+const pill3 = await pillState();
+await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); })()`);
+await new Promise((r) => setTimeout(r, 600));
+const pill4 = await pillState();
+if (!pill0 || pill0.state !== "hidden" || pill0.opacity !== "0" ||
+    !pill1 || pill1.state !== "visible" || pill1.opacity !== "1" ||
+    pill1.position !== "absolute" || !pill1.shadow || pill1.shadow === "none" ||
+    !pill2 || pill2.state !== "hidden" ||
+    !pill3 || pill3.state !== "visible" ||
+    !pill4 || pill4.state !== "hidden") {
+  failures++;
+  console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pill4 })}`);
+} else {
+  console.log(`geometry OK tasks-pill (narrow: hidden by default, scroll-down shows floating pill with shadow, scroll-up/click hides; ${pill1.text})`);
+}
+// Wide screens keep the pill resident.
+await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await page("Page.navigate", { url: `${origin}/?v=pill-wide#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const pillWide = await pillState();
+await shot("tasks-wide-pill-visible.png");
+if (!pillWide || pillWide.state !== "visible" || pillWide.opacity !== "1") {
+  failures++;
+  console.log(`geometry FAIL tasks-pill-wide: ${JSON.stringify(pillWide)}`);
+} else {
+  console.log("geometry OK tasks-pill-wide (resident on wide screens)");
 }
 ws.close();
 proc.kill();

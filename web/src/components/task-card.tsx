@@ -44,16 +44,82 @@ export function TaskCard({
   const streamRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
+  /* Floating control pill: hidden by default so it never covers
+   * the stream. Scrolling down (toward the latest) brings it out;
+   * scrolling up to browse, clicking/tapping the stream, or a few
+   * idle seconds tucks it away again. Hovering or keyboard focus
+   * inside the pill keeps it out. */
+  const [pillVisible, setPillVisible] = useState(false);
+  /* Only the narrow layout tucks the pill away; on wide screens
+   * there is room, so it stays resident. */
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = () => {
+      setIsNarrow(mq.matches);
+      if (mq.matches) setPillVisible(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const pillShown = !isNarrow || pillVisible;
+  const pillTimer = useRef<number | undefined>(undefined);
+  const pillHeld = useRef(false);
+  const lastScrollTop = useRef(0);
+  const suppressPillUntil = useRef(0);
+  const hidePill = () => {
+    if (!isNarrow) return;
+    window.clearTimeout(pillTimer.current);
+    setPillVisible(false);
+  };
+  const armPillTimer = () => {
+    window.clearTimeout(pillTimer.current);
+    pillTimer.current = window.setTimeout(() => {
+      if (!pillHeld.current) setPillVisible(false);
+    }, 3500);
+  };
+  const showPill = () => {
+    setPillVisible(true);
+    armPillTimer();
+  };
+  useEffect(() => () => window.clearTimeout(pillTimer.current), []);
+  useEffect(() => {
+    if (pillVisible) armPillTimer();
+  }, [pillVisible]);
+  // A status change (paused / waiting) briefly surfaces the pill
+  // so the resume/confirm action is discoverable, then it tucks
+  // away again on the idle timer.
+  const [prevStatus, setPrevStatus] = useState(task.status);
+  if (prevStatus !== task.status) {
+    setPrevStatus(task.status);
+    if (task.status === "paused" || task.status === "waiting") setPillVisible(true);
+  }
   const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
   useEffect(() => {
     const el = streamRef.current;
-    if (el && stickRef.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    if (el && stickRef.current) {
+      suppressPillUntil.current = performance.now() + 800;
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
   }, [lastEventKey, task.status, task.doing]);
   const onStreamScroll = () => {
     const el = streamRef.current; if (!el) return;
     const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
     stickRef.current = nearBottom;
     setShowJump(!nearBottom);
+    const delta = el.scrollTop - lastScrollTop.current;
+    lastScrollTop.current = el.scrollTop;
+    if (performance.now() < suppressPillUntil.current) return;
+    if (delta > 6) showPill();
+    else if (delta < -6) hidePill();
+  };
+  const onStreamWheel = (e: React.WheelEvent) => {
+    // Wheel still counts at the very bottom, where no scroll
+    // event fires because there is nowhere further to go.
+    if (e.deltaY > 4) showPill();
+    else if (e.deltaY < -4) hidePill();
   };
   const jumpBottom = () => {
     const el = streamRef.current; if (!el) return;
@@ -193,8 +259,10 @@ export function TaskCard({
           )}
         </p>
       ) : (
-        <>
-          <div ref={streamRef} onScroll={onStreamScroll} className="relative min-h-0 flex-1 overflow-y-auto pr-1">
+        <div className="relative min-h-0 flex-1">
+          <div ref={streamRef} onScroll={onStreamScroll} onWheel={onStreamWheel}
+            onPointerDown={() => hidePill()}
+            className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
             {task.instruction && (
               <div className="my-2 rounded-r-xl border-l-4 border-primary bg-muted/50 px-3 py-2 text-sm">
@@ -263,10 +331,28 @@ export function TaskCard({
 
 
           <Changes task={task} />
-          {showJump && <Button variant="outline" size="sm" onClick={jumpBottom} className="sticky bottom-2 float-right rounded-full text-xs">回到底部 ↓</Button>}
+          {showJump && <Button variant="outline" size="sm" onClick={jumpBottom} className="sticky bottom-20 float-right rounded-full text-xs">回到底部 ↓</Button>}
+          {/* Spacer so the last stream items can scroll clear of
+              the floating pill instead of hiding behind it. */}
+          <div className="h-20" />
           </div>
-          <ControlBar task={task} />
-        </>
+          <div
+            data-mb-control-pill={pillShown ? "visible" : "hidden"}
+            aria-hidden={!pillShown}
+            onMouseEnter={() => { pillHeld.current = true; window.clearTimeout(pillTimer.current); }}
+            onMouseLeave={() => { pillHeld.current = false; showPill(); }}
+            onFocus={() => { pillHeld.current = true; window.clearTimeout(pillTimer.current); setPillVisible(true); }}
+            onBlur={() => { pillHeld.current = false; showPill(); }}
+            className={cn(
+              "absolute bottom-3 left-1/2 z-20 w-max max-w-full -translate-x-1/2 transition-all duration-200 ease-standard",
+              pillShown
+                ? "translate-y-0 opacity-100"
+                : "pointer-events-none translate-y-24 opacity-0",
+            )}
+          >
+            <ControlBar task={task} />
+          </div>
+        </div>
       )}
     </section>
   );

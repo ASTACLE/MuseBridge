@@ -36,10 +36,10 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
   const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
-  const accentBtn = "inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
+  const accentBtn = "inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
   return (
     <div className="flex shrink-0 flex-col items-center gap-1 self-center">
-      <div className="flex items-center gap-2 rounded-full border border-border bg-card/85 py-2 pr-2 pl-4 shadow-panel backdrop-blur-xl">
+      <div className="flex items-center gap-2 rounded-full border border-border bg-card/85 py-2 pr-2 pl-4 shadow-float backdrop-blur-xl">
         <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
         <span className="text-sm font-medium whitespace-nowrap tabular-nums">
           {statusWord} {clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now)}
@@ -57,7 +57,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
         ) : (
           <>
             <button type="button" disabled={busy} onClick={() => void act("pause")} title="暂停任务"
-              className="inline-flex items-center gap-1 rounded-full px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
               <PauseIcon className="size-3.5" />暂停
             </button>
             <button type="button" disabled={busy} className={accentBtn}
