@@ -3,3 +3,6 @@
 # postinstall script to fetch its platform binary.
 allowBuilds:
   esbuild: true
+
+# Personal project pins exact lockfile; do not block fresh releases.
+minimumReleaseAge: 0
