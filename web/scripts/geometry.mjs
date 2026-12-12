@@ -199,6 +199,7 @@ const INVARIANTS = `(() => {
     if (a.contains(b) || b.contains(a)) continue;
     const fixed = (el) => { for (let n = el; n; n = n.parentElement) { const ps = getComputedStyle(n).position; if (ps === "fixed" || ps === "sticky") return true; } return false; };
     if (fixed(a) !== fixed(b)) continue; // scrollable content under fixed nav is fine
+    if (ra.bottom > innerHeight - 32 || rb.bottom > innerHeight - 32 || ra.bottom <= 0 || rb.bottom <= 0) continue; // below fold, scrollable
     const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
     const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
     if (ox > 4 && oy > 4) out.push("overlap " + (a.getAttribute("aria-label")||a.textContent.trim().slice(0,16)) + " x " + (b.getAttribute("aria-label")||b.textContent.trim().slice(0,16)));

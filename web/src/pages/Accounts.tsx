@@ -6,6 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirm } from "@/components/confirm-dialog";
+import { PageHeader } from "@/components/page-header";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -261,6 +262,7 @@ export default function Accounts() {
 
   return (
     <div className="flex flex-col gap-4">
+      <PageHeader title="账号" description="哪些 Muse 连着这台电脑，权限与工作区在这里管。" />
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-48 flex-1">
           <div className="text-base font-semibold">账号</div>

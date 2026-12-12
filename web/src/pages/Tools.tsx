@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
+import { PageHeader } from "@/components/page-header";
 
 /* 已装工具管理：分组开关、单个工具开关、真测试、卸载。市场已砍（2026-12-12）。 */
 
@@ -198,20 +199,16 @@ export default function Tools() {
     </span>);
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col pb-24 sm:pb-8">
-      <div className="flex items-start justify-between gap-4">
-        <div><h1 className="text-display font-bold tracking-tight">工具</h1>
-        <p className="pt-1 text-sm text-muted-foreground">已装工具的管理：开关、测试、卸载。</p></div>
-        <div className="flex shrink-0 items-center gap-3 pt-2 text-sm text-muted-foreground">
-          <button onClick={load} aria-label="刷新" className="hover:text-foreground"><RefreshCwIcon className="size-4"/></button>
-        </div>
-      </div>
+      <PageHeader title="工具" description="已装工具的管理：开关、测试、卸载。">
+          <Button variant="ghost" size="icon" onClick={load} aria-label="刷新"><RefreshCwIcon className="size-4"/></Button>
+      </PageHeader>
       <div className="relative pt-6">
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-[calc(50%-10px)] text-muted-foreground" />
         <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" className="h-12 rounded-full border-2 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>
       <div className="flex flex-wrap gap-2 pt-4 pb-1">
-        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<button key={c} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full px-4 py-2 text-sm transition active:scale-95",cat===c?"bg-foreground font-semibold text-background":"bg-muted/60 text-muted-foreground hover:text-foreground")}>{c}</button>))}
-        {cats.length>6 && <button onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full bg-muted/60 px-4 py-2 text-sm text-muted-foreground hover:text-foreground">{catOpen?"收起":"更多 ⌄"}</button>}
+        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full active:scale-95",cat===c&&"bg-foreground font-semibold text-background hover:bg-foreground/90")}>{c}</Button>))}
+        {cats.length>6 && <Button variant="secondary" onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full">{catOpen?"收起":"更多 ⌄"}</Button>}
       </div>
       <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
 
@@ -224,7 +221,7 @@ export default function Tools() {
                   <span className="min-w-0"><span className="block truncate font-semibold">GitHub 同步</span><span className="block truncate text-sm text-muted-foreground">把代码自动推到你的 GitHub 仓库{gh.last_sync_at?` · 上次同步 ${gh.last_sync_at.replace("T"," ")} ${gh.last_sync_result}`:""}</span></span>
                 </div>
                 {gh.logged_in ? <span className="flex shrink-0 gap-1"><Button size="sm" variant="outline" disabled={gh.phase==="waiting"} onClick={ghSyncNow}>立即同步</Button><Button size="sm" variant="destructive" onClick={ghDisconnect}>断开</Button></span>
-                : <button disabled={gh.phase==="waiting"} onClick={ghInstall} className="shrink-0 px-2 py-2 text-sm font-medium hover:text-primary disabled:opacity-50">{gh.phase==="waiting"?"等登录…":"连接"}</button>}
+                : <Button variant="ghost" disabled={gh.phase==="waiting"} onClick={ghInstall} className="shrink-0 hover:text-primary">{gh.phase==="waiting"?"等登录…":"连接"}</Button>}
               </div>)}
             {groups.map((g) => { const Icon = ICONS[g.icon] ?? PuzzleIcon; return (
               <div key={g.id} className={cn("flex min-w-0 items-center gap-3 py-3", !g.enabled && "opacity-60")}>

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.11（2026-12-13）
+- 拆大文件：task.go 783→265 行（+task_lifecycle/task_waiting）、local_console.go 603→329 行（+local_files/local_tools）、task-card.tsx 782→261 行（+task-stream/task-controls），行为不变。
+- 错误边界：页面崩溃显示可恢复卡片（重试/刷新），不再白屏；切页自动重置。
+- 统一页头：PageHeader 组件，仪表盘/账号/工具/接入/日志/设置同标题字阶与说明。
+- 原生 button 收敛 49→41：分类 chips、刷新、连接、折叠/展开、回到底部改 ui Button；其余定制行保留并登记基线。
+
 ## v0.4.10（2026-12-13）
 - P0 本地接口上锁：Host 白名单（防 DNS 重绑定）全路由生效；/local/v1/ 加 Origin 校验 + 会话令牌（持久存 DataDir，注入 index.html，前端统一带 X-MB-Session 头；头像 GET 可带查询令牌）。恶意网页打本地接口被拒；尾网 UI 与 EasyTier 主通道不受影响。
 - P0 构建可复现：dev.ps1 代理改可选环境变量（脚本不再写死 7890）；pnpm --frozen-lockfile；go build 加 -trimpath -buildvcs=false。

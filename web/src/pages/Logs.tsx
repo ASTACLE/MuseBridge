@@ -20,6 +20,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PageHeader } from "@/components/page-header";
 
 const OP_LABEL: Record<string, string> = {
   token_auth: "账号验证",
@@ -67,6 +68,7 @@ export default function Logs() {
 
   return (
     <div className="flex flex-col gap-4">
+      <PageHeader title="日志" description="网关审计记录：谁调了什么、结果如何。" />
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-64">
           <SearchIcon className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />

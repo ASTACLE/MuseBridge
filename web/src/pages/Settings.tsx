@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MODE_DESC, MODE_LABEL } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/components/page-header";
 
 /* Settings: real facts only, no fake switches. Mode and tool tiers
  * live on the Tools page; theme lives in the header toggle. */
@@ -65,7 +66,8 @@ export default function Settings() {
   ];
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-6 pb-16">
+      <PageHeader title="设置" description="常规选项与版本信息。" />
       <Card>
         <CardContent className="flex flex-col pt-4">
           {rows.map(([k, v]) => (

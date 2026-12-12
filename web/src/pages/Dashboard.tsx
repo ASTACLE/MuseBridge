@@ -24,6 +24,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { TaskCard, useNow } from "@/components/task-card";
+import { PageHeader } from "@/components/page-header";
 
 /* Dashboard: one-line summary, the current progress report with its
  * progress bar, four stat cards, the live activity feed, and recent
@@ -76,6 +77,7 @@ export default function Dashboard({
 
   return (
     <div className="flex flex-col gap-6">
+      <PageHeader title="仪表盘" description="连接与活动一览。" />
       <p className="text-base leading-relaxed">{summary}</p>
 
       {(activity?.tasks ?? [])

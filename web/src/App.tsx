@@ -31,6 +31,7 @@ import { StatusProvider, useStatus } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { ConfirmProvider } from "@/components/confirm-dialog";
+import { ErrorBoundary } from "@/components/error-boundary";
 import logoUrl from "@/assets/logo.png";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
@@ -334,6 +335,7 @@ function Shell() {
                   transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
                   className={cn("mb-page mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
                 >
+                  <ErrorBoundary key={page}>
                   {page === "tasks" && <Tasks />}
                   {page === "dashboard" && <Suspense fallback={null}><Dashboard onNavigate={goPage} /></Suspense>}
                   {page === "accounts" && <Suspense fallback={null}><Accounts /></Suspense>}
@@ -341,6 +343,7 @@ function Shell() {
                   {page === "access" && <Suspense fallback={null}><Access /></Suspense>}
                   {page === "logs" && <Suspense fallback={null}><Logs /></Suspense>}
                   {page === "settings" && <Suspense fallback={null}><Settings /></Suspense>}
+                  </ErrorBoundary>
                 </motion.div>
               </AnimatePresence>
             </main>

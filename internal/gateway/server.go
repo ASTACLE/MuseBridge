@@ -50,7 +50,7 @@ type Server struct {
 	extraMu   sync.Mutex
 	extraLn   net.Listener
 	extraOff  bool
-	session string
+	session   string
 	// OpenMainWindow is set by main: the floating window's expand
 	// button asks the shell to show the main window.
 	OpenMainWindow func()
