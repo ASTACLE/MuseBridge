@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirm } from "@/components/confirm-dialog";
 import { PageHeader } from "@/components/page-header";
+import { errorMessage } from "@/lib/api";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -59,7 +60,7 @@ async function post(url: string, body?: unknown, method = "POST") {
     method, headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (!r.ok) throw new Error((await r.text()).trim());
+  if (!r.ok) throw new Error(await errorMessage(r));
   return r.json().catch(() => ({}));
 }
 

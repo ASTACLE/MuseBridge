@@ -33,7 +33,7 @@ type execRequest struct {
 
 func (s *Server) execSubmitHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req execRequest
@@ -106,13 +106,13 @@ func (s *Server) execView(jobID string) map[string]any {
 
 func (s *Server) execGetHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("job_id")
 	job := s.jobs.Snapshot(id)
 	if job == nil || job.TokenID != tok.ID {
-		http.Error(w, "job not found", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "job not found")
 		return
 	}
 	waitMs := 20000
@@ -129,13 +129,13 @@ func (s *Server) execGetHandler(w http.ResponseWriter, r *http.Request, tok *tok
 
 func (s *Server) execCancelHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("job_id")
 	job := s.jobs.Snapshot(id)
 	if job == nil || job.TokenID != tok.ID {
-		http.Error(w, "job not found", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "job not found")
 		return
 	}
 	body, status, msg := s.cancelExecJob(job)

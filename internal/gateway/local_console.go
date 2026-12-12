@@ -195,7 +195,7 @@ type localExecRequest struct {
 
 func (s *Server) localExecSubmitHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req localExecRequest
@@ -203,20 +203,20 @@ func (s *Server) localExecSubmitHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if strings.TrimSpace(req.TokenID) == "" {
-		http.Error(w, "token_id is required", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "token_id is required")
 		return
 	}
 	tok, err := s.tokens.Get(req.TokenID)
 	if err != nil {
-		http.Error(w, "token not found", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "token not found")
 		return
 	}
 	if tok.Status != token.StatusActive {
-		http.Error(w, "token is disabled", http.StatusForbidden)
+		writeAPIError(w, http.StatusForbidden, "token is disabled")
 		return
 	}
 	if !tok.Scopes.Allows(token.OpExec) {
-		http.Error(w, "token does not allow exec", http.StatusForbidden)
+		writeAPIError(w, http.StatusForbidden, "token does not allow exec")
 		return
 	}
 	job, status, msg := s.submitExec(tok, execRequest{
@@ -233,12 +233,12 @@ func (s *Server) localExecSubmitHandler(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) localExecGetHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("job_id")
 	if s.jobs.Snapshot(id) == nil {
-		http.Error(w, "job not found", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "job not found")
 		return
 	}
 	waitMs := 20000
@@ -255,13 +255,13 @@ func (s *Server) localExecGetHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) localExecCancelHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("job_id")
 	job := s.jobs.Snapshot(id)
 	if job == nil {
-		http.Error(w, "job not found", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "job not found")
 		return
 	}
 	body, status, msg := s.cancelExecJob(job)
@@ -276,7 +276,7 @@ func (s *Server) localExecCancelHandler(w http.ResponseWriter, r *http.Request) 
 // jobs (newest first) with their command and execution result.
 func (s *Server) localJobsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	jobs := s.jobs.Recent(50)
@@ -294,7 +294,7 @@ func (s *Server) localJobsHandler(w http.ResponseWriter, r *http.Request) {
 // log file.
 func (s *Server) localLogsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	limit := 200
@@ -308,7 +308,7 @@ func (s *Server) localLogsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := s.audit.Tail(limit)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	if entries == nil {

@@ -9,7 +9,7 @@ import (
 
 func (s *Server) localPluginRemoveHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
@@ -19,7 +19,7 @@ func (s *Server) localPluginRemoveHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := s.plugins.Remove(req.ID); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "restart_1mcp": true})

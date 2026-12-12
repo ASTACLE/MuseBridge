@@ -15,7 +15,7 @@ import (
 // with {action: directive|pause|resume|stop, text}. Local UI only.
 func (s *Server) localTaskControlHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("id")
@@ -111,7 +111,7 @@ func (s *Server) cancelTaskJobs(taskID string) int {
 // one history task (running tasks must be stopped first).
 func (s *Server) localTaskDeleteHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete && r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if !s.act.DeleteTask(r.PathValue("id")) {
@@ -125,7 +125,7 @@ func (s *Server) localTaskDeleteHandler(w http.ResponseWriter, r *http.Request) 
 // /local/v1/tasks-clear-finished — drop all done/stopped tasks.
 func (s *Server) localTasksClearFinishedHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": s.act.ClearFinishedTasks()})

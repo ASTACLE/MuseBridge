@@ -17,7 +17,7 @@ import (
 // guide done flag, Tailscale state, 1MCP reachability, autostart.
 func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ts := onboard.CheckTailscale()
@@ -50,7 +50,7 @@ func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Reques
 // mount gateway (9444) and 1MCP (9443) on the tailnet only.
 func (s *Server) localOnboardServeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if err := onboard.SetupServe(s.cfg.Addr, "127.0.0.1:3050"); err != nil {
@@ -66,7 +66,7 @@ func (s *Server) localOnboardServeHandler(w http.ResponseWriter, r *http.Request
 // /local/v1/onboard/serve/stop: pause tailnet connection.
 func (s *Server) localOnboardServeStopHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if err := onboard.StopServe(); err != nil {
@@ -79,7 +79,7 @@ func (s *Server) localOnboardServeStopHandler(w http.ResponseWriter, r *http.Req
 // localEasyTierStopHandler pauses the EasyTier main channel.
 func (s *Server) localEasyTierStopHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.stopExtra()
@@ -89,7 +89,7 @@ func (s *Server) localEasyTierStopHandler(w http.ResponseWriter, r *http.Request
 // localEasyTierStartHandler resumes the EasyTier main channel.
 func (s *Server) localEasyTierStartHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if s.cfg.ExtraAddr == "" {
@@ -112,7 +112,7 @@ type onboardTokenRequest struct {
 // the user copies to it. The plaintext rides inside the text.
 func (s *Server) localOnboardTokenHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req onboardTokenRequest
@@ -155,7 +155,7 @@ func (s *Server) localOnboardTokenHandler(w http.ResponseWriter, r *http.Request
 // has it listed the workspace successfully?
 func (s *Server) localOnboardVerifyHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	tokenID := r.URL.Query().Get("token_id")
@@ -186,7 +186,7 @@ type onboardAutostartRequest struct {
 // /local/v1/onboard/autostart: toggle start-on-login.
 func (s *Server) localOnboardAutostartHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req onboardAutostartRequest
@@ -204,7 +204,7 @@ func (s *Server) localOnboardAutostartHandler(w http.ResponseWriter, r *http.Req
 // mark the guide finished so later launches open the dashboard.
 func (s *Server) localOnboardDoneHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if err := onboard.SaveState(s.cfg.DataDir, onboard.State{Done: true}); err != nil {
@@ -217,7 +217,7 @@ func (s *Server) localOnboardDoneHandler(w http.ResponseWriter, r *http.Request)
 // localConnectFileHandler serves the generic drag-to-Muse file.
 func (s *Server) localConnectFileHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -234,7 +234,7 @@ func (s *Server) pairingFor(plaintext string) string {
 
 func (s *Server) localMCPUpgradeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": onboard.StartUpgradeMCP()})
@@ -242,7 +242,7 @@ func (s *Server) localMCPUpgradeHandler(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) localMCPRestartHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	dir, _ := s.roots.Dir("muse")

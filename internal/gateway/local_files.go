@@ -23,7 +23,7 @@ func (s *Server) defaultRoot() string {
 // token scope to check, because the local UI is trusted.
 func (s *Server) localFilesListHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	root := r.URL.Query().Get("root")
@@ -52,11 +52,11 @@ func (s *Server) localFilesListHandler(w http.ResponseWriter, r *http.Request) {
 // limit as the Muse-facing read; raw binary reads stay unsupported).
 func (s *Server) localFilesReadHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if r.URL.Query().Get("raw") == "1" {
-		http.Error(w, "raw binary read is not supported in this version", http.StatusNotImplemented)
+		writeAPIError(w, http.StatusNotImplemented, "raw binary read is not supported in this version")
 		return
 	}
 	root := r.URL.Query().Get("root")
@@ -90,7 +90,7 @@ func (s *Server) localFilesReadHandler(w http.ResponseWriter, r *http.Request) {
 // to use.
 func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req searchRequest
@@ -116,7 +116,7 @@ func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request)
 	if req.Cursor != "" {
 		n, err := strconv.Atoi(req.Cursor)
 		if err != nil || n < 0 {
-			http.Error(w, "bad cursor", http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, "bad cursor")
 			return
 		}
 		offset = n
@@ -129,7 +129,7 @@ func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request)
 	switch mode {
 	case "name":
 		if req.Name == "" {
-			http.Error(w, "name is required for name search", http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, "name is required for name search")
 			return
 		}
 		results, err = files.SearchName(r.Context(), s.mcp, abs, req.Name, req.Extensions, offset+limit+1)
@@ -139,7 +139,7 @@ func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request)
 		}
 	case "content":
 		if req.Name == "" {
-			http.Error(w, "name (the content pattern) is required for content search", http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, "name (the content pattern) is required for content search")
 			return
 		}
 		results, err = files.SearchContent(r.Context(), s.mcp, abs, req.Name, offset+limit+1)
@@ -148,7 +148,7 @@ func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	default:
-		http.Error(w, "mode must be name or content", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "mode must be name or content")
 		return
 	}
 	var page []files.SearchResult

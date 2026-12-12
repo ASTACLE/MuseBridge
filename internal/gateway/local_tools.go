@@ -37,7 +37,7 @@ func toolGroup(name string) string {
 // the same as the file routes.
 func (s *Server) localToolsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	tools, err := s.mcp.ToolsList(r.Context())
@@ -94,7 +94,7 @@ func maskedMCPAddr(addr string) string {
 // error: the page's job is to show which segment is broken.
 func (s *Server) localConnectionHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

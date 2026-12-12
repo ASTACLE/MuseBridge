@@ -32,7 +32,7 @@ func (s *Server) parseRootPath(root, rel string) (string, error) {
 
 func (s *Server) rootsHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	allowed, err := files.AllowedDirs(r.Context(), s.mcp)
@@ -66,7 +66,7 @@ func (s *Server) rootsHandler(w http.ResponseWriter, r *http.Request, tok *token
 
 func (s *Server) listHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	abs, ok := s.authorizePath(w, r, tok, r.URL.Query().Get("root"), r.URL.Query().Get("path"))
@@ -90,14 +90,14 @@ func (s *Server) listHandler(w http.ResponseWriter, r *http.Request, tok *token.
 
 func (s *Server) readHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if r.URL.Query().Get("raw") == "1" {
 		// No 1MCP tool returns raw bytes safely: files read_text_file
 		// is text-only and crashes its backend on binaries (measured
 		// 2026-12-08). Raw binary reads are a later step, not this one.
-		http.Error(w, "raw binary read is not supported in this version", http.StatusNotImplemented)
+		writeAPIError(w, http.StatusNotImplemented, "raw binary read is not supported in this version")
 		return
 	}
 	abs, ok := s.authorizePath(w, r, tok, r.URL.Query().Get("root"), r.URL.Query().Get("path"))
@@ -133,7 +133,7 @@ type writeRequest struct {
 
 func (s *Server) writeHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req writeRequest
@@ -194,7 +194,7 @@ type mkdirRequest struct {
 
 func (s *Server) mkdirHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req mkdirRequest
@@ -239,7 +239,7 @@ type searchRequest struct {
 
 func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req searchRequest
@@ -264,7 +264,7 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	if req.Cursor != "" {
 		n, err := strconv.Atoi(req.Cursor)
 		if err != nil || n < 0 {
-			http.Error(w, "bad cursor", http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, "bad cursor")
 			return
 		}
 		offset = n
@@ -279,7 +279,7 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	switch mode {
 	case "name":
 		if req.Name == "" {
-			http.Error(w, "name is required for name search", http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, "name is required for name search")
 			return
 		}
 		// Ask for one page past the cursor so the next cursor is known.
@@ -290,7 +290,7 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		}
 	case "content":
 		if req.Name == "" {
-			http.Error(w, "name (the content pattern) is required for content search", http.StatusBadRequest)
+			writeAPIError(w, http.StatusBadRequest, "name (the content pattern) is required for content search")
 			return
 		}
 		results, err = files.SearchContent(r.Context(), s.mcp, abs, req.Name, offset+limit+1)
@@ -299,7 +299,7 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 			return
 		}
 	default:
-		http.Error(w, "mode must be name or content", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "mode must be name or content")
 		return
 	}
 	var page []files.SearchResult
@@ -364,9 +364,7 @@ func writeError(w http.ResponseWriter, err error) {
 		strings.Contains(msg, "not supported"):
 		status = http.StatusBadRequest
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": msg})
+	writeJSON(w, status, map[string]any{"error": msg})
 }
 
 // decodeJSON reads a JSON request body (capped at the 10 MiB write cap
@@ -374,7 +372,7 @@ func writeError(w http.ResponseWriter, err error) {
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, (10<<20)+(1<<20))
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		http.Error(w, fmt.Sprintf("bad JSON body: %v", err), http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, fmt.Sprintf("bad JSON body: %v", err))
 		return false
 	}
 	return true

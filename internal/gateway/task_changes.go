@@ -57,7 +57,7 @@ func (s *Server) checkpointFor(taskID string) (checkpoint.Info, bool) {
 // 200 with undoable=false and a Chinese note, not an error.
 func (s *Server) localTaskChangesHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("id")
@@ -87,7 +87,7 @@ func (s *Server) localTaskChangesHandler(w http.ResponseWriter, r *http.Request)
 // attempt failed, e.g. git index lock contention).
 func (s *Server) localTaskCheckpointHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("id")
@@ -118,7 +118,7 @@ func (s *Server) localTaskCheckpointHandler(w http.ResponseWriter, r *http.Reque
 // warning. Local UI only.
 func (s *Server) localTaskUndoHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("id")

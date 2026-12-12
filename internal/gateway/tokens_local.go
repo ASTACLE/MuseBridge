@@ -40,7 +40,7 @@ type tokenResponse struct {
 
 func (s *Server) tokensListHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	list, err := s.tokens.List()
@@ -62,7 +62,7 @@ func (s *Server) tokensListHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tokensCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req tokenRequest
@@ -91,13 +91,13 @@ func (s *Server) tokensCreateHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tokensRotateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	tok, plaintext, err := s.tokens.Rotate(r.PathValue("id"))
 	if err != nil {
 		if errors.Is(err, token.ErrTokenNotFound) {
-			http.Error(w, "token not found", http.StatusNotFound)
+			writeAPIError(w, http.StatusNotFound, "token not found")
 			return
 		}
 		writeError(w, err)
@@ -108,7 +108,7 @@ func (s *Server) tokensRotateHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tokensDisableHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.tokensSetStatusHandler(w, r, token.StatusDisabled)
@@ -116,7 +116,7 @@ func (s *Server) tokensDisableHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tokensEnableHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.tokensSetStatusHandler(w, r, token.StatusActive)
@@ -126,7 +126,7 @@ func (s *Server) tokensSetStatusHandler(w http.ResponseWriter, r *http.Request, 
 	tok, err := s.tokens.SetStatus(r.PathValue("id"), status)
 	if err != nil {
 		if errors.Is(err, token.ErrTokenNotFound) {
-			http.Error(w, "token not found", http.StatusNotFound)
+			writeAPIError(w, http.StatusNotFound, "token not found")
 			return
 		}
 		writeError(w, err)
@@ -142,13 +142,13 @@ func (s *Server) tokensSetStatusHandler(w http.ResponseWriter, r *http.Request, 
 
 func (s *Server) tokensRevokeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodDelete {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("id")
 	if err := s.tokens.Revoke(id); err != nil {
 		if errors.Is(err, token.ErrTokenNotFound) {
-			http.Error(w, "token not found", http.StatusNotFound)
+			writeAPIError(w, http.StatusNotFound, "token not found")
 			return
 		}
 		writeError(w, err)

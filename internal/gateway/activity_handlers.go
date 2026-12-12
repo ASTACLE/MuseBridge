@@ -77,7 +77,7 @@ type reportRequest struct {
 //     unlocks read-only calls; write/exec still need a task_id.
 func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req reportRequest
@@ -227,7 +227,7 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 // floating window and dashboard.
 func (s *Server) localActivityHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	q := r.URL.Query()
@@ -279,7 +279,7 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, s.act.Settings())
 	default:
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -334,7 +334,7 @@ func splitLines(s string) []string {
 // floating window's expand button. The shell does the showing.
 func (s *Server) localWindowMainHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if s.OpenMainWindow != nil {
@@ -348,7 +348,7 @@ func (s *Server) localWindowMainHandler(w http.ResponseWriter, r *http.Request) 
 // back to nearby ports when the chosen one is busy.
 func (s *Server) localPortHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
@@ -358,7 +358,7 @@ func (s *Server) localPortHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := config.SavePort(s.cfg.DataDir, req.Port); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "port": req.Port, "restart_required": true})

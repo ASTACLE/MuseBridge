@@ -190,9 +190,7 @@ func (s *Server) authorizePath(w http.ResponseWriter, r *http.Request, tok *toke
 	abs, err := s.resolveTokenPath(tok, root, rel)
 	if err != nil {
 		if errors.Is(err, errOutsideTokenScope) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": err.Error()})
+			writeAPIError(w, http.StatusBadRequest, err.Error())
 			return "", false
 		}
 		writeError(w, err)

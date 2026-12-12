@@ -138,7 +138,7 @@ func (s *Server) gatewayURL() string {
 
 func (s *Server) localPairingCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req tokenRequest
@@ -207,7 +207,7 @@ func (s *Server) localPairingListHandler(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	approve := strings.HasSuffix(r.URL.Path, "/approve")
@@ -250,11 +250,11 @@ func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Reques
 	}
 	s.pair.mu.Unlock()
 	if pr == nil {
-		http.Error(w, "这个接入请求不存在或已过期，重新添加一次", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "这个接入请求不存在或已过期，重新添加一次")
 		return
 	}
 	if !decidable {
-		http.Error(w, "它还没敲门，不能提前批准；等它请求接入后再点允许", http.StatusConflict)
+		writeAPIError(w, http.StatusConflict, "它还没敲门，不能提前批准；等它请求接入后再点允许")
 		return
 	}
 	select {
@@ -269,7 +269,7 @@ func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Reques
 // cancelled / expired) once the user has seen it.
 func (s *Server) localPairingCancelHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.pair.mu.Lock()
@@ -277,7 +277,7 @@ func (s *Server) localPairingCancelHandler(w http.ResponseWriter, r *http.Reques
 	s.pair.sweepLocked(time.Now())
 	pr := s.pair.byID[r.PathValue("id")]
 	if pr == nil {
-		http.Error(w, "这个邀请不存在了，刷新看看", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "这个邀请不存在了，刷新看看")
 		return
 	}
 	switch {
@@ -288,7 +288,7 @@ func (s *Server) localPairingCancelHandler(w http.ResponseWriter, r *http.Reques
 	case pr.terminal() && pr.State != "done":
 		delete(s.pair.byID, pr.ID)
 	default:
-		http.Error(w, "它已经敲门了，在那一行点允许或拒绝", http.StatusConflict)
+		writeAPIError(w, http.StatusConflict, "它已经敲门了，在那一行点允许或拒绝")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -299,7 +299,7 @@ func (s *Server) localPairingCancelHandler(w http.ResponseWriter, r *http.Reques
 // clipboard, never rendered on screen).
 func (s *Server) localPairingCopyHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	s.pair.mu.Lock()
@@ -311,7 +311,7 @@ func (s *Server) localPairingCopyHandler(w http.ResponseWriter, r *http.Request)
 	}
 	s.pair.mu.Unlock()
 	if code == "" {
-		http.Error(w, "这个邀请已经失效了，重新添加一次", http.StatusGone)
+		writeAPIError(w, http.StatusGone, "这个邀请已经失效了，重新添加一次")
 		return
 	}
 	copyText := onboardSentence(s.act.Settings().RepoURL, s.gatewayURL(), code)
@@ -339,7 +339,7 @@ func (s *Server) requeueOrExpire(pr *pairRequest) {
 // It blocks until the user approves/rejects locally (or timeout).
 func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
@@ -356,7 +356,7 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 		ip = r.RemoteAddr
 	}
 	if !s.exchangeAllowed(ip) {
-		http.Error(w, "尝试太频繁了，等一分钟再试", http.StatusTooManyRequests)
+		writeAPIError(w, http.StatusTooManyRequests, "尝试太频繁了，等一分钟再试")
 		return
 	}
 	h := hashCode(req.Code)
@@ -378,19 +378,19 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	}
 	s.pair.mu.Unlock()
 	if pr == nil {
-		http.Error(w, "接入内容不对或已过期，让用户在 MuseBridge 重新添加账号", http.StatusForbidden)
+		writeAPIError(w, http.StatusForbidden, "接入内容不对或已过期，让用户在 MuseBridge 重新添加账号")
 		return
 	}
 	select {
 	case ok := <-pr.decided:
 		if !ok {
 			pr.State = "rejected"
-			http.Error(w, "用户在 MuseBridge 里拒绝了这次接入", http.StatusForbidden)
+			writeAPIError(w, http.StatusForbidden, "用户在 MuseBridge 里拒绝了这次接入")
 			return
 		}
 	case <-time.After(110 * time.Second):
 		s.requeueOrExpire(pr)
-		http.Error(w, "还在等用户在 MuseBridge 点允许，稍后用同一邀请重试", http.StatusRequestTimeout)
+		writeAPIError(w, http.StatusRequestTimeout, "还在等用户在 MuseBridge 点允许，稍后用同一邀请重试")
 		return
 	case <-r.Context().Done():
 		s.requeueOrExpire(pr)

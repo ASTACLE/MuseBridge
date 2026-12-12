@@ -44,7 +44,7 @@ func cachedPeers() []onboard.Peer {
 
 func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	list, err := s.tokens.List()
@@ -179,7 +179,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 // at approval time, before anything is granted.
 func (s *Server) accountsAddHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	name := "待加入的 Muse"
@@ -201,7 +201,7 @@ func (s *Server) accountsAddHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	// Partial update: toolbar chips change one thing at a time
@@ -220,7 +220,7 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	cur, err := s.tokens.Get(r.PathValue("id"))
 	if err != nil || cur == nil {
-		http.Error(w, "这个账号不存在了，刷新看看", http.StatusNotFound)
+		writeAPIError(w, http.StatusNotFound, "这个账号不存在了，刷新看看")
 		return
 	}
 	name := cur.Name
@@ -255,7 +255,7 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	tok, err := s.tokens.Update(r.PathValue("id"), name, scopes, roots)
 	if err != nil {
 		if errors.Is(err, token.ErrTokenNotFound) {
-			http.Error(w, "这个账号不存在了，刷新看看", http.StatusNotFound)
+			writeAPIError(w, http.StatusNotFound, "这个账号不存在了，刷新看看")
 			return
 		}
 		writeError(w, err)
@@ -269,7 +269,7 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 // connector card, then clears it.
 func (s *Server) accountAccessKeyHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	id := r.PathValue("id")
@@ -284,7 +284,7 @@ func (s *Server) accountAccessKeyHandler(w http.ResponseWriter, r *http.Request)
 	}
 	s.pair.mu.Unlock()
 	if key == "" {
-		http.Error(w, "接入密钥已复制过或已过期，点重置密钥生成新的", http.StatusGone)
+		writeAPIError(w, http.StatusGone, "接入密钥已复制过或已过期，点重置密钥生成新的")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"access_key": key})
@@ -294,7 +294,7 @@ func (s *Server) accountAccessKeyHandler(w http.ResponseWriter, r *http.Request)
 // returns the new access key once; the old key stops working.
 func (s *Server) accountAccessKeyResetHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	_, plaintext, err := s.tokens.Rotate(r.PathValue("id"))
@@ -335,7 +335,7 @@ func (s *Server) workspacesHandler(w http.ResponseWriter, r *http.Request) {
 // workspaceCreateHandler creates a new project folder as a workspace.
 func (s *Server) workspaceCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
@@ -364,7 +364,7 @@ func (s *Server) workspaceCreateHandler(w http.ResponseWriter, r *http.Request) 
 // the authorized workspace.
 func (s *Server) workspacePickHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	base, _ := s.roots.Dir("muse")

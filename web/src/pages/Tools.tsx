@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { cachedJson } from "../lib/api";
+import { cachedJson, errorMessage } from "../lib/api";
 import { toast } from "sonner";
 import {
   AppWindowIcon, BookOpenIcon, BrainIcon, ClockIcon, CodeIcon,
@@ -87,7 +87,7 @@ async function post(url: string, body: unknown) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) throw new Error(await errorMessage(r));
   return r.json().catch(() => ({}));
 }
 

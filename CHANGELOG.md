@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.4.29（2026-12-13）
+- 接口错误格式统一：117 处纯文本 http.Error 与全部 JSON 错误统一为 {"error": 人话, "code": 稳定代码} 形状，writeJSON 自动注入 code（bad_request/forbidden/not_found/conflict/rate_limited/internal_error 等），客户端按 code 判断不再猜文案；前端 errorMessage 统一解析，界面错误文案不变；新增错误形状守门测试
+
 ## v0.4.28（2026-12-13）
 - 代码瘦身：pairing.go 拆出头像处理到 avatar.go（509→435 行，回到单文件 500 行上限内），行为不变
 

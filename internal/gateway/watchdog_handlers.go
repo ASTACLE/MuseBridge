@@ -15,7 +15,7 @@ import (
 
 func (s *Server) watchdogTasksHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	tasks := s.act.StalledTasks(tok.ID, activity.StalledAfter)
@@ -27,7 +27,7 @@ func (s *Server) watchdogTasksHandler(w http.ResponseWriter, r *http.Request, to
 
 func (s *Server) watchdogClaimHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {

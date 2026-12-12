@@ -18,12 +18,12 @@ func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var req elevated.Request
 	if json.NewDecoder(r.Body).Decode(&req) != nil {
-		http.Error(w, "bad json", 400)
+		writeAPIError(w, 400, "bad json")
 		return
 	}
 	created, err := s.elev.Create(req)
 	if err != nil {
-		http.Error(w, err.Error(), 400)
+		writeAPIError(w, 400, err.Error())
 		return
 	}
 	s.audit.Log("local", "elevated_request", created.ID+" "+created.Action+" "+created.Name+" "+created.Purpose, "pending")
@@ -34,7 +34,7 @@ func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Reque
 	id := r.PathValue("id")
 	req, err := s.elev.Decide(id, approve)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		writeAPIError(w, http.StatusConflict, err.Error())
 		return
 	}
 	if !approve {

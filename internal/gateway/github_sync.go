@@ -166,7 +166,7 @@ func dirExists(p string) bool {
 
 func (s *Server) localGitHubSyncHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	writeJSON(w, http.StatusOK, s.githubSyncStatus())
@@ -176,7 +176,7 @@ func (s *Server) localGitHubSyncHandler(w http.ResponseWriter, r *http.Request) 
 // then mirror-push. Runs async; the page polls status.
 func (s *Server) localGitHubSyncInstallHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if !ghSync.tryStart("浏览器会打开 GitHub 登录页，点登录授权即可") {
@@ -232,7 +232,7 @@ func (s *Server) mirrorPush(ctx context.Context) {
 
 func (s *Server) localGitHubSyncNowHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if loggedIn, _ := probeGitHub(); !loggedIn {
@@ -249,7 +249,7 @@ func (s *Server) localGitHubSyncNowHandler(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) localGitHubSyncDisconnectHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)

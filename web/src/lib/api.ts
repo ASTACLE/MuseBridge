@@ -24,17 +24,25 @@ export async function cachedJson<T = unknown>(path: string): Promise<T> {
   try { sessionStorage.setItem("mb-cache:" + path, JSON.stringify(d)); } catch { /* cache unavailable */ }
   return d as T;
 }
+// Backend errors all share one shape: {"error": msg, "code": stable}.
+// Show the human message; fall back to raw text for anything else.
+export async function errorMessage(res: Response): Promise<string> {
+  const text = await res.text();
+  try {
+    const body = JSON.parse(text) as { error?: string };
+    if (body.error) return body.error;
+  } catch { /* not JSON, use raw text */ }
+  return text.trim() || res.statusText;
+}
+
 async function localJson(path: string, init?: RequestInit): Promise<unknown> {
   if (!init?.method || init.method === "GET") {
     const hit = inflight.get(path); if (hit) return hit;
-    const pr = (async () => { const res = await fetch(path, init); if (!res.ok) throw new Error(`${res.status}`); return res.json(); })();
+    const pr = (async () => { const res = await fetch(path, init); if (!res.ok) throw new Error(await errorMessage(res)); return res.json(); })();
     inflight.set(path, pr); try { return await pr; } finally { inflight.delete(path); }
   }
   const res = await fetch(path, init);
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`${res.status}: ${text || res.statusText}`);
-  }
+  if (!res.ok) throw new Error(await errorMessage(res));
   return (await res.json()) as unknown;
 }
 

@@ -41,7 +41,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 		case http.MethodPost:
 			s.tokensCreateHandler(w, r)
 		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
 	})
 	mux.HandleFunc("/local/v1/tokens/{id}/rotate", s.tokensRotateHandler)
@@ -128,7 +128,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 // It exposes no directories, tokens, or machine details.
 func healthHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -137,10 +137,72 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// writeJSON is the single JSON exit. Error payloads (a map carrying
+// an "error" message) automatically gain a stable machine-readable
+// "code" derived from the status, so every API error has the same
+// shape: {"error": "<human message>", "code": "<stable code>"} plus
+// any extra fields the handler added. Clients must branch on code,
+// never on the message text.
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	if m, ok := v.(map[string]any); ok {
+		if _, isErr := m["error"]; isErr {
+			if _, hasCode := m["code"]; !hasCode {
+				cp := make(map[string]any, len(m)+1)
+				for k, val := range m {
+					cp[k] = val
+				}
+				cp["code"] = errorCodeForStatus(status)
+				v = cp
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeAPIError writes the unified error shape. It replaces
+// http.Error, whose plain-text body forced every client to guess.
+func writeAPIError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]any{"error": msg})
+}
+
+func errorCodeForStatus(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "bad_request"
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return "forbidden"
+	case http.StatusNotFound:
+		return "not_found"
+	case http.StatusMethodNotAllowed:
+		return "method_not_allowed"
+	case http.StatusRequestTimeout:
+		return "request_timeout"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusGone:
+		return "gone"
+	case http.StatusPreconditionFailed:
+		return "precondition_failed"
+	case http.StatusRequestEntityTooLarge:
+		return "payload_too_large"
+	case http.StatusTooManyRequests:
+		return "rate_limited"
+	case http.StatusNotImplemented:
+		return "not_implemented"
+	case http.StatusBadGateway:
+		return "bad_gateway"
+	case http.StatusServiceUnavailable:
+		return "service_unavailable"
+	default:
+		if status >= 500 {
+			return "internal_error"
+		}
+		return "error"
+	}
 }
 
 // frontendHandler serves the embedded React build. Unknown paths fall
@@ -150,7 +212,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // never cached, so a rotated token takes effect on reload.
 func (s *Server) frontendHandler(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/local/") {
-		http.NotFound(w, r)
+		writeAPIError(w, http.StatusNotFound, "not found")
 		return
 	}
 	path := strings.TrimPrefix(r.URL.Path, "/")

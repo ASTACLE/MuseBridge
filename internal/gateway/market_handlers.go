@@ -50,7 +50,7 @@ type marketGroup struct {
 
 func (s *Server) localMarketHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	tools, err := s.mcp.ToolsList(r.Context())
@@ -140,7 +140,7 @@ func (s *Server) localMarketHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) localMarketSwitchHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
@@ -156,15 +156,15 @@ func (s *Server) localMarketSwitchHandler(w http.ResponseWriter, r *http.Request
 	} else if req.Group != "" {
 		s.market().SetGroup(req.Group, req.Enabled)
 		if err := s.plugins.Toggle(req.Group, req.Enabled); err != nil {
-			http.Error(w, "开关失败："+err.Error(), http.StatusInternalServerError)
+			writeAPIError(w, http.StatusInternalServerError, "开关失败："+err.Error())
 			return
 		}
 	} else {
-		http.Error(w, "缺 group 或 tool", http.StatusBadRequest)
+		writeAPIError(w, http.StatusBadRequest, "缺 group 或 tool")
 		return
 	}
 	if err := s.market().Sync1MCP(); err != nil {
-		http.Error(w, "开关已记下但同步到 1MCP 失败："+err.Error(), http.StatusInternalServerError)
+		writeAPIError(w, http.StatusInternalServerError, "开关已记下但同步到 1MCP 失败："+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -194,7 +194,7 @@ var safeTestTools = map[string]struct {
 
 func (s *Server) localMarketTestHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	var req struct {
