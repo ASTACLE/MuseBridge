@@ -79,7 +79,7 @@ export function TaskCard({
   const doneSteps = task.plan.filter((x) => x.status === "done");
   const restSteps = task.plan.filter((x) => x.status !== "done");
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
-  const elapsedWord = `${task.status === "running" && !silent ? "正在处理" : "已处理"} ${elapsed(task, endMs)}`;
+  const elapsedWord = elapsed(task, endMs);
   const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
   const progress = task.plan.length > 0 && (
     <div className="flex gap-1">
@@ -146,9 +146,7 @@ export function TaskCard({
               <span className="block truncate text-sm font-semibold">
                 {currentStep?.title ?? (finished ? statusWord : task.doing || projectName)}
               </span>
-              <span className="block truncate text-xs text-muted-foreground">
-                {projectName} · {statusWord}
-              </span>
+              <span className="block truncate text-xs text-muted-foreground">{projectName}</span>
             </span>
             {task.plan.length > 0 && (
               <span className="shrink-0 rounded-full bg-background px-2 py-1 text-xs font-medium tabular-nums">
@@ -173,9 +171,8 @@ export function TaskCard({
             <span className="shrink-0 text-sm font-semibold tabular-nums">{elapsedWord}</span>
             <span className="min-w-0 flex-1 truncate text-sm text-foreground/70">{projectName}</span>
             <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
-              {statusWord}
-              {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
-              {task.waiting && ` · 等待中：${task.waiting}`}
+              {task.status === "running" && `最后活动 ${timeAgo(task.last_activity_at)}`}
+              {task.waiting && `等待中：${task.waiting}`}
             </span>
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步</span>}
             <Button variant="ghost" size="icon-sm" onClick={toggleCollapsed} title="折叠计划" aria-label="折叠计划" aria-expanded={true} className="shrink-0 text-muted-foreground">

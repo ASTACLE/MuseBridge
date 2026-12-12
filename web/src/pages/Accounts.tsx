@@ -242,7 +242,7 @@ export default function Accounts() {
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim() });
+      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim(), roots: rootsList(edit.roots) });
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
@@ -412,7 +412,7 @@ export default function Accounts() {
                       <Input value={edit.name} className="w-52"
                         onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                     </div>
-                    <p className="text-sm text-muted-foreground">权限、工作区、自动审批和模式在任务页底栏改，这里只改名字。</p>
+                    <WorkspacePicker roots={edit.roots} setRoots={(r) => setEdit({ ...edit, roots: r })} />
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>
                       <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>取消</Button>

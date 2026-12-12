@@ -13,6 +13,7 @@ import {
 } from "@/lib/format";
 import type { Page } from "@/App";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Sheet,
@@ -23,7 +24,7 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { TaskCard, useNow } from "@/components/task-card";
+
 import { PageHeader } from "@/components/page-header";
 
 /* Dashboard: one-line summary, the current progress report with its
@@ -36,7 +37,6 @@ export default function Dashboard({
   onNavigate: (p: Page) => void;
 }) {
   const { connection, activity } = useStatus();
-  const now = useNow();
   const [tokens, setTokens] = useState<TokenInfo[] | null>(null);
   const [jobs, setJobs] = useState<JobView[] | null>(null);
   const [peek, setPeek] = useState<JobView | null>(null);
@@ -80,11 +80,18 @@ export default function Dashboard({
       <PageHeader title="仪表盘" description="连接与活动一览。" />
       <p className="text-base leading-relaxed">{summary}</p>
 
-      {(activity?.tasks ?? [])
-        .filter((t) => t.status === "running")
-        .map((task) => (
-          <TaskCard key={task.id} task={task} now={now} events={[]} compact />
-        ))}
+      {(() => {
+        const bad = (activity?.tasks ?? []).filter((t) => t.status === "waiting" || t.status === "stalled");
+        if (!bad.length && connection?.mcp.reachable) return null;
+        return (
+          <Button variant="outline" onClick={() => onNavigate(connection?.mcp.reachable ? "tasks" : "tools")}
+            className="h-auto justify-start rounded-xl border-warn/50 bg-warn-bg px-4 py-3 text-left text-sm whitespace-normal text-warn hover:bg-warn-bg">
+            {!connection?.mcp.reachable
+              ? "异常：1MCP 未连接，点这里去工具页看。"
+              : `异常：${bad.length} 个任务${bad.some((t) => t.status === "waiting") ? "等你确认" : "已停滞"}，点这里去任务页处理。`}
+          </Button>
+        );
+      })()}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard

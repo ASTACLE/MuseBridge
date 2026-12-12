@@ -29,6 +29,7 @@ const Access = lazy(() => import("./pages/Access"));
 import { ThemeProvider, ThemeToggle } from "./theme";
 import { StatusProvider, useStatus } from "@/lib/status";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { ConfirmProvider } from "@/components/confirm-dialog";
@@ -62,16 +63,6 @@ const NAV_BOTTOM: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "logs", label: "日志", icon: ScrollTextIcon },
   { id: "settings", label: "设置", icon: SettingsIcon },
 ];
-
-const TITLES: Record<Page, string> = {
-  tasks: "任务",
-  dashboard: "仪表盘",
-  accounts: "账号",
-  tools: "工具",
-  access: "接入配置",
-  logs: "日志",
-  settings: "设置",
-};
 
 function Logo() {
   return <img src={logoUrl} alt="" className="size-6 shrink-0 rounded-md" draggable={false} />;
@@ -171,7 +162,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
   const runningTasks = (activity?.tasks ?? []).filter((t) => t.status === "running");
   const mcp = connection?.mcp;
   return (
-    <footer className="flex h-8 shrink-0 items-center gap-4 px-4 text-xs text-muted-foreground tabular-nums">
+    <footer className="flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
       <span className="flex items-center gap-2">
         <span
           className={cn(
@@ -189,7 +180,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
         {mcp?.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
       </button>
       <button
-        className="flex min-w-0 items-center gap-2 transition-colors hover:text-foreground"
+        className="hidden min-w-0 items-center gap-2 transition-colors hover:text-foreground sm:flex"
         onClick={() => onNavigate("tasks")}
       >
         <span className={cn("size-2 shrink-0 rounded-full", report ? "bg-primary" : "bg-muted-foreground/40")} />
@@ -221,11 +212,19 @@ function Shell() {
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [history, setHistory] = useState<Page[]>([]);
-  const goPage = (p: Page) => { if (p !== page) { setHistory(h => [...h.slice(-20), page]); setPage(p); } };
-  const goBack = () => { const prev = history[history.length-1]; if (prev) { setHistory(h => h.slice(0,-1)); setPage(prev); } };
+  const goPage = (p: Page) => { if (p !== page) { setHistory(h => [...h.slice(-20), page]); setPage(p); window.history.replaceState(null, "", `#${p}`); } };
+  const goBack = () => { const prev = history[history.length-1]; if (prev) { setHistory(h => h.slice(0,-1)); setPage(prev); window.history.replaceState(null, "", `#${prev}`); } };
+  useEffect(() => {
+    const onHash = () => {
+      const h = location.hash.replace("#", "");
+      if ((["tasks","dashboard","accounts","tools","access","logs","settings"] as string[]).includes(h)) setPage(h as Page);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const [gearOpen, setGearOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("mb-sidebar-collapsed") === "1",
+    () => localStorage.getItem("mb-sidebar-collapsed") !== "0",
   );
   const toggleSidebar = () =>
     setCollapsed((v) => {
@@ -235,7 +234,6 @@ function Shell() {
   const { connection } = useStatus();
   useCommandPaletteShortcut(setPaletteOpen);
 
-  const quiet = page === "tasks";
   return (
     <div className="flex h-full flex-col bg-sidebar">
       {/* Integrated title bar: full width, drag on blank areas only. */}
@@ -257,22 +255,21 @@ function Shell() {
         </div>
         {history.length>0 && <div className="flex items-center"><Button variant="ghost" size="icon-sm" onClick={goBack} title="返回" aria-label="返回" className="app-no-drag text-muted-foreground"><ArrowLeftIcon className="size-4" /></Button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
-          <span className="truncate text-sm text-muted-foreground">{TITLES[page]}</span>
           {connection && !connection.mcp.reachable && (
             <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad">
               1MCP 未连接，文件和工具暂时不可用
             </span>
           )}
         </div>
-        {!quiet && (
+        {(
           <div className="flex items-center pr-1">
             <button
               onClick={() => setPaletteOpen(true)}
-              className="mb-search-btn app-no-drag flex h-7 w-48 items-center gap-2 rounded-md border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:bg-background"
+              className="mb-search-btn app-no-drag flex h-7 w-9 sm:w-48 items-center justify-center gap-2 rounded-md border bg-background/60 px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-background sm:justify-start"
             >
-              <SearchIcon className="size-3.5" />
-              搜索或跳转
-              <span className="ml-auto flex gap-1">
+              <SearchIcon className="size-3.5 shrink-0" />
+              <span className="hidden sm:inline">搜索或跳转</span>
+              <span className="ml-auto hidden gap-1 sm:flex">
                 <kbd className="rounded-md border bg-background px-1 text-xs">Ctrl</kbd>
                 <kbd className="rounded-md border bg-background px-1 text-xs">K</kbd>
               </span>
@@ -328,23 +325,23 @@ function Shell() {
         <div className="mb-content-wrap flex min-w-0 flex-1 flex-col pb-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-panel">
             <main className={cn("min-h-0 flex-1", page === "tasks" ? "overflow-hidden" : "overflow-y-auto")}>
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="sync" initial={false}>
                 <motion.div
                   key={page}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
+                  exit={{ opacity: 0 }}
                   transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
-                  className={cn("mb-page mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
+                  className={cn("mb-page mx-auto w-full px-6", page === "tasks" ? "h-full max-w-none py-4" : "max-w-6xl py-6")}
                 >
                   <ErrorBoundary key={page}>
                   {page === "tasks" && <Tasks />}
-                  {page === "dashboard" && <Suspense fallback={null}><Dashboard onNavigate={goPage} /></Suspense>}
-                  {page === "accounts" && <Suspense fallback={null}><Accounts /></Suspense>}
-                  {page === "tools" && <Suspense fallback={null}><Tools /></Suspense>}
-                  {page === "access" && <Suspense fallback={null}><Access /></Suspense>}
-                  {page === "logs" && <Suspense fallback={null}><Logs /></Suspense>}
-                  {page === "settings" && <Suspense fallback={null}><Settings /></Suspense>}
+                  {page === "dashboard" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Dashboard onNavigate={goPage} /></Suspense>}
+                  {page === "accounts" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Accounts /></Suspense>}
+                  {page === "tools" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Tools /></Suspense>}
+                  {page === "access" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Access /></Suspense>}
+                  {page === "logs" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Logs /></Suspense>}
+                  {page === "settings" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Settings /></Suspense>}
                   </ErrorBoundary>
                 </motion.div>
               </AnimatePresence>
@@ -363,7 +360,7 @@ function Shell() {
           );
         })}
       </nav>
-      {!quiet && <StatusBar onNavigate={goPage} />}
+      <StatusBar onNavigate={goPage} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={goPage} />
       <Toaster />
     </div>
