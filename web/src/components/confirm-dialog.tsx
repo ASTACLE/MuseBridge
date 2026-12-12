@@ -79,15 +79,15 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               <TriangleAlertIcon className="size-4.5" />
             </span>
             <div className="min-w-0 pt-1">
-              <DialogTitle className="text-[15px] leading-snug">{opts?.title}</DialogTitle>
+              <DialogTitle className="text-base leading-snug">{opts?.title}</DialogTitle>
               {opts?.description && (
-                <DialogDescription className="mt-1.5 leading-relaxed">
+                <DialogDescription className="mt-2 leading-relaxed">
                   {opts.description}
                 </DialogDescription>
               )}
             </div>
           </DialogHeader>
-          <label className="flex cursor-pointer items-center gap-2 px-5 pt-3 pb-1 text-[13px] text-muted-foreground select-none">
+          <label className="flex cursor-pointer items-center gap-2 px-5 pt-3 pb-1 text-sm text-muted-foreground select-none">
             <Checkbox
               checked={dontAsk}
               onCheckedChange={(v) => setDontAsk(v === true)}

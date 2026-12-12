@@ -34,7 +34,7 @@ function SheetContent({
       <DialogPrimitive.Popup
         data-slot="sheet-content"
         className={cn(
-          "fixed inset-y-0 right-0 z-50 flex h-full w-3/4 flex-col gap-4 border-l bg-background shadow-lg transition-transform duration-250 ease-out outline-none data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full sm:max-w-md",
+          "fixed inset-y-0 right-0 z-50 flex h-full w-3/4 flex-col gap-4 border-l bg-background shadow-panel transition-transform duration-200 ease-out outline-none data-[ending-style]:translate-x-full data-[starting-style]:translate-x-full sm:max-w-md",
           className,
         )}
         {...props}
@@ -56,7 +56,7 @@ function SheetContent({
 
 function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="sheet-header" className={cn("flex flex-col gap-1.5 p-4 pr-12", className)} {...props} />
+    <div data-slot="sheet-header" className={cn("flex flex-col gap-2 p-4 pr-12", className)} {...props} />
   );
 }
 

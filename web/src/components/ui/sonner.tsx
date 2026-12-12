@@ -7,7 +7,7 @@ function Toaster(props: ToasterProps) {
       toastOptions={{
         classNames: {
           toast:
-            "!bg-popover !text-popover-foreground !border-border !shadow-lg !rounded-xl !font-sans",
+            "!bg-popover !text-popover-foreground !border-border !shadow-panel !rounded-xl !font-sans",
           description: "!text-muted-foreground",
           actionButton: "!bg-primary !text-primary-foreground",
           cancelButton: "!bg-muted !text-muted-foreground",

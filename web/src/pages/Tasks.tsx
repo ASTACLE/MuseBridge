@@ -92,8 +92,8 @@ export default function Tasks() {
           capsule expands, the rest compress to dot + short name and
           shrink further as more tasks pile up; past the minimum
           width the strip scrolls sideways instead of wrapping. */}
-      <div className="mb-task-strip flex shrink-0 items-center gap-1.5">
-        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-1.5">
+      <div className="mb-task-strip flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-2 overflow-x-auto px-1 py-2">
         {tasks.map((t) => {
           const active = current?.id === t.id;
           const finishedBall = !active && (t.status === "done" || t.status === "stopped" || t.status === "stalled" || t.status === "closeable");
@@ -119,7 +119,7 @@ export default function Tasks() {
             key={t.id}
             title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
             className={cn(
-              "mb-task-capsule group inline-flex items-center gap-1.5 rounded-full border py-1 pr-1.5 pl-3 text-[13px] transition-all duration-200",
+              "mb-task-capsule group inline-flex items-center gap-2 rounded-full border py-1 pr-2 pl-3 text-sm transition-all duration-200",
               t.status === "waiting"
                 ? active
                   ? "max-w-72 min-w-44 flex-[2_1_220px] border-warn bg-warn-bg text-warn"
@@ -130,7 +130,7 @@ export default function Tasks() {
               !active && (t.status === "stopped" ? "text-muted-foreground/70 hover:bg-muted/60" : "hover:bg-muted/60"),
             )}
           >
-            <button className="inline-flex min-w-0 flex-1 items-center gap-1.5" onClick={() => setSelected(t.id)}>
+            <button className="inline-flex min-w-0 flex-1 items-center gap-2" onClick={() => setSelected(t.id)}>
               <span className="relative shrink-0">
                 <span className={cn("block size-2 rounded-full", STATUS_DOT[t.status])} />
                 {unread(t) && (
@@ -148,7 +148,7 @@ export default function Tasks() {
               <button
                 aria-label="删除这个历史任务"
                 title="删除这个历史任务"
-                className="shrink-0 rounded-full p-0.5 opacity-60 hover:opacity-100"
+                className="shrink-0 rounded-full p-1 opacity-60 hover:opacity-100"
                 onClick={async () => {
                   if (!(await confirm({ key: "delete-task", title: `删除历史任务「${taskLabel(t)}」？`, description: "只删这条记录，不动文件。", confirmLabel: "删除", destructive: true }))) return;
                   try { await deleteTask(t.id); } catch { toast.error("删除失败，再试一次"); return; }
@@ -167,7 +167,7 @@ export default function Tasks() {
         </div>
         {finished.length > 0 && (
           <button
-            className="mb-clear-finished inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-[13px] whitespace-nowrap text-muted-foreground hover:bg-muted/60"
+            className="mb-clear-finished inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted/60"
             onClick={async () => {
               if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
               try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }

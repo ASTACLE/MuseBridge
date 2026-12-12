@@ -24,17 +24,17 @@ export default function Mini() {
   return (
     <div className="flex h-full flex-col gap-3 bg-background p-4 text-foreground">
       <div className="flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center rounded-[7px] border bg-white">
+        <span className="flex size-6 items-center justify-center rounded-md border bg-primary-foreground">
           <svg width="15" height="15" viewBox="0 0 100 100" aria-hidden>
             <path
               d="M22 74a28 28 0 0 1 56 0"
               fill="none"
-              stroke="#0a64d8"
+              stroke="var(--primary)"
               strokeWidth="13"
               strokeLinecap="round"
             />
-            <circle cx="22" cy="74" r="13" fill="#0a64d8" />
-            <circle cx="78" cy="74" r="13" fill="#0a64d8" />
+            <circle cx="22" cy="74" r="13" fill="var(--primary)" />
+            <circle cx="78" cy="74" r="13" fill="var(--primary)" />
           </svg>
         </span>
         <span className="font-semibold">MuseBridge</span>
@@ -106,7 +106,7 @@ export default function Mini() {
               <div
                 key={e.id}
                 className={cn(
-                  "flex items-center gap-2 rounded-md px-1.5 py-1 text-sm",
+                  "flex items-center gap-2 rounded-md px-2 py-1 text-sm",
                   e.highlight && "bg-warn-bg/60",
                 )}
               >

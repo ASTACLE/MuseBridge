@@ -71,7 +71,7 @@ export default function Settings() {
           {rows.map(([k, v]) => (
             <div
               key={k}
-              className="flex gap-4 border-b py-2.5 text-sm last:border-0"
+              className="flex gap-4 border-b py-3 text-sm last:border-0"
             >
               <span className="w-24 shrink-0 text-muted-foreground">{k}</span>
               <span className="min-w-0 font-mono break-all">{v}</span>
@@ -99,7 +99,7 @@ export default function Settings() {
               }}
               className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${autoContinue ? "bg-primary" : "bg-muted-foreground/30"}`}
             >
-              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow transition-all ${autoContinue ? "left-[22px]" : "left-0.5"}`} />
+              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition-all ${autoContinue ? "left-[22px]" : "left-0.5"}`} />
             </button>
           </div>
           <p className="text-muted-foreground">
@@ -157,7 +157,7 @@ export default function Settings() {
                 if (r.ok) { setAutostart(next); toast.success(next ? "已开启开机自启" : "已关闭开机自启"); } else toast.error("保存失败");
               }}
               className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${autostart ? "bg-primary" : "bg-muted-foreground/30"}`}>
-              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow transition-all ${autostart ? "left-[22px]" : "left-0.5"}`} />
+              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition-all ${autostart ? "left-[22px]" : "left-0.5"}`} />
             </button>
           </div>
           <div className="flex items-center justify-between gap-4">
@@ -171,7 +171,7 @@ export default function Settings() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-col gap-1.5 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
           <div className="font-medium">窗口与托盘</div>
           <p className="text-muted-foreground">
             关掉窗口不会退出程序，托盘还留着。点托盘图标看小浮窗（连接状态、Muse
@@ -184,7 +184,7 @@ export default function Settings() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-col gap-1.5 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
           <div className="font-medium">关于</div>
           <p className="text-muted-foreground">
             MuseBridge 把任意一个 Muse 账号连到这台电脑：Tailscale

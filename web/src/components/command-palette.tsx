@@ -40,7 +40,7 @@ export function CommandPalette({
               className="flex h-11 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>
-          <Command.List className="max-h-80 overflow-y-auto p-1.5">
+          <Command.List className="max-h-80 overflow-y-auto p-2">
             <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
               没找到，换个词试试
             </Command.Empty>
@@ -59,7 +59,7 @@ export function CommandPalette({
                   key={page}
                   value={label}
                   onSelect={() => go(page)}
-                  className="flex cursor-default items-center gap-2 rounded-md px-2.5 py-2 text-sm data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
+                  className="flex cursor-default items-center gap-2 rounded-md px-3 py-2 text-sm data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground"
                 >
                   <Icon className="size-4" />
                   {label}

@@ -114,7 +114,7 @@ export default function Access() {
           </div>
           {etUrl && (
             <div className="flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-[13px]">{etUrl}</code>
+              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{etUrl}</code>
               <Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(etUrl); toast.success("地址已复制"); }}>复制</Button>
             </div>
           )}
@@ -139,7 +139,7 @@ export default function Access() {
           </div>
           {gwUrl && (
             <div className="flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-[13px]">{gwUrl}</code>
+              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{gwUrl}</code>
               <Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(gwUrl); toast.success("地址已复制"); }}>复制</Button>
             </div>
           )}
@@ -260,7 +260,7 @@ function ToolGroup({
           {tools.map((t) => (
             <div
               key={t.name}
-              className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-accent/40"
+              className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-accent/40"
             >
               <div className="min-w-56 flex-1">
                 <div className="flex items-center gap-2 font-medium">
@@ -303,15 +303,15 @@ function Segmented({
   onChange: (v: string) => void;
 }) {
   return (
-    <div className="flex rounded-lg border bg-muted/50 p-0.5">
+    <div className="flex rounded-lg border bg-muted/50 p-1">
       {options.map((o) => (
         <button
           key={o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-md px-2.5 py-1 text-[13px] transition-colors",
+            "rounded-md px-3 py-1 text-sm transition-colors",
             value === o.value
-              ? "bg-background font-medium shadow-xs"
+              ? "bg-background font-medium shadow-sm"
               : "text-muted-foreground hover:text-foreground",
           )}
         >

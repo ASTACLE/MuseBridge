@@ -112,8 +112,8 @@ function buildStream(events: ActivityEvent[]): StreamItem[] {
 
 function EventDetail({ e }: { e: ActivityEvent }) {
   return (
-    <div className="py-0.5">
-      <div className="flex items-center gap-2 text-[13px]">
+    <div className="py-1">
+      <div className="flex items-center gap-2 text-sm">
         <span
           className={cn(
             "size-1.5 shrink-0 rounded-full",
@@ -134,7 +134,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
       {e.output && (
-        <pre className="mt-1 ml-3.5 max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
           {e.output}
         </pre>
       )}
@@ -156,7 +156,7 @@ function GroupLine({ category, events }: { category: string; events: ActivityEve
   return (
     <div>
       <button
-        className="flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-sm text-foreground/70 hover:bg-muted/50"
+        className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm text-foreground/70 hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
       >
         <Icon className="size-4 shrink-0" />
@@ -240,7 +240,7 @@ function Changes({ task }: { task: TaskInfo }) {
   if (!task.checkpoint?.undoable) {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-[13px] text-foreground/70">
+        <p className="text-sm text-foreground/70">
           {task.checkpoint?.note ?? "未留存档点，改动不可撤销。"}
           {" "}现在补留的话，存档点是此刻的状态，之后撤销只退回补留这一刻，退不回任务开始前。
         </p>
@@ -274,7 +274,7 @@ function Changes({ task }: { task: TaskInfo }) {
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <button
-          className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[13px] text-muted-foreground hover:bg-muted/50"
+          className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-sm text-muted-foreground hover:bg-muted/50"
           onClick={() => { setOpen((v) => !v); if (!open) void load(); }}
         >
           <FilePenIcon className="size-3.5" />
@@ -330,7 +330,7 @@ function Changes({ task }: { task: TaskInfo }) {
             return (
               <div key={c.path}>
                 <button
-                  className="flex w-full items-center gap-2 px-1 py-0.5 text-left text-[13px] hover:bg-muted/50"
+                  className="flex w-full items-center gap-2 px-1 py-1 text-left text-sm hover:bg-muted/50"
                   onClick={() => setOpenFile(openFile === c.path ? "" : c.path)}
                 >
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">{c.path}</span>
@@ -340,7 +340,7 @@ function Changes({ task }: { task: TaskInfo }) {
                   </span>
                 </button>
                 {openFile === c.path && fileDiff && (
-                  <pre className="max-h-80 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
+                  <pre className="max-h-80 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
                     {fileDiff.body}
                   </pre>
                 )}
@@ -439,14 +439,14 @@ function ControlBar({ task }: { task: TaskInfo }) {
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
   const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
-  const menuItem = "flex w-full items-center gap-2 px-3.5 py-2.5 text-left text-sm hover:bg-muted/60 disabled:opacity-50";
+  const menuItem = "flex w-full items-center gap-2 px-4 py-3 text-left text-sm hover:bg-muted/60 disabled:opacity-50";
 
   return (
     <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
       {menu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
-          <div className="absolute right-0 bottom-full z-50 mb-2 w-64 overflow-hidden rounded-2xl border bg-background py-1 shadow-xl">
+          <div className="absolute right-0 bottom-full z-50 mb-2 w-64 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
             {paused ? (
               <button type="button" className={menuItem} disabled={busy} onClick={() => void act("resume")}>
                 <PlayIcon className="size-4 shrink-0 text-muted-foreground" />恢复任务
@@ -460,7 +460,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
               title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
               <span className={cn("flex-1", auto && "font-medium text-primary")}>自动审批：{auto ? "开" : "关"}</span>
               <span className={cn("relative h-4 w-7 shrink-0 rounded-full transition-colors", auto ? "bg-primary" : "bg-muted-foreground/30")}>
-                <span className={cn("absolute top-0.5 size-3 rounded-full bg-background shadow transition-all", auto ? "left-[14px]" : "left-0.5")} />
+                <span className={cn("absolute top-0.5 size-3 rounded-full bg-background shadow-sm transition-all", auto ? "left-[14px]" : "left-0.5")} />
               </span>
             </button>
             <button type="button" className={menuItem} onClick={() => setWsOpen(!wsOpen)}
@@ -487,21 +487,21 @@ function ControlBar({ task }: { task: TaskInfo }) {
                 </button>
               </div>
             )}
-            {msg && <p className="border-t px-3.5 py-2 text-xs text-muted-foreground">{msg}</p>}
+            {msg && <p className="border-t px-4 py-2 text-xs text-muted-foreground">{msg}</p>}
           </div>
         </>
       )}
-      <div className="flex items-center gap-2 rounded-full border border-black/5 bg-card/85 py-1.5 pr-1.5 pl-4 shadow-[0_8px_28px_rgb(0_0_0/.10),0_1px_4px_rgb(0_0_0/.06)] backdrop-blur-xl">
+      <div className="flex items-center gap-2 rounded-full border border-border bg-card/85 py-2 pr-2 pl-4 shadow-panel backdrop-blur-xl">
         <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
         <span className="text-sm font-medium whitespace-nowrap tabular-nums">{statusWord} {clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now)}</span>
         {waiting && !task.waiting_auto_at ? (
           <button type="button" disabled={busy} onClick={() => void act("approve-waiting")}
-            className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-sm font-medium text-background transition active:scale-95 disabled:opacity-50">
+            className="inline-flex items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background transition active:scale-95 disabled:opacity-50">
             <PlayIcon className="size-3.5" />确认继续
           </button>
         ) : paused ? (
           <button type="button" disabled={busy} onClick={() => void act("resume")}
-            className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-sm font-medium text-background transition active:scale-95 disabled:opacity-50">
+            className="inline-flex items-center gap-2 rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background transition active:scale-95 disabled:opacity-50">
             <PlayIcon className="size-3.5" />恢复
           </button>
         ) : waiting ? null : (
@@ -509,7 +509,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
             onClick={async () => {
               if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50">
+            className="inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50">
             <SquareIcon className="size-3 fill-current" />停止
           </button>
         )}
@@ -601,14 +601,14 @@ export function TaskCard({
   const elapsedWord = `${task.status === "running" && !silent ? "正在处理" : "已处理"} ${elapsed(task, endMs)}`;
   const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
   const progress = task.plan.length > 0 && (
-    <div className="flex gap-0.5">
+    <div className="flex gap-1">
       {task.plan.map((step, i) => (
         <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
       ))}
     </div>
   );
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
-    <li key={i} className={cn("flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] leading-5", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
+    <li key={i} className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-sm leading-5", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
       {step.status === "done" ? (
         <CheckIcon className="size-3.5 shrink-0 text-ok" />
       ) : step.status === "in_progress" ? (
@@ -617,21 +617,21 @@ export function TaskCard({
         <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
       )}
       <span className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
-      {step.status === "in_progress" && <span className="ml-auto shrink-0 text-[11px] text-primary">当前步</span>}
+      {step.status === "in_progress" && <span className="ml-auto shrink-0 text-xs text-primary">当前步</span>}
     </li>
   );
   const waitedSec = task.waiting_since ? Math.max(0, Math.floor((now - new Date(task.waiting_since).getTime()) / 1000)) : 0;
   const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
-    <section className={cn("flex flex-col gap-1.5 px-1 py-1.5", !compact && "min-h-0 flex-1")}>
+    <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
-        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
+        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn">
           <div className="font-semibold">
             {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
             <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
           </div>
-          <p className="mt-0.5">{task.waiting_reason || "被安全检查拦住，等你确认继续处理这个仓库"}</p>
-          <p className="mt-0.5 text-xs opacity-90">
+          <p className="mt-1">{task.waiting_reason || "被安全检查拦住，等你确认继续处理这个仓库"}</p>
+          <p className="mt-1 text-xs opacity-90">
             {autoInSec !== null
               ? "已授权项目自动继续已开启，倒计时结束自动放行并记录日志；删除/公开/凭据类不会自动放行。"
               : "点头方式：点下面「确认继续」，或回聊天说「确认继续」。时长已冻结，这不是假运行，也不是停滞。"}
@@ -644,21 +644,21 @@ export function TaskCard({
         </div>
       )}
       {task.status === "stalled" && (
-        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
+        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn">
           <div className="font-semibold">已停滞，它超过 5 分钟没心跳了</div>
-          <p className="mt-0.5 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
+          <p className="mt-1 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
         </div>
       )}
       {task.status === "running" && task.auto_note && (
-        <p className="shrink-0 rounded-md bg-ok/10 px-2.5 py-1.5 text-xs text-ok">{task.auto_note}</p>
+        <p className="shrink-0 rounded-md bg-ok/10 px-3 py-2 text-xs text-ok">{task.auto_note}</p>
       )}
       {collapsed ? (
         <button
           onClick={toggleCollapsed}
           title="展开计划"
-          className="flex shrink-0 flex-col gap-2 rounded-2xl border bg-card px-3 py-2 text-left shadow-card hover:bg-muted/40"
+          className="flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2 text-left shadow-card hover:bg-muted/40"
         >
-          <span className="flex w-full items-center gap-2.5">
+          <span className="flex w-full items-center gap-3">
             <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm font-semibold">
@@ -669,7 +669,7 @@ export function TaskCard({
               </span>
             </span>
             {task.plan.length > 0 && (
-              <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-xs font-medium tabular-nums">
+              <span className="shrink-0 rounded-full bg-background px-2 py-1 text-xs font-medium tabular-nums">
                 {doneCount}/{task.plan.length} 步
               </span>
             )}
@@ -685,23 +685,23 @@ export function TaskCard({
           )}
         </button>
       ) : (
-        <div className="flex shrink-0 flex-col gap-1.5 rounded-2xl border bg-card px-3 py-1.5 shadow-card">
+        <div className="flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2 shadow-card">
           <div className="flex items-center gap-2">
             <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
             <span className="shrink-0 text-sm font-semibold tabular-nums">{elapsedWord}</span>
-            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground/70">{projectName}</span>
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground/70">{projectName}</span>
             <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
               {statusWord}
               {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
               {task.waiting && ` · 等待中：${task.waiting}`}
             </span>
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步</span>}
-            <button onClick={toggleCollapsed} title="折叠计划" className="shrink-0 rounded-md p-0.5 text-muted-foreground hover:bg-muted">
+            <button onClick={toggleCollapsed} title="折叠计划" className="shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted">
               <ChevronUpIcon className="size-4" />
             </button>
           </div>
           {silent && (
-            <span className="w-fit rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
+            <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
           )}
           {progress}
           {(task.directives?.length ?? 0) > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{task.directives![task.directives!.length-1].text}</p>}
@@ -709,7 +709,7 @@ export function TaskCard({
             <ol className="flex flex-col">
               {doneSteps.length > 0 && !showDone && (
                 <li>
-                  <button onClick={() => setShowDone(true)} className="flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] leading-5 text-muted-foreground hover:bg-muted/60">
+                  <button onClick={() => setShowDone(true)} className="flex items-center gap-2 rounded-md px-2 py-1 text-sm leading-5 text-muted-foreground hover:bg-muted/60">
                     <CheckIcon className="size-3.5 shrink-0 text-ok" /> 已完成 {doneSteps.length} 步
                     <ChevronRightIcon className="size-3.5" />
                   </button>
@@ -718,7 +718,7 @@ export function TaskCard({
               {showDone && doneSteps.map(stepRow)}
               {showDone && doneSteps.length > 0 && (
                 <li>
-                  <button onClick={() => setShowDone(false)} className="px-1.5 py-0.5 text-xs text-muted-foreground hover:underline">收起已完成</button>
+                  <button onClick={() => setShowDone(false)} className="px-2 py-1 text-xs text-muted-foreground hover:underline">收起已完成</button>
                 </li>
               )}
               {restSteps.map(stepRow)}
@@ -754,13 +754,13 @@ export function TaskCard({
                 case "directive":
                   return (
                     <p key={item.key} className="py-1 text-sm">
-                      <span className="mr-1.5 rounded bg-warn-bg px-1.5 py-0.5 text-xs">你的指令</span>
+                      <span className="mr-2 rounded-md bg-warn-bg px-2 py-1 text-xs">你的指令</span>
                       {item.text}
                     </p>
                   );
                 case "blocked":
                   return (
-                    <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-[13px]">
+                    <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-sm">
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
@@ -772,7 +772,7 @@ export function TaskCard({
 
 
           <Changes task={task} />
-          {showJump && <button onClick={jumpBottom} className="sticky bottom-2 float-right rounded-full border bg-background px-3 py-1 text-xs shadow">回到底部 ↓</button>}
+          {showJump && <button onClick={jumpBottom} className="sticky bottom-2 float-right rounded-full border bg-background px-3 py-1 text-xs shadow-sm">回到底部 ↓</button>}
           </div>
           <ControlBar task={task} />
         </>

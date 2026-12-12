@@ -34,7 +34,7 @@ type Group = {
   id: string; name: string; description: string; icon: string;
   category: string; enabled: boolean; status: string; open_note?: string; removable?: boolean; tools: MarketTool[];
 };
-const TILE = ["bg-blue-500/15 text-blue-600 dark:text-blue-400","bg-emerald-500/15 text-emerald-600 dark:text-emerald-400","bg-violet-500/15 text-violet-600 dark:text-violet-400","bg-amber-500/15 text-amber-600 dark:text-amber-400","bg-rose-500/15 text-rose-600 dark:text-rose-400","bg-cyan-500/15 text-cyan-600 dark:text-cyan-400"];
+const TILE = ["bg-tile-1/15 text-tile-1","bg-tile-2/15 text-tile-2","bg-tile-3/15 text-tile-3","bg-tile-4/15 text-tile-4","bg-tile-5/15 text-tile-5","bg-tile-6/15 text-tile-6"];
 const tile = (k:string)=>TILE[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%TILE.length];
 type Market = { groups: Group[]; total: number; exposed: number; connected: boolean };
 type GitHubSync = {
@@ -199,7 +199,7 @@ export default function Tools() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col pb-24 sm:pb-8">
       <div className="flex items-start justify-between gap-4">
-        <div><h1 className="text-[28px] font-bold tracking-tight">工具</h1>
+        <div><h1 className="text-display font-bold tracking-tight">工具</h1>
         <p className="pt-1 text-sm text-muted-foreground">已装工具的管理：开关、测试、卸载。</p></div>
         <div className="flex shrink-0 items-center gap-3 pt-2 text-sm text-muted-foreground">
           <button onClick={load} aria-label="刷新" className="hover:text-foreground"><RefreshCwIcon className="size-4"/></button>
@@ -213,7 +213,7 @@ export default function Tools() {
         {(catOpen?cats:cats.slice(0,6)).map((c)=>(<button key={c} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full px-4 py-2 text-sm transition active:scale-95",cat===c?"bg-foreground font-semibold text-background":"bg-muted/60 text-muted-foreground hover:text-foreground")}>{c}</button>))}
         {cats.length>6 && <button onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full bg-muted/60 px-4 py-2 text-sm text-muted-foreground hover:text-foreground">{catOpen?"收起":"更多 ⌄"}</button>}
       </div>
-      <div className="flex flex-wrap gap-1.5 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
+      <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
 
       <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-lg font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
           <div className="grid gap-x-10 sm:grid-cols-2">
@@ -246,9 +246,9 @@ export default function Tools() {
           </DialogHeader>
           <div className="flex flex-col">
             {detailGroup?.tools.map((t) => (
-              <div key={t.name} className="flex items-start gap-3 border-b py-2.5 last:border-0">
+              <div key={t.name} className="flex items-start gap-3 border-b py-3 last:border-0">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
                     {toolDesc(t.name)}
                     {t.danger && <Badge variant="destructive">{t.danger}</Badge>}
                     {t.restricted && <Badge variant="secondary">连接器白名单拦，Muse 调不了</Badge>}
@@ -259,7 +259,7 @@ export default function Tools() {
               </div>
             ))}
             {detailGroup?.tools.length === 0 && <p className="text-sm text-muted-foreground">还没有加载出工具，可能要重启 1MCP。</p>}
-            {detailGroup && testResults[detailGroup.id] && <div className={cn("mt-3 rounded-lg px-2.5 py-2 text-xs break-all", testResults[detailGroup.id].ok?"bg-emerald-500/10 text-emerald-700 dark:text-emerald-300":"bg-destructive/10 text-destructive")}>{testResults[detailGroup.id].ok?"✓ ":"✗ "}{testResults[detailGroup.id].message}（{testResults[detailGroup.id].ms} 毫秒）</div>}
+            {detailGroup && testResults[detailGroup.id] && <div className={cn("mt-3 rounded-lg px-3 py-2 text-xs break-all", testResults[detailGroup.id].ok?"bg-ok-bg text-ok":"bg-destructive/10 text-destructive")}>{testResults[detailGroup.id].ok?"✓ ":"✗ "}{testResults[detailGroup.id].message}（{testResults[detailGroup.id].ms} 毫秒）</div>}
             {detailGroup && <div className="flex gap-2 pt-3"><Button size="sm" variant="outline" disabled={testing===detailGroup.id||!detailGroup.enabled} onClick={()=>test(detailGroup)}>{testing===detailGroup.id?"测试中…":"真测试"}</Button>
             {detailGroup.removable && <Button size="sm" variant="destructive" onClick={async()=>{ if(await confirm({key:"uninstall-plugin",title:`卸载「${detailGroup.name}」？`,description:"它的工具会从 1MCP 移除。",confirmLabel:"卸载",destructive:true})) uninstall(detailGroup); }}>卸载</Button>}</div>}
           </div>

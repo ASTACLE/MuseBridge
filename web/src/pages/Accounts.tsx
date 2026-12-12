@@ -34,7 +34,7 @@ const SCOPES = [
   { key: "search", label: "搜索" }, { key: "read", label: "读" },
   { key: "write", label: "写" }, { key: "exec", label: "执行" },
 ] as const;
-const COLORS = ["#0a64d8", "#7c3aed", "#059669", "#d97706", "#dc2626", "#0891b2", "#db2777"];
+const COLORS = ["var(--primary)", "var(--tile-3)", "var(--tile-2)", "var(--tile-4)", "var(--tile-5)", "var(--tile-6)", "var(--tile-1)"];
 
 function colorOf(name: string) {
   let h = 0;
@@ -108,7 +108,7 @@ function ScopePicker({ scopes, setScopes }: { scopes: Scopes; setScopes: (s: Sco
   return (
     <div className="flex flex-wrap items-center gap-4">
       {SCOPES.map((s) => (
-        <label key={s.key} className="flex cursor-pointer items-center gap-1.5 text-sm">
+        <label key={s.key} className="flex cursor-pointer items-center gap-2 text-sm">
           <Checkbox checked={scopes[s.key]}
             onCheckedChange={(z) => setScopes({ ...scopes, [s.key]: z === true })} />
           {s.label}
@@ -136,12 +136,12 @@ function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: str
     <div className="flex flex-col gap-2">
       <label className="text-sm font-medium">工作区（它只能在这个项目文件夹里干活）</label>
       {recent.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">最近用过</span>
           {recent.map((f) => chip(f))}
         </div>
       )}
-      <div className="flex max-h-32 flex-wrap gap-1.5 overflow-auto">
+      <div className="flex max-h-32 flex-wrap gap-2 overflow-auto">
         {chip("", "全部项目")}
         {folders.map((f) => chip(f))}
       </div>
@@ -156,7 +156,7 @@ function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: str
           } catch (e) { toast.error((e as Error).message); }
         }}>新建并选它</Button>
       </div>
-      {!roots && <div className="text-sm text-amber-600 dark:text-amber-400">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
+      {!roots && <div className="text-sm text-warn">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
     </div>
   );
 }
@@ -290,13 +290,13 @@ export default function Accounts() {
             if (p.stage === "waiting_approval") {
               const open = openId === p.id;
               return (
-                <div key={p.id} className="border-b border-amber-300 bg-amber-50 last:border-b-0 dark:border-amber-800 dark:bg-amber-950/30">
+                <div key={p.id} className="border-b border-warn/40 bg-warn-bg last:border-b-0">
                   <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                     <Avatar name={displayName} url={p.avatar_url} />
                     <div className="min-w-48 flex-1">
                       <div className="flex flex-wrap items-center gap-2 font-medium">
                         {displayName}
-                        <Badge className="bg-amber-400 text-amber-950 hover:bg-amber-400">待批准</Badge>
+                        <Badge className="bg-warn text-warn-foreground hover:bg-warn">待批准</Badge>
                         {p.device && <span className="text-sm font-normal text-muted-foreground">设备 {p.device}</span>}
                       </div>
                       <div className="text-sm text-muted-foreground">
@@ -310,7 +310,7 @@ export default function Accounts() {
                     <Button size="sm" variant="destructive" onClick={() => decide(p, false)}>拒绝</Button>
                   </div>
                   {open && (
-                    <div className="flex flex-col gap-3 border-t border-amber-200 px-4 py-3 dark:border-amber-900">
+                    <div className="flex flex-col gap-3 border-t border-warn/30 px-4 py-3">
                       <ScopePicker scopes={approve.scopes}
                         setScopes={(s) => setApprove({ ...approve, scopes: s })} />
                       <WorkspacePicker roots={approve.roots}
@@ -369,8 +369,8 @@ export default function Accounts() {
 
           {accounts.map((a) => {
             const open = openId === a.id;
-            const dot = a.state === "online" ? "bg-emerald-500"
-              : a.state === "disabled" ? "bg-red-400" : "bg-zinc-300 dark:bg-zinc-600";
+            const dot = a.state === "online" ? "bg-ok"
+              : a.state === "disabled" ? "bg-bad" : "bg-muted-foreground/40";
             const stateText = a.state === "online" ? "在线"
               : a.state === "disabled" ? "已停用" : "离线";
             return (
@@ -405,7 +405,7 @@ export default function Accounts() {
                 </div>
                 {open && edit && (
                   <div className="flex flex-col gap-3 border-t bg-muted/40 px-4 py-3">
-                    <div className="flex flex-col gap-1.5">
+                    <div className="flex flex-col gap-2">
                       <label className="text-sm font-medium">名字</label>
                       <Input value={edit.name} className="w-52"
                         onChange={(e) => setEdit({ ...edit, name: e.target.value })} />

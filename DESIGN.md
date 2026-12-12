@@ -1,0 +1,74 @@
+# MuseBridge 前端设计规范
+
+个人专用软件，一套设计系统贯穿全项目：圆角、颜色、字阶、间距、阴影、
+动效、布局只用下面定死的档位，不随手发明。改样式前先看这份；
+`npm run check:design`（web/ 下）违规会报警，构建前跑一遍。
+
+## 颜色：只用语义 token
+
+组件里只许语义类名，禁止原始色板（`amber-500`、`emerald-600`…）、
+禁止手写 `dark:` 覆盖、禁止十六进制色值。明暗两套在
+`web/src/index.css` 的 token 里切换，组件不感知主题。
+
+- 底/面：`background` `card` `popover` `sidebar` `muted` `accent` `secondary`
+- 字：`foreground` `muted-foreground`，各面配 `-foreground`
+- 主操作：`primary`（桥蓝，唯一强调色；停止/确认等主按钮一律走它）
+- 状态：`ok`/`ok-bg`、`warn`/`warn-bg`/`warn-foreground`、`bad`/`bad-bg`、`destructive`
+- 终端：`terminal` / `terminal-foreground`
+- 工具彩砖：`tile-1`…`tile-6`（分类色，只许工具图标砖用）
+- 窗口关闭钮悬停：`window-close`（Windows 惯例红，只许这一处）
+- 线/框：`border` `input` `ring`
+
+## 字阶：五档
+
+`text-xs` 12 / `text-sm` 14（正文默认）/ `text-base` 16 /
+`text-xl` 20 / `text-display` 28（页大标题）。禁止 `text-[13px]`
+这类任意值。字重只用 400/500/600/700（normal/medium/semibold/bold）。
+
+## 间距：4 的倍数
+
+只许 4/8/12/16/24/32（`gap-1/2/3/4/6/8`、`p-1/2/3/4/6/8`…）。
+禁止半档（`gap-1.5`、`px-2.5`、`py-0.5`）。开关圆点定位
+（`top-0.5`、`left-[22px]`）是几何不是间距，不在此列。
+
+## 圆角：五档
+
+`rounded-sm` 6（小芯片/复选框）/ `rounded-md` 8（按钮/输入/菜单项）/
+`rounded-lg` 12（卡片内块/菜单）/ `rounded-xl` 16（卡片/对话框/面板）/
+`rounded-full`（胶囊/圆钮/头像）。禁止裸 `rounded`、`rounded-2xl`。
+明暗主题圆角一致，不随主题变形。
+
+## 阴影：三档
+
+`shadow-sm`（按钮/小控件）/ `shadow-card`（卡片）/
+`shadow-panel`（面板/对话框/浮层）。禁止 `shadow-md/lg/xl/xs`
+和任意值阴影。
+
+## 动效：两档时长，一条曲线
+
+150ms（悬停/菜单/小状态）/ 200ms（面板/主题/布局），
+曲线 `--ease-standard` cubic-bezier(0.2,0,0,1)。
+`transition-*` 默认已是 150ms 标准曲线；需要 200 写 `duration-200`。
+禁止其它 duration 和自创曲线。入场动画用 `pop-in`。
+
+## 布局与响应式
+
+- 页面容器 `mb-page`，卡片内边距以 16 为主（`p-4`），
+  区块间距 16/24。
+- 窄框（≤768px）规则只许写在 index.css 那一块合并的
+  `@media (max-width:768px)` 里，不许再追加新块、不许 `!important`
+  （无层样式天然压过 Tailwind 工具层）。单列、触控目标 ≥44px、
+  底部 5 图标导航、任务胶囊单行横滚。
+- 底部任务控件是 Cursor 式小药丸：状态+停止常驻，其余收溢出菜单。
+
+## 组件
+
+优先用 `web/src/components/ui/` 的 shadcn 式组件（Button/Badge/
+Input/Dialog…）和 cva 变体；className 只管布局，不覆盖组件的
+颜色字号。原生 `<button>` 只许图标钮/列表行这类无对应变体的场合。
+
+## 例外（检查脚本放行，新增要在这里登记）
+
+- `components/ui/sonner.tsx` 的 `!` 前缀类：压第三方 toast 样式。
+- `focus-visible:ring-[3px]`：shadcn 焦点环原样。
+- 窗口按钮 `w-[46px]`、开关圆点定位：系统几何尺寸。

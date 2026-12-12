@@ -114,7 +114,7 @@ export default function Logs() {
               <button
                 key={`${e.time}-${i}`}
                 onClick={() => setPeek(e)}
-                className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
+                className="flex items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
               >
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                   {new Date(e.time).toLocaleTimeString("zh-CN", {
@@ -124,7 +124,7 @@ export default function Logs() {
                 <Badge variant="secondary" className="shrink-0">
                   {OP_LABEL[e.op] ?? e.op}
                 </Badge>
-                <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+                <span className="min-w-0 flex-1 truncate font-mono text-sm">
                   {e.detail}
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground">

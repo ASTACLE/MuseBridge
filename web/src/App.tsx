@@ -95,7 +95,7 @@ function WindowControls() {
   const win = mygoWindow();
   if (!win) return null;
   const btn =
-    "app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10";
+    "app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
   return (
     <div className="flex h-full items-stretch">
       <button className={btn} title="最小化" aria-label="最小化" onClick={() => win.minimize()}>
@@ -113,7 +113,7 @@ function WindowControls() {
         <SquareIcon className="size-3.5" />
       </button>
       <button
-        className="app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-[#e81123] hover:text-white"
+        className="app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-window-close hover:text-primary-foreground"
         title="关闭（收进托盘）"
         aria-label="关闭（收进托盘）"
         onClick={() => win.close()}
@@ -144,17 +144,17 @@ function NavButton({
       title={item.label}
       aria-label={item.label}
       className={cn(
-        "relative flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors",
-        iconOnly && "flex-col justify-center gap-0.5 px-0 py-1.5",
+        "relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+        iconOnly && "flex-col justify-center gap-1 px-0 py-2",
         active
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
           : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
       )}
     >
       <Icon className="size-4 shrink-0" />
-      {iconOnly ? <span className="text-[10px] leading-none">{item.label}</span> : item.label}
+      {iconOnly ? <span className="text-xs leading-none">{item.label}</span> : item.label}
       {badge !== undefined && badge > 0 && (
-        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-xs font-semibold text-white">
+        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-white">
           {badge}
         </span>
       )}
@@ -169,7 +169,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
   const mcp = connection?.mcp;
   return (
     <footer className="flex h-8 shrink-0 items-center gap-5 px-4 text-xs text-muted-foreground tabular-nums">
-      <span className="flex items-center gap-1.5">
+      <span className="flex items-center gap-2">
         <span
           className={cn(
             "size-2 rounded-full",
@@ -179,14 +179,14 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
         {!connection ? "连接中…" : stale ? "状态可能已过期" : "已连接"}
       </span>
       <button
-        className="flex items-center gap-1.5 transition-colors hover:text-foreground"
+        className="flex items-center gap-2 transition-colors hover:text-foreground"
         onClick={() => onNavigate("tools")}
       >
         <span className={cn("size-2 rounded-full", mcp?.reachable ? "bg-ok" : "bg-bad")} />
         {mcp?.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
       </button>
       <button
-        className="flex min-w-0 items-center gap-1.5 transition-colors hover:text-foreground"
+        className="flex min-w-0 items-center gap-2 transition-colors hover:text-foreground"
         onClick={() => onNavigate("tasks")}
       >
         <span className={cn("size-2 shrink-0 rounded-full", report ? "bg-primary" : "bg-muted-foreground/40")} />
@@ -247,16 +247,16 @@ function Shell() {
             title={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed}
-            className="mb-drawer-btn app-no-drag flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10"
+            className="mb-drawer-btn app-no-drag flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <PanelLeftIcon className="size-4" />
           </button>
         </div>
-        {history.length>0 && <div className="flex items-center"><button onClick={goBack} title="返回" aria-label="返回" className="app-no-drag flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10"><ArrowLeftIcon className="size-4" /></button></div>}
+        {history.length>0 && <div className="flex items-center"><button onClick={goBack} title="返回" aria-label="返回" className="app-no-drag flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"><ArrowLeftIcon className="size-4" /></button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
-          <span className="truncate text-[13px] text-muted-foreground">{TITLES[page]}</span>
+          <span className="truncate text-sm text-muted-foreground">{TITLES[page]}</span>
           {connection && !connection.mcp.reachable && (
-            <span className="rounded-md bg-bad-bg px-2 py-0.5 text-xs font-medium text-bad">
+            <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad">
               1MCP 未连接，文件和工具暂时不可用
             </span>
           )}
@@ -265,19 +265,19 @@ function Shell() {
           <div className="flex items-center pr-1">
             <button
               onClick={() => setPaletteOpen(true)}
-              className="mb-search-btn app-no-drag flex h-7 w-48 items-center gap-2 rounded-md border bg-background/60 px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-background"
+              className="mb-search-btn app-no-drag flex h-7 w-48 items-center gap-2 rounded-md border bg-background/60 px-3 text-sm text-muted-foreground transition-colors hover:bg-background"
             >
               <SearchIcon className="size-3.5" />
               搜索或跳转
               <span className="ml-auto flex gap-1">
-                <kbd className="rounded border bg-background px-1 text-[11px]">Ctrl</kbd>
-                <kbd className="rounded border bg-background px-1 text-[11px]">K</kbd>
+                <kbd className="rounded-md border bg-background px-1 text-xs">Ctrl</kbd>
+                <kbd className="rounded-md border bg-background px-1 text-xs">K</kbd>
               </span>
             </button>
           </div>
         )}
         <div className="mb-gear-wrap app-no-drag relative flex items-center px-1">
-          <button onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" title="设置菜单" className="mb-gear-btn flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-black/[0.06] hover:text-foreground dark:hover:bg-white/10">
+          <button onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" title="设置菜单" className="mb-gear-btn flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
             <SettingsIcon className="size-4" />
           </button>
           {gearOpen && (
@@ -297,7 +297,7 @@ function Shell() {
 
       <div className="flex min-h-0 flex-1">
         <aside className={cn("mb-sidebar flex shrink-0 flex-col px-3 pb-3 pt-1 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
-          <nav className="flex flex-col gap-0.5">
+          <nav className="flex flex-col gap-1">
             {NAV.map((item) => (
               <NavButton
                 key={item.id}
@@ -309,7 +309,7 @@ function Shell() {
             ))}
           </nav>
           <div className="flex-1" />
-          <nav className="flex flex-col gap-0.5">
+          <nav className="flex flex-col gap-1">
             {NAV_BOTTOM.map((item) => (
               <NavButton
                 key={item.id}
@@ -323,7 +323,7 @@ function Shell() {
         </aside>
 
         <div className="mb-content-wrap flex min-w-0 flex-1 flex-col pb-2 pr-2">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border bg-background shadow-panel">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-panel">
             <main className={cn("min-h-0 flex-1", page === "tasks" ? "overflow-hidden" : "overflow-y-auto")}>
               <AnimatePresence mode="wait">
                 <motion.div

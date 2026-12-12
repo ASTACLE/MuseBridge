@@ -76,7 +76,7 @@ export default function Dashboard({
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="text-[15px] leading-relaxed">{summary}</p>
+      <p className="text-base leading-relaxed">{summary}</p>
 
       {(activity?.tasks ?? [])
         .filter((t) => t.status === "running")
@@ -135,7 +135,7 @@ export default function Dashboard({
         <h2 className="text-sm font-semibold">实时活动</h2>
         {events.length === 0 ? (
           <Card>
-            <CardContent className="flex items-center gap-2.5 pt-4 text-sm text-muted-foreground">
+            <CardContent className="flex items-center gap-3 pt-4 text-sm text-muted-foreground">
               <CheckCheckIcon className="size-4" />
               还没有工具调用。Muse 汇报后开始干活，调用会出现在这里。
             </CardContent>
@@ -151,7 +151,7 @@ export default function Dashboard({
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm",
+                      "flex items-center gap-3 rounded-lg px-2 py-2 text-sm",
                       e.highlight && "bg-warn-bg/60",
                     )}
                   >
@@ -168,7 +168,7 @@ export default function Dashboard({
                     <span className="shrink-0 font-medium">
                       {TOOL_LABEL[e.tool] ?? e.tool}
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-[13px] text-muted-foreground">
+                    <span className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
                       {e.target}
                     </span>
                     {(e.lines_added || e.lines_removed) ? (
@@ -210,7 +210,7 @@ export default function Dashboard({
                 <button
                   key={j.job_id}
                   onClick={() => setPeek(j)}
-                  className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
+                  className="flex items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
                 >
                   <span
                     className={cn(
@@ -222,7 +222,7 @@ export default function Dashboard({
                           : "bg-warn",
                     )}
                   />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[13px]">
+                  <span className="min-w-0 flex-1 truncate font-mono text-sm">
                     {jobCommand(j)}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">
@@ -258,7 +258,7 @@ export default function Dashboard({
                 <div className="font-mono text-xs break-all text-muted-foreground">
                   {peek.cwd}
                 </div>
-                <pre className="max-h-[60vh] overflow-auto rounded-lg bg-terminal p-3 font-mono text-[13px] whitespace-pre-wrap text-terminal-foreground">
+                <pre className="max-h-[60vh] overflow-auto rounded-lg bg-terminal p-3 font-mono text-sm whitespace-pre-wrap text-terminal-foreground">
                   {peek.output || "（没有输出）"}
                 </pre>
               </div>
@@ -287,7 +287,7 @@ function StatCard({
     <button onClick={onClick} className="text-left">
       <Card className="h-full transition-colors hover:bg-accent/40">
         <CardContent className="flex flex-col gap-1 pt-4">
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span
               className={cn("size-2 rounded-full", ok ? "bg-ok" : "bg-bad")}
             />
