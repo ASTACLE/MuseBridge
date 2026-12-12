@@ -37,13 +37,7 @@ func (s *Store) sweepStalledLocked(now time.Time) {
 		if t.Status == TaskRunning && now.Sub(t.LastActivityAt) > StalledAfter {
 			if t.IsTest {
 				delete(s.tasks, id)
-				kept := s.events[:0]
-				for _, e := range s.events {
-					if e.TaskID != id {
-						kept = append(kept, e)
-					}
-				}
-				s.events = kept
+				delete(s.eventsByTask, id)
 				for path, owner := range s.fileClaims {
 					if owner == id {
 						delete(s.fileClaims, path)

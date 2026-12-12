@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -229,7 +230,17 @@ func (s *Server) localActivityHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.act.Snapshot(300))
+	q := r.URL.Query()
+	if taskID := q.Get("task_id"); taskID != "" {
+		offset, _ := strconv.Atoi(q.Get("offset"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		events, total := s.act.EventsPage(taskID, offset, limit)
+		writeJSON(w, http.StatusOK, map[string]any{"task_id": taskID, "events": events, "total": total, "offset": offset})
+		return
+	}
+	// Default snapshot carries every task's own events (per-task
+	// cap 2000), not one global 300 pool.
+	writeJSON(w, http.StatusOK, s.act.Snapshot(0))
 }
 
 type settingsRequest struct {

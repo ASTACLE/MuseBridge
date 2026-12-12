@@ -61,7 +61,7 @@ func (s *Server) execSubmitHandler(w http.ResponseWriter, r *http.Request, tok *
 	}
 	evID := s.recordCallTask(tok, taskIDFrom(r), "exec", execTarget(req), start, 0, 0, 0, "running", "")
 	s.act.UpdateEventOutput(evID, "", "running")
-	s.watchExecOutput(evID, job.ID)
+	s.watchExecWithDiff(evID, job.ID, tok.ID, taskIDFrom(r), job.Cwd)
 	writeJSON(w, http.StatusOK, s.execView(job.ID))
 }
 

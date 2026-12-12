@@ -44,9 +44,9 @@ const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
 function shortObject(e: ActivityEvent): string {
   const target = (e.target || "").trim();
   if (!target) return "未命名对象";
-  if (e.category === "action" || e.category === "command" || e.category === "search") return target;
-  const parts = target.split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || target;
+  // Relative path, not just basename: same-named files in
+  // different folders must stay distinguishable.
+  return target.replace(/\\/g, "/");
 }
 
 function eventLabel(e: ActivityEvent): string {

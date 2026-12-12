@@ -103,7 +103,12 @@ type Settings struct {
 	AutoContinue bool `json:"auto_continue"`
 }
 
-const maxEvents = 300
+// Events are stored per task (2026-12-13 phase 2): a long task
+// keeps its own 2000 events instead of competing for one global
+// 300-event pool that beheaded the stream. Orphan events (no
+// task_id) keep a small bucket.
+const maxEventsPerTask = 2000
+const maxOrphanEvents = 300
 
 // Store holds reports, events and settings. Reports and events are
 // in-memory (a restart means Muse reports again, the safe
@@ -119,34 +124,37 @@ type Seen struct {
 }
 
 type Store struct {
-	mu         sync.Mutex
-	reports    map[string]Report
-	events     []Event
-	nextID     int64
-	settings   Settings
-	path       string
-	seen       map[string]Seen
-	seenPath   string
-	version    int64
-	tasks      map[string]*Task
-	taskSeq    int64
-	fileClaims map[string]string
-	tasksPath  string
-	subs       map[chan int64]struct{}
+	mu           sync.Mutex
+	reports      map[string]Report
+	eventsByTask map[string][]Event
+	eventsPath   string
+	nextID       int64
+	settings     Settings
+	path         string
+	seen         map[string]Seen
+	seenPath     string
+	version      int64
+	tasks        map[string]*Task
+	taskSeq      int64
+	fileClaims   map[string]string
+	tasksPath    string
+	subs         map[chan int64]struct{}
 }
 
 // NewStore loads settings from dir/settings.json (defaults when
 // missing or unreadable).
 func NewStore(dir string) *Store {
 	s := &Store{
-		reports:    map[string]Report{},
-		settings:   Settings{Mode: ModeStandard, Tiers: defaultTiers(), AutoContinue: true},
-		path:       filepath.Join(dir, "settings.json"),
-		seen:       map[string]Seen{},
-		seenPath:   filepath.Join(dir, "seen.json"),
-		tasksPath:  filepath.Join(dir, "tasks.json"),
-		tasks:      map[string]*Task{},
-		fileClaims: map[string]string{},
+		reports:      map[string]Report{},
+		settings:     Settings{Mode: ModeStandard, Tiers: defaultTiers(), AutoContinue: true},
+		path:         filepath.Join(dir, "settings.json"),
+		seen:         map[string]Seen{},
+		seenPath:     filepath.Join(dir, "seen.json"),
+		tasksPath:    filepath.Join(dir, "tasks.json"),
+		eventsPath:   filepath.Join(dir, "events.jsonl"),
+		eventsByTask: map[string][]Event{},
+		tasks:        map[string]*Task{},
+		fileClaims:   map[string]string{},
 	}
 	s.loadPersisted()
 	if data, err := os.ReadFile(s.seenPath); err == nil {
@@ -350,7 +358,7 @@ func (s *Store) Record(e Event) int64 {
 	// explicit task_id belongs to no task. Guessing the latest
 	// active task cross-wired parallel sessions; helpers inject
 	// the real task_id instead.
-	s.events = append(s.events, e)
+	s.appendEventLocked(e)
 	if e.TaskID != "" {
 		if t, ok := s.tasks[e.TaskID]; ok {
 			t.LastActivityAt = e.At
@@ -364,9 +372,6 @@ func (s *Store) Record(e Event) int64 {
 	if e.Tool == "list" && e.Status == "ok" {
 		s.markSeenLocked(e.TokenID, false, true)
 	}
-	if len(s.events) > maxEvents {
-		s.events = s.events[len(s.events)-maxEvents:]
-	}
 	s.bumpLocked()
 	s.persistLocked()
 	return e.ID
@@ -377,18 +382,20 @@ func (s *Store) Record(e Event) int64 {
 func (s *Store) UpdateEventOutput(id int64, output, status string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range s.events {
-		if s.events[i].ID == id {
-			if len(output) > 8192 {
-				output = output[len(output)-8192:]
+	for _, bucket := range s.eventsByTask {
+		for i := range bucket {
+			if bucket[i].ID == id {
+				if len(output) > 8192 {
+					output = output[len(output)-8192:]
+				}
+				bucket[i].Output = output
+				if status != "" {
+					bucket[i].Status = status
+				}
+				s.bumpLocked()
+				s.persistLocked()
+				return
 			}
-			s.events[i].Output = output
-			if status != "" {
-				s.events[i].Status = status
-			}
-			s.bumpLocked()
-			s.persistLocked()
-			return
 		}
 	}
 }
@@ -420,16 +427,17 @@ func (s *Store) Snapshot(n int) Snapshot {
 			}
 		}
 	}
-	if n <= 0 || n > len(s.events) {
-		n = len(s.events)
+	all := s.allEventsLocked()
+	if n <= 0 || n > len(all) {
+		n = len(all)
 	}
 	events := make([]Event, 0, n)
-	for i := len(s.events) - 1; i >= len(s.events)-n; i-- {
-		events = append(events, s.events[i])
+	for i := len(all) - 1; i >= len(all)-n; i-- {
+		events = append(events, all[i])
 	}
 	var bytesMin int64
 	cutoff := time.Now().Add(-time.Minute)
-	for _, e := range s.events {
+	for _, e := range all {
 		if e.At.After(cutoff) {
 			bytesMin += e.Bytes
 		}

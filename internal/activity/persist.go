@@ -1,21 +1,90 @@
 package activity
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 )
 
-// persist.go: tasks + activity events survive a MuseBridge
-// restart (2026-12-09). Stored under the data dir as tasks.json
-// (0600). Contains token ids only, never token plaintext.
+// persist.go: tasks survive a restart in tasks.json; events are
+// stored per task in events.jsonl (appended on record, compacted
+// on load). Legacy tasks.json with embedded events migrates.
 
 type persistedState struct {
 	Tasks      []*Task           `json:"tasks"`
-	Events     []Event           `json:"events"`
+	Events     []Event           `json:"events,omitempty"`
 	TaskSeq    int64             `json:"task_seq"`
 	NextID     int64             `json:"next_id"`
 	FileClaims map[string]string `json:"file_claims,omitempty"`
+}
+
+func (s *Store) appendEventLocked(e Event) {
+	if s.eventsByTask == nil {
+		s.eventsByTask = map[string][]Event{}
+	}
+	bucket := append(s.eventsByTask[e.TaskID], e)
+	limit := maxEventsPerTask
+	if e.TaskID == "" {
+		limit = maxOrphanEvents
+	}
+	if len(bucket) > limit {
+		bucket = bucket[len(bucket)-limit:]
+	}
+	s.eventsByTask[e.TaskID] = bucket
+	if s.eventsPath != "" {
+		if data, err := json.Marshal(e); err == nil {
+			_ = os.MkdirAll(filepath.Dir(s.eventsPath), 0o755)
+			if f, err := os.OpenFile(s.eventsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				_, _ = f.Write(append(data, '\n'))
+				_ = f.Close()
+			}
+		}
+	}
+}
+
+func (s *Store) allEventsLocked() []Event {
+	total := 0
+	for _, b := range s.eventsByTask {
+		total += len(b)
+	}
+	all := make([]Event, 0, total)
+	for _, b := range s.eventsByTask {
+		all = append(all, b...)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].ID < all[j].ID })
+	return all
+}
+
+// EventsPage returns one task's events oldest-first with paging.
+func (s *Store) EventsPage(taskID string, offset, limit int) ([]Event, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	bucket := s.eventsByTask[taskID]
+	total := len(bucket)
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := total
+	if limit > 0 && offset+limit < end {
+		end = offset + limit
+	}
+	out := make([]Event, end-offset)
+	copy(out, bucket[offset:end])
+	return out, total
+}
+
+// RecentTaskEvents returns a task's last n events, oldest first.
+func (s *Store) RecentTaskEvents(taskID string, n int) []Event {
+	events, total := s.EventsPage(taskID, 0, 0)
+	if n > 0 && total > n {
+		return events[total-n:]
+	}
+	return events
 }
 
 func (s *Store) persistLocked() {
@@ -27,7 +96,6 @@ func (s *Store) persistLocked() {
 		cp := *t
 		st.Tasks = append(st.Tasks, &cp)
 	}
-	st.Events = append(st.Events, s.events...)
 	data, err := json.Marshal(st)
 	if err != nil {
 		return
@@ -40,29 +108,84 @@ func (s *Store) persistLocked() {
 }
 
 func (s *Store) loadPersisted() {
-	if s.tasksPath == "" {
-		return
+	if s.eventsByTask == nil {
+		s.eventsByTask = map[string][]Event{}
 	}
-	data, err := os.ReadFile(s.tasksPath)
-	if err != nil {
-		return
+	var legacy []Event
+	if s.tasksPath != "" {
+		if data, err := os.ReadFile(s.tasksPath); err == nil {
+			var st persistedState
+			if json.Unmarshal(data, &st) == nil {
+				s.tasks = map[string]*Task{}
+				for _, t := range st.Tasks {
+					s.tasks[t.ID] = t
+				}
+				legacy = st.Events
+				s.taskSeq = st.TaskSeq
+				s.nextID = st.NextID
+				s.fileClaims = st.FileClaims
+			}
+		}
 	}
-	var st persistedState
-	if json.Unmarshal(data, &st) != nil {
-		return
-	}
-	s.tasks = map[string]*Task{}
-	for _, t := range st.Tasks {
-		s.tasks[t.ID] = t
-	}
-	s.events = st.Events
-	if len(s.events) > maxEvents {
-		s.events = s.events[len(s.events)-maxEvents:]
-	}
-	s.taskSeq = st.TaskSeq
-	s.nextID = st.NextID
-	s.fileClaims = st.FileClaims
 	if s.fileClaims == nil {
 		s.fileClaims = map[string]string{}
 	}
+	loaded := false
+	if s.eventsPath != "" {
+		if f, err := os.Open(s.eventsPath); err == nil {
+			sc := bufio.NewScanner(f)
+			sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+			for sc.Scan() {
+				var e Event
+				if json.Unmarshal(sc.Bytes(), &e) == nil && e.ID > 0 {
+					s.ingestLoadedLocked(e)
+					loaded = true
+				}
+			}
+			_ = f.Close()
+		}
+	}
+	if !loaded {
+		for _, e := range legacy {
+			s.ingestLoadedLocked(e)
+		}
+	}
+	s.compactEventsLocked()
+}
+
+func (s *Store) ingestLoadedLocked(e Event) {
+	bucket := append(s.eventsByTask[e.TaskID], e)
+	limit := maxEventsPerTask
+	if e.TaskID == "" {
+		limit = maxOrphanEvents
+	}
+	if len(bucket) > limit {
+		bucket = bucket[len(bucket)-limit:]
+	}
+	s.eventsByTask[e.TaskID] = bucket
+	if e.ID > s.nextID {
+		s.nextID = e.ID
+	}
+}
+
+func (s *Store) compactEventsLocked() {
+	if s.eventsPath == "" {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(s.eventsPath), 0o755)
+	tmp := s.eventsPath + ".tmp"
+	f, err := os.Create(tmp)
+	if err != nil {
+		return
+	}
+	w := bufio.NewWriter(f)
+	for _, e := range s.allEventsLocked() {
+		if data, err := json.Marshal(e); err == nil {
+			_, _ = w.Write(append(data, '\n'))
+		}
+	}
+	_ = w.Flush()
+	_ = f.Close()
+	_ = os.Chmod(tmp, 0o600)
+	_ = os.Rename(tmp, s.eventsPath)
 }
