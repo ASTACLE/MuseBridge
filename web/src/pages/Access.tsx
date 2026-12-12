@@ -99,7 +99,7 @@ export default function Access() {
   const gwUrl = conn?.gateway_url ?? "";
   const etUrl = et?.addr ? `http://${et.addr}` : "";
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <Card>
         <CardContent className="flex flex-col gap-3 pt-4 text-sm">
           <div className="font-medium">EasyTier 主通道</div>

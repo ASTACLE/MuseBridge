@@ -205,7 +205,7 @@ export default function Tools() {
           <button onClick={load} aria-label="刷新" className="hover:text-foreground"><RefreshCwIcon className="size-4"/></button>
         </div>
       </div>
-      <div className="relative pt-5">
+      <div className="relative pt-6">
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-[calc(50%-10px)] text-muted-foreground" />
         <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" className="h-12 rounded-full border-2 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>
@@ -215,8 +215,8 @@ export default function Tools() {
       </div>
       <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
 
-      <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-lg font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
-          <div className="grid gap-x-10 sm:grid-cols-2">
+      <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-xl font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
+          <div className="grid gap-x-8 sm:grid-cols-2">
             {gh && ghMatches && (
               <div className="flex min-w-0 items-center gap-3 py-3">
                 <div className="flex min-w-0 flex-1 items-center gap-3">

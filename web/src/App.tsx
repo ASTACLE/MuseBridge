@@ -154,7 +154,7 @@ function NavButton({
       <Icon className="size-4 shrink-0" />
       {iconOnly ? <span className="text-xs leading-none">{item.label}</span> : item.label}
       {badge !== undefined && badge > 0 && (
-        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-white">
+        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-primary-foreground">
           {badge}
         </span>
       )}
@@ -168,7 +168,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
   const runningTasks = (activity?.tasks ?? []).filter((t) => t.status === "running");
   const mcp = connection?.mcp;
   return (
-    <footer className="flex h-8 shrink-0 items-center gap-5 px-4 text-xs text-muted-foreground tabular-nums">
+    <footer className="flex h-8 shrink-0 items-center gap-4 px-4 text-xs text-muted-foreground tabular-nums">
       <span className="flex items-center gap-2">
         <span
           className={cn(
@@ -214,7 +214,7 @@ function Shell() {
     if (h === "tokens") return "accounts";
     if (h.startsWith("tools")) return "tools";
     if (h.startsWith("accounts")) return "accounts";
-    return (["tasks","dashboard","accounts","access","logs","settings"].includes(h) ? h : "tasks") as Page;
+    return (["tasks","dashboard","accounts","tools","access","logs","settings"].includes(h) ? h : "tasks") as Page;
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [history, setHistory] = useState<Page[]>([]);
@@ -331,7 +331,7 @@ function Shell() {
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -4 }}
-                  transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+                  transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
                   className={cn("mb-page mx-auto w-full px-6", quiet ? "h-full max-w-4xl py-4" : "max-w-5xl py-6")}
                 >
                   {page === "tasks" && <Tasks />}

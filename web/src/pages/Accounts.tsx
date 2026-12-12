@@ -46,7 +46,7 @@ function Avatar({ name, url, dim }: { name: string; url?: string; dim?: boolean 
   const cls = `size-10 shrink-0 rounded-full ${dim ? "opacity-50" : ""}`;
   if (url) return <img src={url} alt={name} className={`${cls} object-cover`} />;
   return (
-    <span className={`${cls} flex items-center justify-center text-base font-semibold text-white`}
+    <span className={`${cls} flex items-center justify-center text-base font-semibold text-primary-foreground`}
       style={{ background: colorOf(name) }}>
       {name.slice(0, 1)}
     </span>
@@ -274,7 +274,7 @@ export default function Accounts() {
       </div>
 
       {accounts === null ? <Skeleton className="h-32 w-full" /> : empty ? (
-        <div className="flex min-h-[62vh] flex-col items-center justify-center gap-5 text-center">
+        <div className="flex min-h-[62vh] flex-col items-center justify-center gap-6 text-center">
           <div className="max-w-md text-base text-muted-foreground">
             还没有 Muse 连着这台电脑。点添加，把接入提示词粘贴给它，
             它敲门后你在这里点允许，就能连上。

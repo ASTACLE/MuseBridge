@@ -75,7 +75,7 @@ export default function Dashboard({
         : "一切正常，1MCP 已连接。Muse 还没汇报，开始干活时它会先汇报。";
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-6">
       <p className="text-base leading-relaxed">{summary}</p>
 
       {(activity?.tasks ?? [])
