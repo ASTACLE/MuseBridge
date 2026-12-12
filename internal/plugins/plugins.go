@@ -1,13 +1,10 @@
-// Package plugins is the Codex-style plugin marketplace: a catalog
-// of MCP servers the user can install/enable/remove, plus custom
-// additions. Installing writes the server into 1MCP's mcp.json
-// (mcpServers), so its tools appear through the gateway after
-// 1MCP restarts. Existing entries are preserved; a .bak is kept.
+// Package plugins manages already-installed MCP servers only:
+// enable/disable/remove, mirrored into 1MCP's mcp.json. No
+// marketplace/catalog (removed 2026-12-12 at the owner's order).
 package plugins
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -15,7 +12,7 @@ import (
 	"sync"
 )
 
-// Plugin is one marketplace entry / installed server.
+// Plugin is one installed server.
 type Plugin struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
@@ -25,28 +22,7 @@ type Plugin struct {
 	Installed   bool              `json:"installed"`
 	Enabled     bool              `json:"enabled"`
 	Custom      bool              `json:"custom,omitempty"`
-	Category    string            `json:"category,omitempty"`
-	Icon        string            `json:"icon,omitempty"`
-	IconURL     string            `json:"icon_url,omitempty"`
-	BrandColor  string            `json:"brand_color,omitempty"`
-	EnvFields   []EnvField        `json:"env_fields,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
-	Detail      string            `json:"detail,omitempty"`
-	Source      string            `json:"source,omitempty"`
-	Tags        []string          `json:"tags,omitempty"`
-	URL         string            `json:"url,omitempty"`
-	Auth        string            `json:"auth,omitempty"`
-	ToolCount   int               `json:"tool_count,omitempty"`
-}
-
-// Catalog is the built-in marketplace (npx-based MCP servers).
-var Catalog = []Plugin{
-	{ID: "memory", Name: "Memory 记忆", Description: "知识图谱式长期记忆", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-memory"}},
-	{ID: "fetch", Name: "Fetch 抓网页", Description: "抓取网页转成 Markdown", Command: "uvx", Args: []string{"mcp-server-fetch"}},
-	{ID: "sequential-thinking", Name: "Sequential Thinking", Description: "分步推理工具", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-sequential-thinking"}},
-	{ID: "time", Name: "Time 时间", Description: "时区换算和当前时间", Command: "uvx", Args: []string{"mcp-server-time"}},
-	{ID: "playwright", Name: "Playwright 浏览器", Description: "驱动浏览器打开页面、点击、截图", Command: "npx", Args: []string{"-y", "@playwright/mcp"}},
-	{ID: "everything", Name: "Everything 测试", Description: "官方测试服务器，验证 MCP 链路是否通", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-everything"}},
 }
 
 // Store persists installed/custom plugins in DataDir/plugins.json
@@ -65,28 +41,12 @@ func NewStore(dataDir string) *Store {
 	return s
 }
 
-// List returns catalog merged with installed state, plus customs.
+// List returns installed plugins only.
 func (s *Store) List() []Plugin {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	byID := map[string]Plugin{}
+	out := make([]Plugin, 0, len(s.list))
 	for _, p := range s.list {
-		byID[p.ID] = p
-	}
-	out := []Plugin{}
-	for _, c := range append(append([]Plugin{}, Catalog...), CodexCatalog()...) {
-		if meta, ok := CatalogMeta[c.ID]; ok {
-			c.Category, c.Icon, c.EnvFields = meta.Category, meta.Icon, meta.Env
-			c.Detail, c.Source, c.Tags = meta.Detail, meta.Source, meta.Tags
-		}
-		c.Env = nil
-		if inst, ok := byID[c.ID]; ok {
-			c.Installed, c.Enabled = true, inst.Enabled
-			delete(byID, c.ID)
-		}
-		out = append(out, c)
-	}
-	for _, p := range byID {
 		p.Env = nil
 		p.Installed = true
 		out = append(out, p)
@@ -103,30 +63,6 @@ func (s *Store) saveLocked() error {
 	return os.WriteFile(s.path, data, 0o600)
 }
 
-// Install adds a catalog or custom plugin and enables it.
-func (s *Store) Install(p Plugin) error {
-	if p.ID == "" || p.Command == "" {
-		return fmt.Errorf("插件需要 id 和启动命令")
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for i, cur := range s.list {
-		if cur.ID == p.ID {
-			s.list[i].Enabled = true
-			if len(p.Env) > 0 {
-				s.list[i].Env = p.Env
-			}
-			if len(p.Args) > 0 {
-				s.list[i].Args = p.Args
-			}
-			return s.syncLocked()
-		}
-	}
-	p.Installed, p.Enabled = true, true
-	s.list = append(s.list, p)
-	return s.syncLocked()
-}
-
 // Toggle enables/disables an installed plugin.
 func (s *Store) Toggle(id string, enabled bool) error {
 	s.mu.Lock()
@@ -137,7 +73,7 @@ func (s *Store) Toggle(id string, enabled bool) error {
 			return s.syncLocked()
 		}
 	}
-	return fmt.Errorf("插件 %s 没安装", id)
+	return nil // built-in group: switch state lives in market.json only
 }
 
 // Remove uninstalls a plugin.
@@ -197,19 +133,6 @@ func (s *Store) syncLocked() error {
 	}
 	data, _ := json.MarshalIndent(cfg, "", "  ")
 	return os.WriteFile(path, data, 0o600)
-}
-
-// Slug makes a safe id from a name.
-func Slug(name string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(name) {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' {
-			b.WriteRune(r)
-		} else if b.Len() > 0 {
-			b.WriteRune('-')
-		}
-	}
-	return strings.Trim(b.String(), "-")
 }
 
 // removeFromMCPConfig deletes one server entry on uninstall.

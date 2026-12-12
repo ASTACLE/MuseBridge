@@ -11,8 +11,8 @@ import (
 	"github.com/ASTACLE/MuseBridge/internal/plugins"
 )
 
-// Plugin market (local UI): installed groups as cards with real
-// switches, catalog for discovery, one-click safe test.
+// Installed tools (local UI): groups as cards with real
+// switches and one-click safe test. No marketplace.
 
 func (s *Server) market() plugins.Market { return plugins.Market{Dir: s.cfg.DataDir} }
 
@@ -44,6 +44,7 @@ type marketGroup struct {
 	Enabled     bool         `json:"enabled"`
 	Status      string       `json:"status"` // 运行中/已停用/出错
 	OpenNote    string       `json:"open_note"`
+	Removable   bool         `json:"removable,omitempty"`
 	Tools       []marketTool `json:"tools"`
 }
 
@@ -94,8 +95,12 @@ func (s *Server) localMarketHandler(w http.ResponseWriter, r *http.Request) {
 		sort.Slice(tl, func(i, j int) bool { return tl[i].Name < tl[j].Name })
 		groups = append(groups, marketGroup{ID: g.ID, Name: g.Name, Description: g.Description, Icon: g.Icon, Category: g.Category, Enabled: en, Status: status, OpenNote: openNote(g.ID, tl), Tools: tl})
 	}
-	// Installed catalog plugins appear as their own groups once
-	// 1MCP exposes their tools.
+	installed := map[string]plugins.Plugin{}
+	for _, p := range s.plugins.List() {
+		installed[p.ID] = p
+	}
+	// Installed plugins appear as their own groups once 1MCP
+	// exposes their tools; installed-but-unloaded ones too.
 	for gid, tl := range byGroup {
 		if seen[gid] {
 			continue
@@ -106,24 +111,30 @@ func (s *Server) localMarketHandler(w http.ResponseWriter, r *http.Request) {
 			status = "已停用"
 		}
 		sort.Slice(tl, func(i, j int) bool { return tl[i].Name < tl[j].Name })
-		name, desc, icon, cat := plugins.GroupName(gid), "已安装的插件", "puzzle", "插件"
-		for _, c := range plugins.Catalog {
-			if c.ID == gid {
-				name, desc = c.Name, c.Description
-				if meta, ok := plugins.CatalogMeta[gid]; ok {
-					icon, cat = meta.Icon, meta.Category
-				}
-			}
+		name, desc := gid, "已安装的插件"
+		if p, ok := installed[gid]; ok && p.Name != "" {
+			name, desc = p.Name, p.Description
 		}
-		groups = append(groups, marketGroup{ID: gid, Name: name, Description: desc, Icon: icon, Category: cat, Enabled: en, Status: status, OpenNote: openNote(gid, tl), Tools: tl})
+		groups = append(groups, marketGroup{ID: gid, Name: name, Description: desc, Icon: "puzzle", Category: "插件", Enabled: en, Status: status, OpenNote: openNote(gid, tl), Removable: true, Tools: tl})
 	}
-	catalog := s.plugins.List()
-	for i := range catalog {
-		catalog[i].ToolCount = len(byGroup[catalog[i].ID])
+	for id, p := range installed {
+		if seen[id] || len(byGroup[id]) > 0 {
+			continue
+		}
+		en := mkt.GroupEnabled(id)
+		status := "出错"
+		if !en {
+			status = "已停用"
+		}
+		name := p.Name
+		if name == "" {
+			name = id
+		}
+		groups = append(groups, marketGroup{ID: id, Name: name, Description: p.Description, Icon: "puzzle", Category: "插件", Enabled: en, Status: status, Removable: true, Tools: []marketTool{}})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"groups": groups, "catalog": catalog,
-		"total": len(tools), "exposed": exposed, "connected": err == nil,
+		"groups": groups,
+		"total":  len(tools), "exposed": exposed, "connected": err == nil,
 	})
 }
 
