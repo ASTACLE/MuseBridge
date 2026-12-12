@@ -1,6 +1,9 @@
 # MuseBridge 接入说明
 
-把一个 Muse 账号接入用户电脑上的 MuseBridge，走三步官方流程，
+> MuseBridge 只为作者本人个人服务，不面向公众。仓库公开仅为让作者
+> 自己的新 Muse 账号读取本文档接入。
+
+把作者的一个 Muse 账号接入他电脑上的 MuseBridge，走三步官方流程，
 不下载脚本、不运行外部代码。用户粘贴的接入提示词里带邀请码和
 MuseBridge 地址。
 
