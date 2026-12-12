@@ -362,3 +362,6 @@
   .mb-composer>div>div{gap:4px!important;flex:none!important}
 }
 
+
+/* No steer input (2026-12-12): bottom bar is buttons only, compact pill */
+.mb-composer{padding:5px 6px!important}

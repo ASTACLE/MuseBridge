@@ -468,18 +468,13 @@ function AgentToolbar({ task }: { task: TaskInfo }) {
 
 function ControlBar({ task }: { task: TaskInfo }) {
   const confirm = useConfirm();
-  const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const act = async (action: "directive" | "pause" | "resume" | "stop" | "approve-waiting") => {
+  const act = async (action: "pause" | "resume" | "stop" | "approve-waiting") => {
     setBusy(true);
     setMsg("");
     try {
-      await controlTask(task.id, action, text.trim());
-      if (action === "directive") {
-        setText("");
-        setMsg("纠偏已排队：等它下次汇报进度或调用工具时会被强制拦下送达，在那之前它还不知道。");
-      }
+      await controlTask(task.id, action, "");
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "操作失败");
     } finally {
@@ -488,39 +483,26 @@ function ControlBar({ task }: { task: TaskInfo }) {
   };
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
-    <div className="mb-composer flex shrink-0 flex-col gap-0 rounded-2xl border bg-card p-1.5 shadow-card">
-      <div className="flex flex-nowrap items-center gap-1.5">
-        <input
-          className="min-w-[64px] flex-1 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted-foreground"
-          placeholder="要求后续变更，或纠偏…"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && text.trim()) void act("directive");
-          }}
-        />
-        <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+    <div className="mb-composer flex w-fit max-w-full shrink-0 flex-col gap-0 self-end rounded-2xl border bg-card p-1.5 shadow-card">
+      <div className="flex flex-nowrap items-center justify-end gap-1.5">
         <AgentToolbar task={task} />
-        
-        {text.trim() && <Button size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("directive")}>
-          发送
-        </Button>}
         {task.status === "waiting" && !task.waiting_auto_at ? (
-          <Button size="sm" disabled={busy} onClick={() => void act("approve-waiting")}>
+          <Button size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("approve-waiting")}>
             <PlayIcon className="size-3.5" /> 确认继续
           </Button>
         ) : task.status === "paused" ? (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("resume")}>
+          <Button variant="outline" size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("resume")}>
             <PlayIcon className="size-3.5" /><span className="mb-btn-label">恢复</span>
           </Button>
         ) : task.status === "waiting" ? null : (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("pause")}>
+          <Button variant="outline" size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("pause")}>
             <PauseIcon className="size-3.5" /><span className="mb-btn-label">暂停</span>
           </Button>
         )}
         <Button
           variant="outline"
           size="sm"
+          className="shrink-0 rounded-full"
           disabled={busy}
           onClick={async () => {
             if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
@@ -528,7 +510,6 @@ function ControlBar({ task }: { task: TaskInfo }) {
         >
           <SquareIcon className="size-3.5" /><span className="mb-btn-label">停止</span>
         </Button>
-        </div>
       </div>
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
@@ -635,7 +616,7 @@ export function TaskCard({
   const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
     <section className={cn("flex flex-col gap-1.5 px-1 py-1.5", !compact && "min-h-0 flex-1")}>
-      {(task.status === "waiting" || task.status === "stalled") && (
+      {task.status === "waiting" && (
         <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
           <div className="font-semibold">
             {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
@@ -645,8 +626,19 @@ export function TaskCard({
           <p className="mt-0.5 text-xs opacity-90">
             {autoInSec !== null
               ? "已授权项目自动继续已开启，倒计时结束自动放行并记录日志；删除/公开/凭据类不会自动放行。"
-              : "点头方式：回聊天说「确认继续」，或点下方「确认继续」按钮。时长已冻结，这不是假运行，也不是停滞。"}
+              : "点头方式：点下面「确认继续」，或回聊天说「确认继续」。时长已冻结，这不是假运行，也不是停滞。"}
           </p>
+          {autoInSec === null && (
+            <Button size="sm" className="mt-2 rounded-full" onClick={() => void controlTask(task.id, "approve-waiting", "")}>
+              <PlayIcon className="size-3.5" /> 确认继续
+            </Button>
+          )}
+        </div>
+      )}
+      {task.status === "stalled" && (
+        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
+          <div className="font-semibold">已停滞，它超过 5 分钟没心跳了</div>
+          <p className="mt-0.5 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
         </div>
       )}
       {task.status === "running" && task.auto_note && (
