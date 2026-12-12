@@ -5,6 +5,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 // and CHANGELOG.md). APIVersion is the /api/v1/ interface version from
 // the design doc section 2.1, not the app version.
 const (
-	Version    = "v0.3.0"
+	Version    = "v0.4.1"
 	APIVersion = "1"
 )
 
@@ -36,6 +37,10 @@ const DefaultMCPAddr = "https://<tailscale-host>:9443/mcp"
 type Config struct {
 	// Addr is the loopback address the backend listens on.
 	Addr string
+	// ExtraAddr is an optional second listen address on a private
+	// virtual-network interface (e.g. EasyTier 10.0.0.1:18080) from
+	// MUSEBRIDGE_EXTRA_ADDR. Empty = loopback only (default).
+	ExtraAddr string
 	// MCPAddr is the 1MCP HTTP endpoint the gateway calls.
 	MCPAddr string
 	// DataDir is where the app keeps its log and (later) token data.
@@ -60,9 +65,10 @@ func Default() Config {
 	}
 	dir := defaultDataDir()
 	return Config{
-		Addr:    "127.0.0.1:" + strconv.Itoa(Port(dir)),
-		MCPAddr: mcpAddr,
-		DataDir: dir,
+		Addr:      "127.0.0.1:" + strconv.Itoa(Port(dir)),
+		ExtraAddr: ExtraAddr(),
+		MCPAddr:   mcpAddr,
+		DataDir:   dir,
 	}
 }
 
@@ -114,4 +120,25 @@ func SavePort(dataDir string, port int) error {
 	}
 	data, _ := json.MarshalIndent(map[string]int{"port": port}, "", "  ")
 	return os.WriteFile(filepath.Join(dataDir, "config.json"), data, 0o600)
+}
+
+// ExtraAddr returns the validated MUSEBRIDGE_EXTRA_ADDR value: a
+// private or loopback IP with a valid port, else "". Public or
+// wildcard binds are refused so the gateway can never be exposed
+// to the open internet by a stray environment variable.
+func ExtraAddr() string {
+	v := os.Getenv("MUSEBRIDGE_EXTRA_ADDR")
+	host, portStr, err := net.SplitHostPort(v)
+	if err != nil {
+		return ""
+	}
+	ip := net.ParseIP(host)
+	port, err := strconv.Atoi(portStr)
+	if ip == nil || err != nil || !ValidPort(port) {
+		return ""
+	}
+	if !ip.IsPrivate() && !ip.IsLoopback() {
+		return ""
+	}
+	return net.JoinHostPort(host, portStr)
 }

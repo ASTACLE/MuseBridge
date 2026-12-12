@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/activity"
@@ -61,7 +62,7 @@ func NewServer(cfg config.Config, mcpClient *mcp.Client, roots *files.Roots, gua
 	s.registerRoutes(mux)
 	s.http = &http.Server{
 		Addr:         cfg.Addr,
-		Handler:      mux,
+		Handler:      localGuard(mux),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 120 * time.Second,
 	}
@@ -77,6 +78,11 @@ func (s *Server) Start() error {
 	}
 	s.cfg.Addr = ln.Addr().String()
 	s.ln = ln
+	if s.cfg.ExtraAddr != "" {
+		if ln2, err := net.Listen("tcp", s.cfg.ExtraAddr); err == nil {
+			go func() { _ = s.http.Serve(ln2) }()
+		}
+	}
 	close(s.ready)
 	go s.autoConnect()
 	if err := s.http.Serve(ln); err != nil && err != http.ErrServerClosed {
@@ -135,3 +141,24 @@ func listenWithFallback(addr string) (net.Listener, error) {
 
 // Addr is the actual listening address (after port fallback).
 func (s *Server) Addr() string { return s.cfg.Addr }
+
+// localGuard keeps the unauthenticated /local/v1/ console routes
+// loopback-only even when an ExtraAddr listener exposes the
+// token-authenticated /api/v1/ routes on a virtual network
+// (EasyTier). Tailscale Serve proxies from loopback, so the
+// existing tailnet UI path is unaffected.
+func localGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/local/") {
+			host, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				host = r.RemoteAddr
+			}
+			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
