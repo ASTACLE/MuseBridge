@@ -15,7 +15,7 @@ import (
 // and CHANGELOG.md). APIVersion is the /api/v1/ interface version from
 // the design doc section 2.1, not the app version.
 const (
-	Version    = "v0.4.3"
+	Version    = "v0.4.4"
 	APIVersion = "1"
 )
 

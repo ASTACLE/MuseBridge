@@ -10,11 +10,9 @@ import (
 	"strings"
 )
 
-var elevStore = elevated.NewStore()
-
 func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		writeJSON(w, 200, map[string]any{"requests": elevStore.List()})
+		writeJSON(w, 200, map[string]any{"requests": s.elev.List()})
 		return
 	}
 	var req elevated.Request
@@ -22,7 +20,7 @@ func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", 400)
 		return
 	}
-	created, err := elevStore.Create(req)
+	created, err := s.elev.Create(req)
 	if err != nil {
 		http.Error(w, err.Error(), 400)
 		return
@@ -33,7 +31,7 @@ func (s *Server) localElevatedHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Request) {
 	approve := strings.HasSuffix(r.URL.Path, "/approve")
 	id := r.PathValue("id")
-	req, err := elevStore.Decide(id, approve)
+	req, err := s.elev.Decide(id, approve)
 	if err != nil {
 		http.Error(w, err.Error(), 409)
 		return
@@ -61,6 +59,6 @@ func (s *Server) runElevated(req elevated.Request) {
 	if err != nil {
 		res += err.Error()
 	}
-	elevStore.Finish(req.ID, res, ok)
+	s.elev.Finish(req.ID, res, ok)
 	s.audit.Log("local", "elevated_result", req.ID+" "+res, map[bool]string{true: "ok", false: "failed"}[ok])
 }

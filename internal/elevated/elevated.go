@@ -3,7 +3,10 @@ package elevated
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sync"
 	"time"
@@ -45,13 +48,73 @@ func Validate(r Request) error {
 	return nil
 }
 
+// pendingTTL bounds how long a persisted pending request survives:
+// created while the user is away, approved when back — but a stale
+// privileged request must not wait forever.
+const pendingTTL = 24 * time.Hour
+
 type Store struct {
 	mu    sync.Mutex
 	items map[string]*Request
 	order []string
+	path  string // empty = in-memory only (tests)
 }
 
 func NewStore() *Store { return &Store{items: map[string]*Request{}} }
+
+// NewStoreAt persists pending requests to dir/elevated.json so an app
+// restart does not silently drop an approval card the user has not
+// seen yet. On load only still-pending, unexpired, re-validated
+// requests come back; approval still needs the user's click + UAC.
+func NewStoreAt(dir string) *Store {
+	s := NewStore()
+	if dir == "" {
+		return s
+	}
+	s.path = filepath.Join(dir, "elevated.json")
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		return s
+	}
+	var saved []Request
+	if json.Unmarshal(data, &saved) != nil {
+		return s
+	}
+	for _, r := range saved {
+		if r.Status != "pending" || Validate(r) != nil {
+			continue
+		}
+		created, err := time.Parse(time.RFC3339, r.Created)
+		if err != nil || time.Since(created) > pendingTTL {
+			continue
+		}
+		cp := r
+		s.items[r.ID] = &cp
+		s.order = append(s.order, r.ID)
+	}
+	return s
+}
+
+// saveLocked writes pending requests atomically. Caller holds mu.
+func (s *Store) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	pending := []Request{}
+	for _, id := range s.order {
+		if s.items[id].Status == "pending" {
+			pending = append(pending, *s.items[id])
+		}
+	}
+	data, err := json.Marshal(pending)
+	if err != nil {
+		return
+	}
+	tmp := s.path + ".tmp"
+	if os.WriteFile(tmp, data, 0600) == nil {
+		_ = os.Rename(tmp, s.path)
+	}
+}
 func (s *Store) Create(r Request) (Request, error) {
 	if e := Validate(r); e != nil {
 		return r, e
@@ -66,6 +129,7 @@ func (s *Store) Create(r Request) (Request, error) {
 	cp := r
 	s.items[r.ID] = &cp
 	s.order = append(s.order, r.ID)
+	s.saveLocked()
 	return r, nil
 }
 func (s *Store) List() []Request {
@@ -92,6 +156,7 @@ func (s *Store) Decide(id string, approve bool) (Request, error) {
 	} else {
 		r.Status = "rejected"
 	}
+	s.saveLocked()
 	return *r, nil
 }
 func (s *Store) Finish(id, result string, ok bool) {
