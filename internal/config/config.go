@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
 
 // Version is the app version. version.txt at the repo root is
@@ -118,7 +120,7 @@ func SavePort(dataDir string, port int) error {
 		return err
 	}
 	data, _ := json.MarshalIndent(map[string]int{"port": port}, "", "  ")
-	return os.WriteFile(filepath.Join(dataDir, "config.json"), data, 0o600)
+	return atomicfile.Write(filepath.Join(dataDir, "config.json"), data, 0o600)
 }
 
 // ExtraAddr returns the validated MUSEBRIDGE_EXTRA_ADDR value: a

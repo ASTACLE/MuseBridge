@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
 
 // Modes: the global strictness selector. It controls how long a
@@ -182,7 +184,7 @@ func (s *Store) saveLocked() {
 		return
 	}
 	_ = os.MkdirAll(filepath.Dir(s.path), 0o755)
-	_ = os.WriteFile(s.path, data, 0o600)
+	_ = atomicfile.Write(s.path, data, 0o600)
 }
 
 // ReportTTL is how long a report stays fresh under the current mode.
@@ -230,7 +232,7 @@ func (s *Store) markSeenLocked(tokenID string, reported, listed bool) {
 	if changed {
 		if data, err := json.MarshalIndent(s.seen, "", "  "); err == nil {
 			_ = os.MkdirAll(filepath.Dir(s.seenPath), 0o755)
-			_ = os.WriteFile(s.seenPath, data, 0o600)
+			_ = atomicfile.Write(s.seenPath, data, 0o600)
 		}
 	}
 }

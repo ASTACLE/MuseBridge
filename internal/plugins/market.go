@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
 
 // Group is a built-in tool source shown as an installed plugin card.
@@ -93,7 +95,7 @@ func loadMarket(dataDir string) *marketState {
 func saveMarket(dataDir string, st *marketState) {
 	data, _ := json.MarshalIndent(st, "", "  ")
 	_ = os.MkdirAll(dataDir, 0o755)
-	_ = os.WriteFile(filepath.Join(dataDir, "market.json"), data, 0o600)
+	_ = atomicfile.Write(filepath.Join(dataDir, "market.json"), data, 0o600)
 }
 
 // Market wraps switch state for one data dir.

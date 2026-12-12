@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os"
 	"os/exec"
@@ -142,7 +143,7 @@ func SaveState(dir string, st State) error {
 		return err
 	}
 	data, _ := json.Marshal(st)
-	return os.WriteFile(filepath.Join(dir, "onboard.json"), data, 0o600)
+	return atomicfile.Write(filepath.Join(dir, "onboard.json"), data, 0o600)
 }
 
 // Peer is one other device on the tailnet, as the account wizard

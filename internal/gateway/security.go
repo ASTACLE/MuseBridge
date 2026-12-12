@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
 
 // Local-interface hardening (P0, 2026-12-13). Loopback is not an
@@ -49,7 +51,7 @@ func loadSessionToken(dataDir string) string {
 	tok := hex.EncodeToString(buf)
 	if dataDir != "" {
 		_ = os.MkdirAll(dataDir, 0o700)
-		_ = os.WriteFile(path, []byte(tok+"\n"), 0o600)
+		_ = atomicfile.Write(path, []byte(tok+"\n"), 0o600)
 	}
 	return tok
 }
