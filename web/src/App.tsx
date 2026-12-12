@@ -28,6 +28,7 @@ const Tools = lazy(() => import("./pages/Tools"));
 const Access = lazy(() => import("./pages/Access"));
 import { ThemeProvider, ThemeToggle } from "./theme";
 import { StatusProvider, useStatus } from "@/lib/status";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
 import { ConfirmProvider } from "@/components/confirm-dialog";
@@ -254,7 +255,7 @@ function Shell() {
             <PanelLeftIcon className="size-4" />
           </button>
         </div>
-        {history.length>0 && <div className="flex items-center"><button onClick={goBack} title="返回" aria-label="返回" className="app-no-drag flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"><ArrowLeftIcon className="size-4" /></button></div>}
+        {history.length>0 && <div className="flex items-center"><Button variant="ghost" size="icon-sm" onClick={goBack} title="返回" aria-label="返回" className="app-no-drag text-muted-foreground"><ArrowLeftIcon className="size-4" /></Button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
           <span className="truncate text-sm text-muted-foreground">{TITLES[page]}</span>
           {connection && !connection.mcp.reachable && (
@@ -279,9 +280,9 @@ function Shell() {
           </div>
         )}
         <div className="mb-gear-wrap app-no-drag relative flex items-center px-1">
-          <button onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" aria-haspopup="menu" aria-expanded={gearOpen} title="设置菜单" className="mb-gear-btn flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+          <Button variant="ghost" size="icon-sm" onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" aria-haspopup="menu" aria-expanded={gearOpen} title="设置菜单" className="mb-gear-btn text-muted-foreground">
             <SettingsIcon className="size-4" />
-          </button>
+          </Button>
           {gearOpen && (
             <div className="mb-gear-menu" role="menu">
               {NAV_BOTTOM.map((item) => { const Icon = item.icon; return (

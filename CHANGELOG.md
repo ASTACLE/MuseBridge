@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.4.13（2026-12-13）
+- Tasks 页 React hooks 棘轮清零：选中钉住与未读跟踪改渲染期调整 state（React 推荐的派生 state 模式），不再渲染期读写 ref、不再 effect 里 setState；ESLint 两条规则恢复 error，lint 0 警告。行为不变：新任务不抢视图、别的任务有新活动只亮未读点。
+
 ## v0.4.12（2026-12-13）
 - 轮询改推送：活动状态走 SSE（/local/v1/events，版本变更即推），前端 fetch 流式订阅触发刷新，全局 2 秒轮询降为 15 秒兜底（连接状态/断线恢复）；断线指数退避重连。
 - 无障碍补强：键盘焦点全局可见、prefers-reduced-motion 关动效、图标按钮 aria-label、输入框 aria-label（不只靠 placeholder）、侧栏 aria-current、计划折叠 aria-expanded、等确认横幅 role=alert、设置菜单 aria-haspopup/expanded。

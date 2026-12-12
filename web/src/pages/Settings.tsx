@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useStatus } from "@/lib/status";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { MODE_DESC, MODE_LABEL } from "@/lib/format";
 import { Card, CardContent } from "@/components/ui/card";
@@ -86,12 +87,10 @@ export default function Settings() {
         <CardContent className="flex flex-col gap-2 pt-4 text-sm">
           <div className="flex items-center justify-between gap-4">
             <div className="font-medium">已授权项目自动继续</div>
-            <button
-              role="switch"
-              aria-checked={autoContinue}
+            <Switch
+              checked={autoContinue}
               aria-label="已授权项目自动继续"
-              onClick={async () => {
-                const next = !autoContinue;
+              onCheckedChange={async (next) => {
                 const r = await fetch("/local/v1/settings", {
                   method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ auto_continue: next }),
@@ -99,10 +98,7 @@ export default function Settings() {
                 if (r.ok) { setAutoContinue(next); toast.success(next ? "已开启：已授权工作区的等待确认会自动放行" : "已关闭：等待确认都要你点头"); }
                 else toast.error("保存失败");
               }}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${autoContinue ? "bg-primary" : "bg-muted-foreground/30"}`}
-            >
-              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition-all ${autoContinue ? "left-[22px]" : "left-0.5"}`} />
-            </button>
+            />
           </div>
           <p className="text-muted-foreground">
             开启后，Muse 在已授权工作区里被安全检查拦住等确认时，任务页横幅倒计时 5 秒自动放行并记录日志，不用你点头。
@@ -152,15 +148,12 @@ export default function Settings() {
           <div className="font-medium">常规</div>
           <div className="flex items-center justify-between gap-4">
             <div><div>开机自动启动</div><p className="text-muted-foreground">登录电脑后自动启动 MuseBridge。</p></div>
-            <button role="switch" aria-checked={autostart} aria-label="开机自动启动"
-              onClick={async () => {
-                const next = !autostart;
+            <Switch checked={autostart} aria-label="开机自动启动"
+              onCheckedChange={async (next) => {
                 const r = await fetch("/local/v1/onboard/autostart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: next }) });
                 if (r.ok) { setAutostart(next); toast.success(next ? "已开启开机自启" : "已关闭开机自启"); } else toast.error("保存失败");
               }}
-              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${autostart ? "bg-primary" : "bg-muted-foreground/30"}`}>
-              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow-sm transition-all ${autostart ? "left-[22px]" : "left-0.5"}`} />
-            </button>
+            />
           </div>
           <div className="flex items-center justify-between gap-4">
             <div><div>关闭时最小化到托盘</div><p className="text-muted-foreground">关掉窗口不会退出，托盘还留着，连接不断。</p></div>

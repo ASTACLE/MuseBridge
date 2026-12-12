@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
@@ -6,6 +6,7 @@ import { TaskCard, useNow } from "@/components/task-card";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
 
 /* Feedback-stream task page: pick a task, read its narrative
  * ledger, steer it from the bottom bar. The switcher labels each
@@ -60,20 +61,25 @@ export default function Tasks() {
   );
   const events = activity?.events ?? [];
   const [selected, setSelected] = useState<string>("");
+  const [seen, setSeen] = useState<Record<string, string>>({});
   // Pin the selection once tasks first appear; new activity in
   // another task must not steal the view, it only gets an unread dot.
-  useEffect(() => {
-    if (!selected && tasks.length > 0) setSelected(tasks[0].id);
-    if (selected && tasks.length > 0 && !tasks.some((t) => t.id === selected))
-      setSelected(tasks[0].id);
-  }, [selected, tasks]);
-  const seenRef = useRef<Record<string, string>>({});
+  // Adjusting state during render (React's recommended pattern for
+  // state derived from props) re-renders before commit, so no
+  // effect round-trip and no ref access during render.
+  if (tasks.length > 0 && !tasks.some((t) => t.id === selected))
+    setSelected(tasks[0].id);
   const current = tasks.find((t) => t.id === selected) ?? tasks[0];
-  if (current) seenRef.current[current.id] = current.last_activity_at;
+  if (current && seen[current.id] !== current.last_activity_at)
+    setSeen((prev) =>
+      prev[current.id] === current.last_activity_at
+        ? prev
+        : { ...prev, [current.id]: current.last_activity_at },
+    );
   const unread = (t: TaskInfo) =>
     t.id !== current?.id &&
-    seenRef.current[t.id] !== undefined &&
-    seenRef.current[t.id] !== t.last_activity_at;
+    seen[t.id] !== undefined &&
+    seen[t.id] !== t.last_activity_at;
   const finished = tasks.filter((t) => t.status !== "running" && t.status !== "waiting");
 
   if (tasks.length === 0) {
@@ -166,8 +172,9 @@ export default function Tasks() {
         })}
         </div>
         {finished.length > 0 && (
-          <button
-            className="mb-clear-finished inline-flex shrink-0 items-center gap-1 rounded-full border px-3 py-1 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted/60"
+          <Button
+            variant="outline"
+            className="mb-clear-finished h-auto shrink-0 gap-1 rounded-full px-3 py-1 whitespace-nowrap text-muted-foreground shadow-none hover:bg-muted/60"
             onClick={async () => {
               if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
               try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
@@ -176,7 +183,7 @@ export default function Tasks() {
             }}
           >
             <Trash2Icon className="size-3.5" /><span className="mb-clear-label">清除历史任务</span>（{finished.length}）
-          </button>
+          </Button>
         )}
       </div>
       {current && (

@@ -1,1 +1,154 @@
-{"arbitraryAllow": [{"reason": "shadcn focus ring, verbatim", "token": "ring-[3px]"}, {"reason": "Windows title-bar button geometry", "token": "w-[46px]"}, {"reason": "switch knob travel geometry", "token": "left-[22px]"}, {"reason": "mini switch knob travel geometry", "token": "left-[14px]"}, {"reason": "theme toggle icon geometry", "token": "size-[18px]"}, {"reason": "task capsule spacer aligning with delete button", "token": "size-[22px]"}, {"reason": "log detail sheet width", "token": "w-[440px]"}, {"reason": "job detail sheet width", "token": "w-[480px]"}, {"reason": "sheet viewport cap", "token": "max-w-[90vw]"}, {"reason": "dialog viewport cap (shadcn)", "token": "max-w-[calc(100%-2rem)]"}, {"reason": "terminal output viewport cap", "token": "max-h-[60vh]"}, {"reason": "tool detail dialog viewport cap", "token": "max-h-[80vh]"}, {"reason": "accounts empty-state vertical centering", "token": "min-h-[62vh]"}, {"reason": "active task capsule flex geometry", "token": "flex-[2_1_220px]"}, {"reason": "idle task capsule flex geometry", "token": "flex-[1_1_72px]"}, {"reason": "input/select transition property list (shadcn)", "token": "transition-[color,box-shadow]"}, {"reason": "sidebar collapse transition property", "token": "transition-[width]"}, {"reason": "tabs trigger inset (shadcn)", "token": "h-[calc(100%-1px)]"}, {"reason": "search icon optical centering", "token": "translate-y-[calc(50%-10px)]"}], "comment": "Design guard baseline (DESIGN.md). Every entry needs a reason. Counts may only shrink; adding an entry is a design decision, record it in DESIGN.md too.", "nativeButton": {"App.tsx": {"count": 12, "reason": "window controls / nav rows / icon buttons, no ui Button variant"}, "components/ui/button.tsx": {"count": 1, "reason": "the ui Button primitive itself"}, "pages/Access.tsx": {"count": 1, "reason": "segmented mode selector row"}, "pages/Accounts.tsx": {"count": 1, "reason": "workspace folder list row"}, "pages/Dashboard.tsx": {"count": 2, "reason": "stat card and list row click targets"}, "pages/Logs.tsx": {"count": 1, "reason": "log list row"}, "pages/Settings.tsx": {"count": 2, "reason": "switch rows (role=switch)"}, "pages/Tasks.tsx": {"count": 5, "reason": "task capsule / ball / icon buttons"}, "pages/Tools.tsx": {"count": 1, "reason": "tool list row click target"}, "components/task-card.tsx": {"count": 1, "reason": "collapsed plan card click target"}, "components/task-stream.tsx": {"count": 3, "reason": "stream group/changes expand rows"}, "components/task-controls.tsx": {"count": 11, "reason": "pill menu items, switch row, pill controls"}}, "spacingExempt": [{"file": "pages/Accounts.tsx", "reason": "48px indent aligning expanded row under avatar (40px) + gap", "token": "pl-12"}, {"file": "pages/Tools.tsx", "reason": "48px search input indent clearing the search icon", "token": "pl-12"}, {"file": "pages/Tools.tsx", "reason": "96px bottom clearance so content clears mobile bottom nav", "token": "pb-24"}, {"file": "components/ui/sheet.tsx", "reason": "48px sheet header clearance for the close button", "token": "pr-12"}, {"file": "pages/Settings.tsx", "reason": "64px bottom clearance so last switch clears status footer", "token": "pb-16"}]}
+{
+ "arbitraryAllow": [
+  {
+   "reason": "shadcn focus ring, verbatim",
+   "token": "ring-[3px]"
+  },
+  {
+   "reason": "Windows title-bar button geometry",
+   "token": "w-[46px]"
+  },
+  {
+   "reason": "switch knob travel geometry",
+   "token": "left-[22px]"
+  },
+  {
+   "reason": "mini switch knob travel geometry",
+   "token": "left-[14px]"
+  },
+  {
+   "reason": "theme toggle icon geometry",
+   "token": "size-[18px]"
+  },
+  {
+   "reason": "task capsule spacer aligning with delete button",
+   "token": "size-[22px]"
+  },
+  {
+   "reason": "log detail sheet width",
+   "token": "w-[440px]"
+  },
+  {
+   "reason": "job detail sheet width",
+   "token": "w-[480px]"
+  },
+  {
+   "reason": "sheet viewport cap",
+   "token": "max-w-[90vw]"
+  },
+  {
+   "reason": "dialog viewport cap (shadcn)",
+   "token": "max-w-[calc(100%-2rem)]"
+  },
+  {
+   "reason": "terminal output viewport cap",
+   "token": "max-h-[60vh]"
+  },
+  {
+   "reason": "tool detail dialog viewport cap",
+   "token": "max-h-[80vh]"
+  },
+  {
+   "reason": "accounts empty-state vertical centering",
+   "token": "min-h-[62vh]"
+  },
+  {
+   "reason": "active task capsule flex geometry",
+   "token": "flex-[2_1_220px]"
+  },
+  {
+   "reason": "idle task capsule flex geometry",
+   "token": "flex-[1_1_72px]"
+  },
+  {
+   "reason": "input/select transition property list (shadcn)",
+   "token": "transition-[color,box-shadow]"
+  },
+  {
+   "reason": "sidebar collapse transition property",
+   "token": "transition-[width]"
+  },
+  {
+   "reason": "tabs trigger inset (shadcn)",
+   "token": "h-[calc(100%-1px)]"
+  },
+  {
+   "reason": "search icon optical centering",
+   "token": "translate-y-[calc(50%-10px)]"
+  }
+ ],
+ "comment": "Design guard baseline (DESIGN.md). Every entry needs a reason. Counts may only shrink; adding an entry is a design decision, record it in DESIGN.md too.",
+ "nativeButton": {
+  "App.tsx": {
+   "count": 10,
+   "reason": "window controls / nav rows / icon buttons, no ui Button variant"
+  },
+  "components/ui/button.tsx": {
+   "count": 1,
+   "reason": "the ui Button primitive itself"
+  },
+  "pages/Access.tsx": {
+   "count": 1,
+   "reason": "segmented mode selector row"
+  },
+  "pages/Accounts.tsx": {
+   "count": 1,
+   "reason": "workspace folder list row"
+  },
+  "pages/Dashboard.tsx": {
+   "count": 2,
+   "reason": "stat card and list row click targets"
+  },
+  "pages/Logs.tsx": {
+   "count": 1,
+   "reason": "log list row"
+  },
+  "pages/Tasks.tsx": {
+   "count": 4,
+   "reason": "task capsule / ball / icon buttons"
+  },
+  "pages/Tools.tsx": {
+   "count": 1,
+   "reason": "tool list row click target"
+  },
+  "components/task-card.tsx": {
+   "count": 1,
+   "reason": "collapsed plan card click target"
+  },
+  "components/task-stream.tsx": {
+   "count": 3,
+   "reason": "stream group/changes expand rows"
+  },
+  "components/task-controls.tsx": {
+   "count": 11,
+   "reason": "pill menu items, switch row, pill controls"
+  }
+ },
+ "spacingExempt": [
+  {
+   "file": "pages/Accounts.tsx",
+   "reason": "48px indent aligning expanded row under avatar (40px) + gap",
+   "token": "pl-12"
+  },
+  {
+   "file": "pages/Tools.tsx",
+   "reason": "48px search input indent clearing the search icon",
+   "token": "pl-12"
+  },
+  {
+   "file": "pages/Tools.tsx",
+   "reason": "96px bottom clearance so content clears mobile bottom nav",
+   "token": "pb-24"
+  },
+  {
+   "file": "components/ui/sheet.tsx",
+   "reason": "48px sheet header clearance for the close button",
+   "token": "pr-12"
+  },
+  {
+   "file": "pages/Settings.tsx",
+   "reason": "64px bottom clearance so last switch clears status footer",
+   "token": "pb-16"
+  }
+ ]
+}

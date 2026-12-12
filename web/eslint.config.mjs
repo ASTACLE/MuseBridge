@@ -19,11 +19,6 @@ export default tseslint.config(
     plugins: { "react-hooks": reactHooks },
     rules: {
       ...reactHooks.configs.recommended.rules,
-      // Ratchet: Tasks.tsx selection pinning + seen-tracking predate
-      // these React Compiler rules. Warn (visible in CI) until that
-      // state is reworked; do not add new violations.
-      "react-hooks/refs": "warn",
-      "react-hooks/set-state-in-effect": "warn",
       "@typescript-eslint/no-unused-vars": [
         "error",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },
