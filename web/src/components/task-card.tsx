@@ -509,7 +509,7 @@ function ControlBar({ task }: { task: TaskInfo }) {
             onClick={async () => {
               if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
             }}
-            className="inline-flex items-center gap-1.5 rounded-full bg-foreground px-3.5 py-1.5 text-sm font-medium text-background transition active:scale-95 disabled:opacity-50">
+            className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50">
             <SquareIcon className="size-3 fill-current" />停止
           </button>
         )}
