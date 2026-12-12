@@ -118,12 +118,12 @@ export default function Tasks() {
           </Button>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-3 md:flex-row">
-        <nav aria-label="任务列表" className="mb-task-list flex shrink-0 gap-1 overflow-x-auto md:w-64 md:flex-col md:overflow-x-hidden md:overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
+        <nav aria-label="任务列表" className="mb-task-list flex shrink-0 gap-1 overflow-x-auto pb-1">
           {tasks.map((t) => {
             const active = current?.id === t.id;
             return (
-              <div key={t.id} className={cn("group flex min-w-44 items-center gap-1 rounded-lg pr-1 md:min-w-0", active ? "bg-secondary" : "hover:bg-muted/60")}>
+              <div key={t.id} className={cn("group flex shrink-0 items-center gap-1 rounded-full pr-1", active ? "bg-secondary" : "hover:bg-muted/60")}>
                 <button onClick={() => setSelected(t.id)} aria-current={active ? "true" : undefined}
                   title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
                   className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm">
@@ -131,7 +131,7 @@ export default function Tasks() {
                     <span className={cn("block size-2 rounded-full", STATUS_DOT[t.status])} />
                     {unread(t) && <span className="absolute -top-1 -right-1 size-1.5 rounded-full bg-primary ring-1 ring-background" />}
                   </span>
-                  <span className={cn("min-w-0 flex-1 truncate", active && "font-medium")}>{taskLabel(t)}</span>
+                  <span className={cn("whitespace-nowrap", active && "font-medium")}>{taskLabel(t)}</span>
                   <span className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[t.status]}</span>
                 </button>
                 {deletable(t) && (
