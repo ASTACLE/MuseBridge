@@ -306,6 +306,8 @@ export async function getConnection(): Promise<ConnectionInfo> {
 
 export interface OnboardStatus {
   done: boolean;
+  easytier?: { addr: string; listening: boolean; paused: boolean };
+  gateway_url?: string;
   tailscale: {
     installed: boolean;
     running: boolean;

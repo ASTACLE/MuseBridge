@@ -90,28 +90,50 @@ export default function Access() {
     gateway?.filter((t) => !READ_TOOLS.includes(t.name)) ?? [];
 
   const ts = conn?.tailscale;
+  const et = conn?.easytier;
   const [probedAt, setProbedAt] = useState("");
-  const connected = !!(ts?.running && ts?.serve_gateway);
-  const gwUrl = (conn as unknown as { gateway_url?: string })?.gateway_url ?? "";
+  const etConnected = !!et?.listening;
+  const tsConnected = !!(ts?.running && ts?.serve_gateway);
+  const gwUrl = conn?.gateway_url ?? "";
+  const etUrl = et?.addr ? `http://${et.addr}` : "";
   return (
     <div className="flex flex-col gap-5">
       <Card>
         <CardContent className="flex flex-col gap-3 pt-4 text-sm">
-          <div className="font-medium">尾网接入（Tailscale）</div>
+          <div className="font-medium">EasyTier 主通道</div>
           <div className="text-muted-foreground">
-            {!ts
-              ? "检查中…"
-              : !ts.installed
-                ? "没装 Tailscale，先装好并登录，Muse 才能通过内网连进来。"
-                : !ts.running
-                  ? "Tailscale 没在运行，打开它并登录。"
-                  : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
+            {!et ? "检查中…" : !et.addr ? "未配置 EasyTier 监听，Muse 只能走备用通道。" : etConnected ? `已入网 Link · 网关监听 ${et.addr}` : "主通道已暂停，Muse 暂时只能走备用通道。"}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className={connected ? "font-medium text-ok" : "font-medium text-muted-foreground"}>
-              {connected ? "● 已连接" : "● 已暂停"}
+            <span className={etConnected ? "font-medium text-ok" : "font-medium text-muted-foreground"}>
+              {etConnected ? "● 已连接" : "● 已暂停"}
             </span>
-            <span className="text-muted-foreground">连接方式：Tailscale Serve（仅 Tailnet 内网，不暴露公网）· HTTPS 端口 9444</span>
+            <span className="text-muted-foreground">连接方式：EasyTier（Link 内网，不暴露公网）· 主通道</span>
+          </div>
+          {etUrl && (
+            <div className="flex flex-wrap items-center gap-2">
+              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-[13px]">{etUrl}</code>
+              <Button variant="outline" size="sm" onClick={async () => { await navigator.clipboard.writeText(etUrl); toast.success("地址已复制"); }}>复制</Button>
+            </div>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {etConnected ? (
+              <Button variant="outline" size="sm" onClick={() => act("/local/v1/easytier/stop", "主通道已暂停，备用通道仍可用")}>暂停连接</Button>
+            ) : (
+              <Button size="sm" onClick={() => act("/local/v1/easytier/start", "主通道已开启")}>开启连接</Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => { loadConn(); setProbedAt(new Date().toLocaleTimeString()); toast.success(etConnected ? "EasyTier 主通道正常" : "EasyTier 主通道未监听"); }}>测试连接</Button>
+            {probedAt && <span className="self-center text-muted-foreground">最近探测 {probedAt}</span>}
+          </div>
+          <div className="font-medium pt-2">尾网备用（Tailscale）</div>
+          <div className="text-muted-foreground">
+            {!ts ? "检查中…" : !ts.installed ? "没装 Tailscale，备用通道不可用。" : !ts.running ? "Tailscale 没在运行，备用通道不可用。" : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={tsConnected ? "font-medium text-ok" : "font-medium text-muted-foreground"}>
+              {tsConnected ? "● 备用可用" : "● 备用已暂停"}
+            </span>
+            <span className="text-muted-foreground">连接方式：Tailscale Serve · HTTPS 端口 9444</span>
           </div>
           {gwUrl && (
             <div className="flex flex-wrap items-center gap-2">
@@ -120,16 +142,14 @@ export default function Access() {
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            {connected ? (
-              <Button variant="outline" size="sm" onClick={() => act("/local/v1/onboard/serve/stop", "已暂停连接，Muse 暂时连不进来")}>暂停连接</Button>
+            {tsConnected ? (
+              <Button variant="outline" size="sm" onClick={() => act("/local/v1/onboard/serve/stop", "备用通道已暂停")}>暂停备用</Button>
             ) : (
-              <Button size="sm" onClick={async () => {
-                try { await onboardServe(); toast.success("连接已开启"); loadConn(); }
+              <Button variant="outline" size="sm" onClick={async () => {
+                try { await onboardServe(); toast.success("备用通道已开启"); loadConn(); }
                 catch { toast.error("开启失败，确认 Tailscale 已登录"); }
-              }}>开启连接</Button>
+              }}>开启备用</Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => { loadConn(); setProbedAt(new Date().toLocaleTimeString()); toast.success("已刷新连接状态"); }}>测试连接</Button>
-            {probedAt && <span className="self-center text-muted-foreground">最近探测 {probedAt}</span>}
           </div>
           <div className="font-medium pt-2">1MCP 接入</div>
           <div className="text-muted-foreground">

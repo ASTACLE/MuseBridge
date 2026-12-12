@@ -32,6 +32,7 @@ func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"done":      onboard.LoadState(s.cfg.DataDir).Done,
+		"easytier":  s.extraStatus(),
 		"tailscale": ts,
 		"mcp":       map[string]any{"reachable": mcpOK, "tools": mcpTools, "upgrade": onboard.UpgradeState()},
 		"autostart": onboard.AutostartEnabled(),
@@ -73,6 +74,33 @@ func (s *Server) localOnboardServeStopHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tailscale": onboard.CheckTailscale()})
+}
+
+// localEasyTierStopHandler pauses the EasyTier main channel.
+func (s *Server) localEasyTierStopHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	s.stopExtra()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "easytier": s.extraStatus()})
+}
+
+// localEasyTierStartHandler resumes the EasyTier main channel.
+func (s *Server) localEasyTierStartHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.cfg.ExtraAddr == "" {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "未配置 EasyTier 监听地址"})
+		return
+	}
+	if err := s.startExtra(); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "easytier": s.extraStatus()})
 }
 
 type onboardTokenRequest struct {

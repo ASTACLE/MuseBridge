@@ -115,6 +115,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/onboard/status", s.localOnboardStatusHandler)
 	mux.HandleFunc("/local/v1/onboard/serve", s.localOnboardServeHandler)
 	mux.HandleFunc("/local/v1/onboard/serve/stop", s.localOnboardServeStopHandler)
+	mux.HandleFunc("/local/v1/easytier/stop", s.localEasyTierStopHandler)
+	mux.HandleFunc("/local/v1/easytier/start", s.localEasyTierStartHandler)
 	mux.HandleFunc("/local/v1/onboard/token", s.localOnboardTokenHandler)
 	mux.HandleFunc("/local/v1/onboard/verify", s.localOnboardVerifyHandler)
 	mux.HandleFunc("/local/v1/onboard/autostart", s.localOnboardAutostartHandler)

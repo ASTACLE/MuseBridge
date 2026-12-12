@@ -46,6 +46,9 @@ type Server struct {
 	pair      *pairStore
 	http      *http.Server
 	ln        net.Listener
+	extraMu   sync.Mutex
+	extraLn   net.Listener
+	extraOff  bool
 	// OpenMainWindow is set by main: the floating window's expand
 	// button asks the shell to show the main window.
 	OpenMainWindow func()
@@ -79,9 +82,7 @@ func (s *Server) Start() error {
 	s.cfg.Addr = ln.Addr().String()
 	s.ln = ln
 	if s.cfg.ExtraAddr != "" {
-		if ln2, err := net.Listen("tcp", s.cfg.ExtraAddr); err == nil {
-			go func() { _ = s.http.Serve(ln2) }()
-		}
+		_ = s.startExtra()
 	}
 	close(s.ready)
 	go s.autoConnect()
@@ -89,6 +90,46 @@ func (s *Server) Start() error {
 		return err
 	}
 	return nil
+}
+
+// startExtra (re)opens the EasyTier listener.
+func (s *Server) startExtra() error {
+	s.extraMu.Lock()
+	defer s.extraMu.Unlock()
+	if s.extraLn != nil {
+		return nil
+	}
+	ln, err := net.Listen("tcp", s.cfg.ExtraAddr)
+	if err != nil {
+		return err
+	}
+	s.extraLn = ln
+	s.extraOff = false
+	go func() { _ = s.http.Serve(ln) }()
+	return nil
+}
+
+// stopExtra pauses the EasyTier listener (main channel off,
+// loopback UI and Tailscale fallback stay up).
+func (s *Server) stopExtra() {
+	s.extraMu.Lock()
+	defer s.extraMu.Unlock()
+	if s.extraLn != nil {
+		_ = s.extraLn.Close()
+		s.extraLn = nil
+	}
+	s.extraOff = true
+}
+
+// extraStatus reports EasyTier listener state for the access page.
+func (s *Server) extraStatus() map[string]any {
+	s.extraMu.Lock()
+	defer s.extraMu.Unlock()
+	return map[string]any{
+		"addr":      s.cfg.ExtraAddr,
+		"listening": s.extraLn != nil,
+		"paused":    s.extraOff,
+	}
 }
 
 // WaitReady waits until the server is listening, or the timeout passes.
