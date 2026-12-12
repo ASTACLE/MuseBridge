@@ -1,6 +1,7 @@
 package token
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,7 +44,7 @@ func TestCreateStoresHashOnly(t *testing.T) {
 	if got.ID != tok.ID {
 		t.Fatalf("Authenticate returned %s, want %s", got.ID, tok.ID)
 	}
-	if _, err := s.Authenticate("mbt_wrong"); err != ErrUnknownToken {
+	if _, err := s.Authenticate("mbt_wrong"); !errors.Is(err, ErrUnknownToken) {
 		t.Fatalf("wrong token: got %v, want ErrUnknownToken", err)
 	}
 }
@@ -104,7 +105,7 @@ func TestRotateInvalidatesOld(t *testing.T) {
 	if newPlain == oldPlain {
 		t.Fatalf("rotation returned the same plaintext")
 	}
-	if _, err := s.Authenticate(oldPlain); err != ErrUnknownToken {
+	if _, err := s.Authenticate(oldPlain); !errors.Is(err, ErrUnknownToken) {
 		t.Fatalf("old token after rotate: got %v, want ErrUnknownToken", err)
 	}
 	if _, err := s.Authenticate(newPlain); err != nil {
@@ -125,7 +126,7 @@ func TestDisableAndRevoke(t *testing.T) {
 	if _, err := s.SetStatus(tok.ID, StatusDisabled); err != nil {
 		t.Fatalf("SetStatus: %v", err)
 	}
-	if _, err := s.Authenticate(plaintext); err != ErrTokenDisabled {
+	if _, err := s.Authenticate(plaintext); !errors.Is(err, ErrTokenDisabled) {
 		t.Fatalf("disabled token: got %v, want ErrTokenDisabled", err)
 	}
 	if _, err := s.SetStatus(tok.ID, StatusActive); err != nil {
@@ -137,7 +138,7 @@ func TestDisableAndRevoke(t *testing.T) {
 	if err := s.Revoke(tok.ID); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
-	if _, err := s.Authenticate(plaintext); err != ErrUnknownToken {
+	if _, err := s.Authenticate(plaintext); !errors.Is(err, ErrUnknownToken) {
 		t.Fatalf("revoked token: got %v, want ErrUnknownToken", err)
 	}
 	list, err := s.List()

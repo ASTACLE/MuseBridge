@@ -1,0 +1,98 @@
+name: ci
+
+# Daily (push/PR): light gate — Go vet+test, web design/lint/build.
+# Release (tag v*): full gate adds Windows test, golangci-lint,
+# govulncheck. Personal project: keep daily feedback fast.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go vet/test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      # internal/gateway embeds dist/ (built frontend, gitignored).
+      - name: stub embedded frontend
+        run: mkdir -p internal/gateway/dist && echo '<!doctype html><title>ci</title>' > internal/gateway/dist/index.html
+      - run: go vet ./...
+      - run: go test -shuffle=on ./...
+
+  web:
+    name: web design/lint/build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check:design
+      - run: pnpm run lint
+      - run: pnpm run build
+
+  full:
+    name: full gate (tag only)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: stub embedded frontend
+        shell: bash
+        run: mkdir -p internal/gateway/dist && echo '<!doctype html><title>ci</title>' > internal/gateway/dist/index.html
+      - run: go build ./...
+      - run: go test -shuffle=on ./...
+
+  lint:
+    name: golangci-lint (tag only)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: stub embedded frontend
+        run: mkdir -p internal/gateway/dist && echo '<!doctype html><title>ci</title>' > internal/gateway/dist/index.html
+      - uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+          args: --timeout=5m
+
+  vuln:
+    name: govulncheck (tag only)
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: golang/govulncheck-action@v1
+        with:
+          go-version-file: go.mod
+          go-package: ./...

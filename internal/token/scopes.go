@@ -69,7 +69,7 @@ func ValidateCreate(name string, scopes Scopes, roots []string) error {
 		if r == "" {
 			return fmt.Errorf("工作区不能为空")
 		}
-		if !filepath.IsAbs(r) && !(len(r) >= 2 && r[1] == ':') {
+		if !filepath.IsAbs(r) && (len(r) < 2 || r[1] != ':') {
 			return fmt.Errorf("工作区「%s」不对：选一个项目文件夹", r)
 		}
 		clean := filepath.Clean(r)

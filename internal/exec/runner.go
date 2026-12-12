@@ -198,14 +198,16 @@ func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *byte
 	go func() { done <- cmd.Wait() }()
 	timedOut := false
 	select {
-	case <-done:
+	case waitErr := <-done:
+		_ = waitErr // exit code read from ProcessState below
 		timer.Stop()
 	case <-timer.C:
 		r.mu.Lock()
 		res.timingOut = true
 		r.mu.Unlock()
 		_ = cmd.Process.Kill()
-		<-done
+		waitErr := <-done // killed; wait error expected
+		_ = waitErr
 		timedOut = true
 	}
 	code := cmd.ProcessState.ExitCode()

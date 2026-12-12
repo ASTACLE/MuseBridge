@@ -41,7 +41,7 @@ import { useConfirm } from "@/components/confirm-dialog";
  * section, and a steering bar at the bottom （纠偏 / 暂停 / 停止）. */
 
 export function useNow(intervalMs = 1000): number {
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(t);

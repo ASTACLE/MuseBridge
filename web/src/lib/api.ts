@@ -18,11 +18,11 @@ export interface TokenInfo {
 }
 
 const inflight = new Map<string, Promise<unknown>>();
-export async function cachedJson(path: string): Promise<any> {
-  try { const c = sessionStorage.getItem("mb-cache:" + path); if (c) { void fetch(path).then(r=>r.json()).then(d=>sessionStorage.setItem("mb-cache:"+path,JSON.stringify(d))).catch(()=>{}); return JSON.parse(c); } } catch {}
+export async function cachedJson<T = unknown>(path: string): Promise<T> {
+  try { const c = sessionStorage.getItem("mb-cache:" + path); if (c) { void fetch(path).then(r=>r.json()).then(d=>sessionStorage.setItem("mb-cache:"+path,JSON.stringify(d))).catch(()=>{}); return JSON.parse(c) as T; } } catch { /* cache unavailable */ }
   const d = await localJson(path);
-  try { sessionStorage.setItem("mb-cache:" + path, JSON.stringify(d)); } catch {}
-  return d;
+  try { sessionStorage.setItem("mb-cache:" + path, JSON.stringify(d)); } catch { /* cache unavailable */ }
+  return d as T;
 }
 async function localJson(path: string, init?: RequestInit): Promise<unknown> {
   if (!init?.method || init.method === "GET") {

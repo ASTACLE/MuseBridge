@@ -177,7 +177,7 @@ export default function Accounts() {
   const [pending, setPending] = useState<Pending[]>([]);
   const [workspace, setWorkspace] = useState("");
   const [busy, setBusy] = useState(false);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   // 展开中的行：账号 id（改权限和工作区）或待批准 id（选权限和工作区后允许）
   const [openId, setOpenId] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string } | null>(null);

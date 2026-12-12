@@ -29,6 +29,11 @@ import { cn } from "@/lib/utils";
  * read-only, grouped by backend. */
 const READ_TOOLS = ["report", "list", "read", "search"];
 
+interface ElevatedRequest {
+  id: string; action: string; name: string; port?: number;
+  protocol?: string; purpose: string; status: string; result?: string;
+}
+
 export default function Access() {
   const { activity, refresh } = useStatus();
   const [gateway, setGateway] = useState<GatewayTool[] | null>(null);
@@ -36,7 +41,7 @@ export default function Access() {
   const [error, setError] = useState("");
   const [conn, setConn] = useState<OnboardStatus | null>(null);
   const loadConn = () => getOnboardStatus().then(setConn).catch(() => {});
-  const [elev, setElev] = useState<any[]>([]);
+  const [elev, setElev] = useState<ElevatedRequest[]>([]);
   const loadElev = () => fetch("/local/v1/elevated").then((r) => r.json()).then((d) => setElev(d.requests ?? [])).catch(() => {});
   useEffect(() => {
     loadConn(); loadElev();

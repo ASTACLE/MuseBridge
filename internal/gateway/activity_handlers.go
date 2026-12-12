@@ -24,11 +24,6 @@ func (s *Server) auditLog(tokenID, op, detail, result string) {
 	}
 }
 
-// recordCall appends one activity event for a gateway tool call.
-func (s *Server) recordCall(tok *token.Token, tool, target string, start time.Time, bytes int64, added, removed int, status string) {
-	s.recordCallTask(tok, "", tool, target, start, bytes, added, removed, status, "")
-}
-
 func (s *Server) recordCallTask(tok *token.Token, taskID, tool, target string, start time.Time, bytes int64, added, removed int, status, detail string) int64 {
 	return s.act.Record(activity.Event{
 		TokenID: tok.ID, TaskID: taskID, Tool: tool, Target: target, Bytes: bytes, Detail: detail,

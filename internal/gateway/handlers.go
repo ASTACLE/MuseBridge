@@ -301,7 +301,7 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		http.Error(w, "mode must be name or content", http.StatusBadRequest)
 		return
 	}
-	page := results
+	var page []files.SearchResult
 	nextCursor := ""
 	if len(results) > offset+limit {
 		page = results[offset : offset+limit]

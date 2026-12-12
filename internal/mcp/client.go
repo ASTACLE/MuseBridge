@@ -128,7 +128,7 @@ func (c *Client) post(ctx context.Context, method string, params any) (*rpcRespo
 	if err != nil {
 		return nil, fmt.Errorf("1MCP %s: %w", method, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if sid := resp.Header.Get("mcp-session-id"); sid != "" {
 		c.session = sid
 	}
@@ -167,7 +167,7 @@ func (c *Client) notify(ctx context.Context, method string) error {
 	if err != nil {
 		return fmt.Errorf("1MCP %s: %w", method, err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if sid := resp.Header.Get("mcp-session-id"); sid != "" {
 		c.session = sid
 	}

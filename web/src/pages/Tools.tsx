@@ -102,7 +102,7 @@ export default function Tools() {
   const [catOpen, setCatOpen] = useState(false);
 
   const load = useCallback(() => {
-    cachedJson("/local/v1/market").then(setMarket).catch(() => {});
+    cachedJson<Market>("/local/v1/market").then(setMarket).catch(() => {});
     fetch("/local/v1/github-sync").then((r) => r.json()).then(setGh).catch(() => {});
   }, []);
   useEffect(() => {

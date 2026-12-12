@@ -1,0 +1,19 @@
+# Fast pre-commit checks only (seconds). Heavy gates live in CI:
+# daily light, tag full. Install once per clone:
+#   go install github.com/evilmartians/lefthook/v2@latest
+#   lefthook install
+# Emergency bypass for one commit: LEFTHOOK=0 git commit (CI still gates).
+pre-commit:
+  parallel: true
+  commands:
+    gofmt:
+      glob: "*.go"
+      run: gofmt -w {staged_files}
+      stage_fixed: true
+    design-check:
+      glob: "web/src/**/*.{ts,tsx,css}"
+      run: node web/scripts/check-design.mjs
+    web-lint:
+      glob: "web/src/**/*.{ts,tsx}"
+      run: npm --prefix web exec -- eslint {staged_files} --fix
+      stage_fixed: true

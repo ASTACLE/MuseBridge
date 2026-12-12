@@ -138,10 +138,3 @@ func FileInfoOf(ctx context.Context, c *mcp.Client, absPath string) (mcp.FileInf
 	}
 	return mcp.ParseFileInfo(text), nil
 }
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
-}

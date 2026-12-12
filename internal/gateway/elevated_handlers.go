@@ -33,7 +33,7 @@ func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Reque
 	id := r.PathValue("id")
 	req, err := s.elev.Decide(id, approve)
 	if err != nil {
-		http.Error(w, err.Error(), 409)
+		http.Error(w, err.Error(), http.StatusConflict)
 		return
 	}
 	if !approve {
@@ -48,8 +48,11 @@ func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Reque
 func (s *Server) runElevated(req elevated.Request) {
 	data, _ := json.Marshal(req)
 	f := filepath.Join(os.TempDir(), "mb-elev-"+req.ID+".json")
-	os.WriteFile(f, data, 0600)
-	defer os.Remove(f)
+	if err := os.WriteFile(f, data, 0600); err != nil {
+		s.elev.Finish(req.ID, err.Error(), false)
+		return
+	}
+	defer func() { _ = os.Remove(f) }()
 	exe, _ := os.Executable()
 	helper := filepath.Join(filepath.Dir(exe), "musebridge-elevated.exe")
 	ps := "Start-Process -FilePath '" + helper + "' -ArgumentList '" + f + "' -Verb RunAs -Wait -WindowStyle Hidden"

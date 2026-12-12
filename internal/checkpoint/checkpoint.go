@@ -12,6 +12,7 @@ package checkpoint
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os"
@@ -49,7 +50,8 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	procwin.Hide(cmd)
 	out, err := cmd.Output()
 	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
 			return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(string(ee.Stderr)))
 		}
 		return "", err
