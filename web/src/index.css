@@ -295,3 +295,10 @@
   .mb-clear-label{display:none}
 }
 @media (max-width:480px){.mb-plan-elapsed{display:none}}
+
+/* Accessibility (2026-12-13): visible keyboard focus everywhere
+ * (native buttons included), honor reduced-motion. */
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:0.01ms !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}
+}

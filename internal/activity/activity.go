@@ -116,6 +116,7 @@ type Store struct {
 	taskSeq    int64
 	fileClaims map[string]string
 	tasksPath  string
+	subs       map[chan int64]struct{}
 }
 
 // NewStore loads settings from dir/settings.json (defaults when
@@ -187,7 +188,7 @@ func (s *Store) SetReport(r Report) Report {
 	}
 	s.reports[r.TokenID] = r
 	s.markSeenLocked(r.TokenID, true, false)
-	s.version++
+	s.bumpLocked()
 	return r
 }
 
@@ -262,7 +263,7 @@ func (s *Store) SetRepoURL(url string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings.RepoURL = url
-	s.version++
+	s.bumpLocked()
 	s.saveLocked()
 }
 
@@ -271,7 +272,7 @@ func (s *Store) SetAutoContinue(on bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings.AutoContinue = on
-	s.version++
+	s.bumpLocked()
 	s.saveLocked()
 }
 
@@ -290,7 +291,7 @@ func (s *Store) SetMode(mode string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings.Mode = mode
-	s.version++
+	s.bumpLocked()
 	s.saveLocked()
 	return true
 }
@@ -312,7 +313,7 @@ func (s *Store) SetTier(tool, tier string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings.Tiers[tool] = tier
-	s.version++
+	s.bumpLocked()
 	s.saveLocked()
 	return true
 }
@@ -346,7 +347,7 @@ func (s *Store) Record(e Event) int64 {
 	if len(s.events) > maxEvents {
 		s.events = s.events[len(s.events)-maxEvents:]
 	}
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return e.ID
 }
@@ -365,7 +366,7 @@ func (s *Store) UpdateEventOutput(id int64, output, status string) {
 			if status != "" {
 				s.events[i].Status = status
 			}
-			s.version++
+			s.bumpLocked()
 			s.persistLocked()
 			return
 		}

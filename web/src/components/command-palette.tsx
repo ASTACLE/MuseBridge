@@ -36,7 +36,7 @@ export function CommandPalette({
           <div className="flex items-center gap-2 border-b px-3">
             <SearchIcon className="size-4 shrink-0 opacity-50" />
             <Command.Input
-              placeholder="搜索页面、动作…"
+              placeholder="搜索页面、动作…" aria-label="搜索页面和动作"
               className="flex h-11 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             />
           </div>

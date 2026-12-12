@@ -38,7 +38,7 @@ func (s *Store) AddDirective(id, text string) (Task, bool) {
 	}
 	t.Directives = append(t.Directives, Directive{Text: text, At: time.Now().UTC()})
 	t.LastActivityAt = time.Now().UTC()
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return *t, true
 }
@@ -53,7 +53,7 @@ func (s *Store) TakeDirectives(id string) []Directive {
 	}
 	out := t.Directives
 	t.Directives = nil
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return out
 }
@@ -113,7 +113,7 @@ func (s *Store) SetTaskControl(id, action string) (Task, bool) {
 		return Task{}, false
 	}
 	t.LastActivityAt = now
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return *t, true
 }
@@ -141,7 +141,7 @@ func (s *Store) DeleteTask(id string) bool {
 			delete(s.fileClaims, path)
 		}
 	}
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return true
 }

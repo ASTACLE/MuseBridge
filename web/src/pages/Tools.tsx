@@ -204,7 +204,7 @@ export default function Tools() {
       </PageHeader>
       <div className="relative pt-6">
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-[calc(50%-10px)] text-muted-foreground" />
-        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" className="h-12 rounded-full border-2 pl-12 text-base shadow-none focus-visible:ring-0" />
+        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>
       <div className="flex flex-wrap gap-2 pt-4 pb-1">
         {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full active:scale-95",cat===c&&"bg-foreground font-semibold text-background hover:bg-foreground/90")}>{c}</Button>))}

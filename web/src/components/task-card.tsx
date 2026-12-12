@@ -106,7 +106,7 @@ export function TaskCard({
   return (
     <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
-        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn">
+        <div role="alert" className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn">
           <div className="font-semibold">
             {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
             <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
@@ -137,6 +137,7 @@ export function TaskCard({
         <button
           onClick={toggleCollapsed}
           title="展开计划"
+          aria-expanded={false}
           className="flex shrink-0 flex-col gap-2 rounded-xl border bg-card px-3 py-2 text-left shadow-card hover:bg-muted/40"
         >
           <span className="flex w-full items-center gap-3">
@@ -177,7 +178,7 @@ export function TaskCard({
               {task.waiting && ` · 等待中：${task.waiting}`}
             </span>
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步</span>}
-            <Button variant="ghost" size="icon-sm" onClick={toggleCollapsed} title="折叠计划" className="shrink-0 text-muted-foreground">
+            <Button variant="ghost" size="icon-sm" onClick={toggleCollapsed} title="折叠计划" aria-label="折叠计划" aria-expanded={true} className="shrink-0 text-muted-foreground">
               <ChevronUpIcon className="size-4" />
             </Button>
           </div>

@@ -60,6 +60,7 @@ export default function Mini() {
           size="icon-sm"
           className="ml-auto"
           title="打开主窗口"
+          aria-label="打开主窗口"
           onClick={expand}
         >
           <ExpandIcon className="size-4" />

@@ -68,7 +68,7 @@ func (s *Store) sweepStalledLocked(now time.Time) {
 		}
 	}
 	if changed {
-		s.version++
+		s.bumpLocked()
 		s.persistLocked()
 	}
 }
@@ -158,7 +158,7 @@ func (s *Store) SetTaskWaitingConfirm(id, reason string, auto bool) (Task, bool,
 	}
 	t.LastReportAt = now
 	t.LastActivityAt = now
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return *t, true, armed
 }
@@ -178,7 +178,7 @@ func (s *Store) ApproveWaiting(id string) (Task, bool) {
 	t.LastReportAt = now
 	t.LastActivityAt = now
 	t.Directives = append(t.Directives, Directive{Text: "用户已在 MuseBridge 确认继续，继续处理刚才被拦住的工作", At: now})
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return *t, true
 }

@@ -144,6 +144,7 @@ function NavButton({
       onClick={onClick}
       title={item.label}
       aria-label={item.label}
+      aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
         iconOnly && "flex-col justify-center gap-1 px-0 py-2",
@@ -278,11 +279,11 @@ function Shell() {
           </div>
         )}
         <div className="mb-gear-wrap app-no-drag relative flex items-center px-1">
-          <button onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" title="设置菜单" className="mb-gear-btn flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
+          <button onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" aria-haspopup="menu" aria-expanded={gearOpen} title="设置菜单" className="mb-gear-btn flex size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
             <SettingsIcon className="size-4" />
           </button>
           {gearOpen && (
-            <div className="mb-gear-menu">
+            <div className="mb-gear-menu" role="menu">
               {NAV_BOTTOM.map((item) => { const Icon = item.icon; return (
                 <button key={item.id} onClick={() => { goPage(item.id); setGearOpen(false); }} className={cn("mb-gear-row", page === item.id && "mb-gear-row-active")}>
                   <Icon className="size-4" /><span>{item.label}</span>

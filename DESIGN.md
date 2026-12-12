@@ -93,3 +93,5 @@ Input/Dialog…）和 cva 变体；className 只管布局，不覆盖组件的
    mock 本地接口+冻时钟，七页×宽浅/窄浅/宽暗断言：
    无横向溢出、交互元素不越界不互相遮挡、叶子文本不裁切。
    改样式后跑它，破版当场报警。
+
+- 无障碍：键盘焦点全局可见（`:focus-visible`）；`prefers-reduced-motion` 时关动效（全站唯一允许 `!important` 处）；图标按钮必须 `aria-label`，输入框不能只靠 placeholder，导航当前项 `aria-current`，等确认横幅 `role="alert"`。

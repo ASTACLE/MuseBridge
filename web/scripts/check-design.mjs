@@ -56,7 +56,10 @@ function walk(dir) {
     else if (/\.(tsx|css)$/.test(name)) {
       const rel = relative(src, p).split("\\").join("/");
       const text = readFileSync(p, "utf8");
-      if (text.includes("!important")) {
+      // Sole exception: the prefers-reduced-motion kill-switch,
+      // which by definition must override every animation.
+      const stripped = text.replace(/@media \(prefers-reduced-motion:reduce\)\{[\s\S]*?\n\}/, "");
+      if (stripped.includes("!important")) {
         console.log(`${rel}: !important forbidden (DESIGN.md)`); bad++;
       }
       if (name.endsWith(".css")) continue; // token definitions live here

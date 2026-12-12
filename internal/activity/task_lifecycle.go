@@ -62,7 +62,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 			normalizeCurrentStep(dup)
 			enforceOneInProgress(dup)
 			dup.CallsSincePlanUpdate = 0
-			s.version++
+			s.bumpLocked()
 			s.persistLocked()
 			out := *dup
 			out.Reused = true
@@ -92,7 +92,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		}
 	}
 	s.tasks[t.ID] = t
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return *t
 }
@@ -280,7 +280,7 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		}
 	}
 	enforceOneInProgress(t)
-	s.version++
+	s.bumpLocked()
 	s.persistLocked()
 	return *t, true
 }
@@ -294,7 +294,7 @@ func (s *Store) TouchTask(id string) {
 	defer s.mu.Unlock()
 	if t, ok := s.tasks[id]; ok {
 		t.LastActivityAt = time.Now().UTC()
-		s.version++
+		s.bumpLocked()
 	}
 }
 
@@ -305,7 +305,7 @@ func (s *Store) SetTaskCheckpoint(id string, cp CheckpointInfo) {
 	if t, ok := s.tasks[id]; ok {
 		c := cp
 		t.Checkpoint = &c
-		s.version++
+		s.bumpLocked()
 		s.persistLocked()
 	}
 }
@@ -319,7 +319,7 @@ func (s *Store) SetTaskWaiting(id, waiting string) {
 	defer s.mu.Unlock()
 	if t, ok := s.tasks[id]; ok && t.Waiting != waiting {
 		t.Waiting = waiting
-		s.version++
+		s.bumpLocked()
 	}
 }
 

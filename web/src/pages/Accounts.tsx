@@ -147,7 +147,7 @@ function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: str
         {folders.map((f) => chip(f))}
       </div>
       <div className="flex items-center gap-2">
-        <Input value={newName} placeholder="新建项目文件夹名" className="w-52"
+        <Input value={newName} placeholder="新建项目文件夹名" aria-label="新建项目文件夹名" className="w-52"
           onChange={(e) => setNewName(e.target.value)} />
         <Button size="sm" variant="outline" disabled={!newName.trim()} onClick={async () => {
           try {

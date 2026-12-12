@@ -75,7 +75,7 @@ export default function Logs() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索详情、账号、结果…"
+            placeholder="搜索详情、账号、结果…" aria-label="搜索日志"
             className="pl-8"
           />
         </div>

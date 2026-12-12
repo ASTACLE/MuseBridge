@@ -1,0 +1,48 @@
+package gateway
+
+import (
+	"fmt"
+	"net/http"
+	"time"
+)
+
+// localEventsHandler streams activity version bumps as SSE so the
+// UI refreshes on push instead of polling every 2s. The payload is
+// just the version; the UI refetches /local/v1/activity (one source
+// of truth for the snapshot shape). Heartbeat comments keep
+// proxies from idling the connection out. Auth is the usual
+// /local/ guard (loopback + Origin + session header); the frontend
+// reads it with fetch streaming because EventSource cannot set
+// the session header.
+func (s *Server) localEventsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	ch, cancel := s.act.Subscribe()
+	defer cancel()
+	fmt.Fprintf(w, "event: version\ndata: %d\n\n", s.act.Version())
+	fl.Flush()
+	beat := time.NewTicker(25 * time.Second)
+	defer beat.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case v := <-ch:
+			fmt.Fprintf(w, "event: version\ndata: %d\n\n", v)
+			fl.Flush()
+		case <-beat.C:
+			fmt.Fprint(w, ": heartbeat\n\n")
+			fl.Flush()
+		}
+	}
+}

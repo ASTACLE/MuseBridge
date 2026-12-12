@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.12（2026-12-13）
+- 轮询改推送：活动状态走 SSE（/local/v1/events，版本变更即推），前端 fetch 流式订阅触发刷新，全局 2 秒轮询降为 15 秒兜底（连接状态/断线恢复）；断线指数退避重连。
+- 无障碍补强：键盘焦点全局可见、prefers-reduced-motion 关动效、图标按钮 aria-label、输入框 aria-label（不只靠 placeholder）、侧栏 aria-current、计划折叠 aria-expanded、等确认横幅 role=alert、设置菜单 aria-haspopup/expanded。
+
 ## v0.4.11（2026-12-13）
 - 拆大文件：task.go 783→265 行（+task_lifecycle/task_waiting）、local_console.go 603→329 行（+local_files/local_tools）、task-card.tsx 782→261 行（+task-stream/task-controls），行为不变。
 - 错误边界：页面崩溃显示可恢复卡片（重试/刷新），不再白屏；切页自动重置。

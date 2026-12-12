@@ -15,8 +15,10 @@ import {
 } from "./api";
 
 /* Global live status: connection info and the activity snapshot
- * (progress reports + event feed), polled in the background so the
- * sidebar, status bar, dashboard and floating window always agree.
+ * (progress reports + event feed), pushed over SSE
+ * (/local/v1/events) so the sidebar, status bar, dashboard and
+ * floating window always agree; a slow 15s poll remains only as
+ * fallback for connection state and dropped streams.
  * Local-first feel: last known values stay on screen while a refresh
  * is in flight; failures keep the old values and set `stale`
  * instead of blanking the UI. */
@@ -60,8 +62,37 @@ export function StatusProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     refresh();
-    const id = setInterval(() => { if (!document.hidden) refresh(); }, 2000);
-    return () => clearInterval(id);
+    const id = setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+    // Push: fetch-streaming SSE (EventSource cannot send the
+    // session header). Any version bump triggers a refetch;
+    // reconnect with backoff, the 15s poll covers gaps.
+    let stop = false;
+    let ctrl: AbortController | null = null;
+    let delay = 1000;
+    const connect = async () => {
+      while (!stop) {
+        try {
+          ctrl = new AbortController();
+          const res = await fetch("/local/v1/events", { signal: ctrl.signal });
+          if (!res.ok || !res.body) throw new Error(String(res.status));
+          delay = 1000;
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            if (buf.includes("\n\n")) { buf = ""; if (!document.hidden) refresh(); }
+          }
+        } catch { /* reconnect below */ }
+        if (stop) break;
+        await new Promise((r) => setTimeout(r, delay));
+        delay = Math.min(delay * 2, 15000);
+      }
+    };
+    void connect();
+    return () => { stop = true; ctrl?.abort(); clearInterval(id); };
   }, [refresh]);
 
   return (
