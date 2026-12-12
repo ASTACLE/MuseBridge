@@ -49,4 +49,3 @@ avatars/
 !.env.example
 __pycache__/
 musebridge-job-*.ps1
-/web/tests/visual/output/

@@ -1,7 +1,10 @@
 # Changelog
 
 ## v0.4.7（2026-12-13）
-- 前端守门第三层视觉回归：`npm run visual` 七页×宽浅/窄浅/宽暗 21 张基准逐像素比对，差异 >0.1% 报警；零新依赖，mock 数据+冻时钟。check:design 强化（阶梯外间距/字号/曲线、原生 button 基线）。
+- 精简守门：CI 日常轻量（Go vet/全测+前端 design/lint/build），打 tag 才跑全量（Windows 全测、golangci-lint、govulncheck）；Dependabot 周更；lefthook 只做秒级快检查；ESLint 前端代码门。
+- 清存量违规：Windows 路径测试拆到 windows 标签文件（Linux 全测转绿）、前端 any/空 catch/Date.now 纯度修复；Tasks 选中钉住与未读跟踪两条 React 规则暂降警告棘轮，CI 可见待重构。
+
+- 前端守门第三层改精简版几何不变量测试：`npm run geometry` 七页×宽浅/窄浅/宽暗断言无横向溢出/交互不越界不遮挡/文本不裁切，不维护基准图；零新依赖，mock 数据+冻时钟。check:design 强化（阶梯外间距/字号/曲线、原生 button 基线）。
 
 ## v0.4.6（2026-12-13）
 - 前端规范整改 1+2：DESIGN.md 立规矩（语义颜色 token、字阶五档、间距 4 倍数、圆角五档、阴影三档、动效 150/200），构建前 check:design 自动检查违规。

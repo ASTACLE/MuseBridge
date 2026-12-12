@@ -88,11 +88,8 @@ Input/Dialog…）和 cva 变体；className 只管布局，不覆盖组件的
    拦 `!important`/`!` 前缀类、原始色板与任意色值、任意字号、
    阶梯外字号/字重/间距/圆角/阴影/时长/曲线、白名单外任意值、
    超基线的原生 `<button>`。
-3. 视觉回归：`npm run visual`（先 `npm run build`）。零新依赖，
-   用系统 Chromium/Edge 走 CDP，mock 本地接口+冻时钟，
-   七页（任务/仪表盘/账号/工具/接入/日志/设置）×
-   宽浅/窄浅/宽暗共 21 张，与
-   `web/tests/visual/baselines/` 基准逐像素比对，
-   差异 >0.1% 报警并把实际图写到 `web/tests/visual/output/`。
-   改样式后先跑它；确认是想要的变化才 `npm run visual:update`
-   更新基准，并把基准图 diff 一起提交审。
+3. 几何不变量测试：`npm run geometry`（先 `npm run build`）。
+   精简版不维护基准图：零新依赖，系统 Chromium 走 CDP，
+   mock 本地接口+冻时钟，七页×宽浅/窄浅/宽暗断言：
+   无横向溢出、交互元素不越界不互相遮挡、叶子文本不裁切。
+   改样式后跑它，破版当场报警。

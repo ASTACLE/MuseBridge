@@ -1,26 +1,22 @@
-// Visual regression (DESIGN.md layer 3). Zero new dependencies:
-// drives a system Chromium/Edge over CDP with Node built-ins only.
-// Serves web/dist, mocks /local/v1/* with fixed data, freezes the
-// clock, and screenshots every page x {wide-light, narrow-light,
-// wide-dark}. Baselines: web/tests/visual/baselines/*.png
-//   npm run visual          compare (fail on >0.1% differing pixels)
-//   npm run visual:update   rewrite baselines (review the diff first)
+// Geometric invariant test (DESIGN.md layer 3, slim version).
+// Zero dependencies, no baseline images to maintain: drives system
+// Chromium over CDP, mocks /local/v1/*, freezes the clock, and
+// asserts layout invariants on every page x {wide-light,
+// narrow-light, wide-dark}: no horizontal overflow, no interactive
+// element offscreen or overlapping another, no clipped leaf text.
+//   npm run geometry
 // Chrome discovery: $MB_CHROME, Playwright cache, Edge/Chrome paths.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { extname, join } from "node:path";
-import { inflateSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const webDir = fileURLToPath(new URL("..", import.meta.url));
 const dist = join(webDir, "dist");
-const baseDir = join(webDir, "tests", "visual", "baselines");
-const outDir = join(webDir, "tests", "visual", "output");
-const update = process.argv.includes("--update");
 if (!existsSync(join(dist, "index.html"))) {
-  console.error("visual: web/dist missing, run npm run build first");
+  console.error("geometry: web/dist missing, run npm run build first");
   process.exit(2);
 }
 
@@ -175,71 +171,46 @@ listeners.push(async (msg) => {
   }).catch(() => {});
 });
 
-// ---------- PNG decode + diff (8-bit RGB/RGBA) ----------
-function decodePng(buf) {
-  let off = 8, w = 0, h = 0, colorType = 6;
-  const idat = [];
-  while (off < buf.length) {
-    const len = buf.readUInt32BE(off);
-    const type = buf.toString("ascii", off + 4, off + 8);
-    const data = buf.subarray(off + 8, off + 8 + len);
-    if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4); colorType = data[9]; }
-    if (type === "IDAT") idat.push(data);
-    off += 12 + len;
-  }
-  const ch = colorType === 6 ? 4 : 3;
-  const raw = inflateSync(Buffer.concat(idat));
-  const stride = w * ch;
-  const px = Buffer.alloc(h * stride);
-  for (let y = 0; y < h; y++) {
-    const filter = raw[y * (stride + 1)];
-    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
-    const prev = y ? px.subarray((y - 1) * stride, y * stride) : null;
-    const out = px.subarray(y * stride, (y + 1) * stride);
-    for (let x = 0; x < stride; x++) {
-      const a = x >= ch ? out[x - ch] : 0;
-      const b = prev ? prev[x] : 0;
-      const c = prev && x >= ch ? prev[x - ch] : 0;
-      let v = row[x];
-      if (filter === 1) v += a;
-      else if (filter === 2) v += b;
-      else if (filter === 3) v += (a + b) >> 1;
-      else if (filter === 4) {
-        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
-        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
-      }
-      out[x] = v & 0xff;
-    }
-  }
-  return { w, h, ch, px };
-}
-function diffRatio(a, b) {
-  if (a.w !== b.w || a.h !== b.h) return 1;
-  let diff = 0;
-  const total = a.w * a.h;
-  for (let i = 0; i < total; i++) {
-    const ai = i * a.ch, bi = i * b.ch;
-    if (Math.abs(a.px[ai] - b.px[bi]) > 16 ||
-        Math.abs(a.px[ai + 1] - b.px[bi + 1]) > 16 ||
-        Math.abs(a.px[ai + 2] - b.px[bi + 2]) > 16) diff++;
-  }
-  return diff / total;
-}
-
-// ---------- capture ----------
+// ---------- invariants ----------
 const PAGES = ["tasks", "dashboard", "accounts", "tools", "access", "logs", "settings"];
 const VARIANTS = [
   { name: "wide-light", width: 1280, height: 800, theme: "light" },
   { name: "narrow-light", width: 390, height: 844, theme: "light" },
   { name: "wide-dark", width: 1280, height: 800, theme: "dark" },
 ];
-mkdirSync(baseDir, { recursive: true });
-mkdirSync(outDir, { recursive: true });
 let failures = 0;
 await page("Page.addScriptToEvaluateOnNewDocument", {
   source: `localStorage.setItem("musebridge-ui-theme", "system");
     const __now = ${NOW}; Date.now = () => __now;`,
 });
+const INVARIANTS = `(() => {
+  const vw = innerWidth, out = [];
+  const de = document.documentElement;
+  if (de.scrollWidth > vw + 1) out.push("page h-overflow " + de.scrollWidth + ">" + vw);
+  const vis = (el) => { const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none" ? r : null; };
+  const inter = [...document.querySelectorAll("button,a,input,select,textarea,[role=button],[role=switch]")];
+  const rects = [];
+  for (const el of inter) { const r = vis(el); if (!r) continue;
+    if (r.left < -1 || r.right > vw + 1) out.push("offscreen-x " + (el.getAttribute("aria-label") || el.textContent.trim().slice(0,20)) + " " + Math.round(r.left) + ".." + Math.round(r.right));
+    rects.push([el, r]); }
+  for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+    const [a, ra] = rects[i], [b, rb] = rects[j];
+    if (a.contains(b) || b.contains(a)) continue;
+    const fixed = (el) => { for (let n = el; n; n = n.parentElement) { const ps = getComputedStyle(n).position; if (ps === "fixed" || ps === "sticky") return true; } return false; };
+    if (fixed(a) !== fixed(b)) continue; // scrollable content under fixed nav is fine
+    const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
+    const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+    if (ox > 4 && oy > 4) out.push("overlap " + (a.getAttribute("aria-label")||a.textContent.trim().slice(0,16)) + " x " + (b.getAttribute("aria-label")||b.textContent.trim().slice(0,16)));
+  }
+  for (const el of document.querySelectorAll("span,p,h1,h2,h3,td,li")) {
+    if (el.children.length || !el.textContent.trim()) continue;
+    if (el.className && /truncate|line-clamp|ellipsis/.test(el.className)) continue;
+    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === "hidden")
+      out.push("clipped-text " + el.textContent.trim().slice(0,24));
+  }
+  return out.slice(0, 12);
+})()`;
 for (const v of VARIANTS) {
   await page("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value: v.theme }],
@@ -248,7 +219,7 @@ for (const v of VARIANTS) {
     width: v.width, height: v.height, deviceScaleFactor: 1, mobile: v.width < 768,
   });
   for (const p of PAGES) {
-    const name = `${p}-${v.name}.png`;
+    const name = `${p}-${v.name}`;
     const loaded = new Promise((r) => {
       const fn = (msg) => { if (msg.method === "Page.loadEventFired") { listeners.splice(listeners.indexOf(fn), 1); r(); } };
       listeners.push(fn);
@@ -256,37 +227,15 @@ for (const v of VARIANTS) {
     });
     await page("Page.navigate", { url: `${origin}/?v=${v.name}-${p}#${p}` });
     await loaded;
-    await new Promise((r) => setTimeout(r, 900)); // lazy page + mock fetch + page transition
-    await page("Runtime.evaluate", {
-      expression: `(() => { const s = document.createElement("style");
-        s.textContent = "*{animation:none!important;transition:none!important;caret-color:transparent!important}";
-        document.head.appendChild(s); })()`,
-    });
-    await new Promise((r) => setTimeout(r, 120));
-    const shot = await page("Page.captureScreenshot", { format: "png" });
-    const png = Buffer.from(shot.data, "base64");
-    const basePath = join(baseDir, name);
-    if (update) {
-      writeFileSync(basePath, png);
-      console.log(`visual UPDATE ${name}`);
-    } else if (!existsSync(basePath)) {
-      writeFileSync(join(outDir, name), png);
-      console.log(`visual MISSING baseline ${name} (run visual:update)`);
-      failures++;
-    } else {
-      const ratio = diffRatio(decodePng(readFileSync(basePath)), decodePng(png));
-      if (ratio > 0.001) {
-        writeFileSync(join(outDir, name), png);
-        console.log(`visual DIFF ${name} ${(ratio * 100).toFixed(2)}% pixels differ -> tests/visual/output/${name}`);
-        failures++;
-      } else {
-        console.log(`visual OK ${name} (${(ratio * 100).toFixed(3)}%)`);
-      }
-    }
+    await new Promise((r) => setTimeout(r, 900));
+    const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
+    const bad = res.result.value || [];
+    if (bad.length) { failures++; console.log(`geometry FAIL ${name}: ${bad.join("; ")}`); }
+    else console.log(`geometry OK ${name}`);
   }
 }
 ws.close();
 proc.kill();
 server.close();
-if (failures) { console.error(`visual FAILED, ${failures} page(s)`); process.exit(1); }
-console.log(update ? "visual baselines updated" : "visual OK");
+if (failures) { console.error(`geometry FAILED, ${failures} page(s)`); process.exit(1); }
+console.log("geometry OK");
