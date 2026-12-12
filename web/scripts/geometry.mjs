@@ -59,7 +59,9 @@ const mocks = {
       { id: 0, at: iso(5), token_id: "tok-demo", tool: "report", target: "正在落地改动：改任务页布局", detail: "让反馈流一眼看清在做什么、为什么做", duration_ms: 0, status: "ok", task_id: "t-demo" },
       { id: 1, at: iso(3), token_id: "tok-demo", tool: "read", target: "DESIGN.md", duration_ms: 40, status: "ok", task_id: "t-demo", category: "read" },
       { id: 2, at: iso(2), token_id: "tok-demo", tool: "write", target: "web/src/index.css", duration_ms: 80, status: "ok", task_id: "t-demo", category: "write", lines_added: 3, lines_removed: 1 },
-      { id: 3, at: iso(1), token_id: "tok-demo", tool: "exec", target: "npm run build", duration_ms: 900, status: "ok", task_id: "t-demo", category: "exec" },
+      { id: 3, at: iso(1), token_id: "tok-demo", tool: "exec", target: "npm run build", duration_ms: 900, status: "ok", task_id: "t-demo", category: "command" },
+      { id: 4, at: iso(1), token_id: "tok-demo", tool: "action", target: "截图验收宽窄两版", duration_ms: 0, status: "ok", task_id: "t-demo", category: "action" },
+      { id: 5, at: iso(1), token_id: "tok-demo", tool: "list", target: ".", detail: "task_id missing", duration_ms: 0, status: "blocked", task_id: "t-demo", category: "blocked" },
     ],
   },
   "/local/v1/tokens": { tokens: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], status: "active", created_at: iso(1440), updated_at: iso(5) }] },
@@ -283,13 +285,17 @@ const navState = await evalJson(`(() => {
     more: (balls.find((b) => b.textContent.trim().startsWith("+")) || {}).textContent?.trim() || "",
     ballTitles: balls.map((b) => b.title),
     current: nav.querySelector('[aria-current="true"]')?.textContent.trim() || "",
-    streamHasToolDetail: document.body.textContent.includes("读取文件") && document.body.textContent.includes("DESIGN.md"),
+    streamHasToolDetail: document.body.textContent.includes("已读取 DESIGN.md") && document.body.textContent.includes("已编辑 index.css") && document.body.textContent.includes("已运行 npm run build"),
     streamHasCodexHeader: document.body.textContent.includes("已处理"),
+    noPurposeLabel: !document.body.textContent.includes("目的："),
+    noSearch: !document.body.textContent.includes("搜索或跳转"),
+    bottomHasLogsSettings: (() => { const t = document.querySelector(".mb-bottom-nav")?.textContent || ""; return t.includes("日志") && t.includes("设置"); })(),
+    blockedCard: document.body.textContent.includes("已拦下：列目录") && document.body.textContent.includes("通知它重试"),
   };
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
     navState.scrollW > navState.clientW + 1 || navState.navH > 44 || !navState.more ||
-    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader) {
+    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomHasLogsSettings || !navState.blockedCard) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {
   const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });

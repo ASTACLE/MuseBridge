@@ -12,7 +12,6 @@ import {
   ArrowLeftIcon,
   PanelLeftIcon,
   ScrollTextIcon,
-  SearchIcon,
   SettingsIcon,
   UsersIcon,
   WrenchIcon,
@@ -36,10 +35,6 @@ import { ConfirmProvider } from "@/components/confirm-dialog";
 import { ErrorBoundary } from "@/components/error-boundary";
 import logoUrl from "@/assets/logo.png";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import {
-  CommandPalette,
-  useCommandPaletteShortcut,
-} from "@/components/command-palette";
 
 export type Page =
   | "tasks"
@@ -210,7 +205,6 @@ function Shell() {
     if (h.startsWith("accounts")) return "accounts";
     return (["tasks","dashboard","accounts","tools","access","logs","settings"].includes(h) ? h : "tasks") as Page;
   });
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const [history, setHistory] = useState<Page[]>([]);
   const goPage = (p: Page) => { if (p !== page) { setHistory(h => [...h.slice(-20), page]); setPage(p); window.history.replaceState(null, "", `#${p}`); } };
   const goBack = () => { const prev = history[history.length-1]; if (prev) { setHistory(h => h.slice(0,-1)); setPage(prev); window.history.replaceState(null, "", `#${prev}`); } };
@@ -222,7 +216,6 @@ function Shell() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const [gearOpen, setGearOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(
     () => localStorage.getItem("mb-sidebar-collapsed") !== "0",
   );
@@ -232,7 +225,6 @@ function Shell() {
       return !v;
     });
   const { connection } = useStatus();
-  useCommandPaletteShortcut(setPaletteOpen);
 
   return (
     <div className="flex h-full flex-col bg-sidebar">
@@ -259,34 +251,6 @@ function Shell() {
             <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad">
               1MCP 未连接，文件和工具暂时不可用
             </span>
-          )}
-        </div>
-        {(
-          <div className="flex items-center pr-1">
-            <button
-              onClick={() => setPaletteOpen(true)}
-              className="mb-search-btn app-no-drag flex h-7 w-9 sm:w-48 items-center justify-center gap-2 rounded-md border bg-background/60 px-3 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:bg-background sm:justify-start"
-            >
-              <SearchIcon className="size-3.5 shrink-0" />
-              <span className="hidden sm:inline">搜索或跳转</span>
-              <span className="ml-auto hidden gap-1 sm:flex">
-                <kbd className="rounded-md border bg-background px-1 text-xs">Ctrl</kbd>
-                <kbd className="rounded-md border bg-background px-1 text-xs">K</kbd>
-              </span>
-            </button>
-          </div>
-        )}
-        <div className="mb-gear-wrap app-no-drag relative flex items-center px-1">
-          <Button variant="ghost" size="icon-sm" onClick={() => setGearOpen((v) => !v)} aria-label="设置菜单" aria-haspopup="menu" aria-expanded={gearOpen} title="设置菜单" className="mb-gear-btn text-muted-foreground">
-            <SettingsIcon className="size-4" />
-          </Button>
-          {gearOpen && (
-            <div className="mb-gear-menu" role="menu">
-              {NAV_BOTTOM.map((item) => { const Icon = item.icon; return (
-                <button key={item.id} onClick={() => { goPage(item.id); setGearOpen(false); }} className={cn("mb-gear-row", page === item.id && "mb-gear-row-active")}>
-                  <Icon className="size-4" /><span>{item.label}</span>
-                </button> ); })}
-            </div>
           )}
         </div>
         <div className="app-no-drag flex items-center px-1">
@@ -350,18 +314,17 @@ function Shell() {
         </div>
       </div>
       <nav className="mb-bottom-nav" aria-label="主导航">
-        {NAV.map((item) => {
+        {[...NAV, ...NAV_BOTTOM].map((item) => {
           const Icon = item.icon;
           const active = page === item.id;
           return (
             <button key={item.id} onClick={() => goPage(item.id)} aria-label={item.label} title={item.label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
-              <span className="mb-bottom-pill"><Icon className="size-5" /></span>
+              <span className="mb-bottom-pill"><Icon className="size-5" /></span><span>{item.label}</span>
             </button>
           );
         })}
       </nav>
       <StatusBar onNavigate={goPage} />
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onNavigate={goPage} />
       <Toaster />
     </div>
   );

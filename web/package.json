@@ -4,7 +4,6 @@
     "@tailwindcss/vite": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "cmdk": "^1.1.1",
     "lucide-react": "^1.89.0",
     "motion": "^15.0.1",
     "react": "^19.0.0",
@@ -44,5 +43,5 @@
     "geometry": "node scripts/geometry.mjs"
   },
   "type": "module",
-  "version": "0.4.19"
+  "version": "0.4.20"
 }

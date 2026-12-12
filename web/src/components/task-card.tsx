@@ -4,7 +4,7 @@ import { CheckIcon, ChevronDownIcon,
 import { controlTask, type ActivityEvent, type TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { blockedText, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
+import { BlockedCard, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
 import { ControlBar } from "@/components/task-controls";
 import { Button } from "@/components/ui/button";
 
@@ -75,7 +75,6 @@ export function TaskCard({
     setManual(next);
     try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, next); } catch { /* ignore */ }
   };
-  const currentStep = task.plan.find((x) => x.status === "in_progress");
   const doneSteps = task.plan.filter((x) => x.status === "done");
   const restSteps = task.plan.filter((x) => x.status !== "done");
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
@@ -133,20 +132,12 @@ export function TaskCard({
           aria-expanded={false}
           className="flex shrink-0 flex-col gap-1 px-1 py-1 text-left"
         >
-          <span className="flex w-full items-center gap-3">
+          <span className="flex w-full items-center gap-2 border-y py-2">
             <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm font-semibold">
-                {currentStep?.title ?? (finished ? statusWord : task.doing || projectName)}
-              </span>
-              <span className="block truncate text-xs text-muted-foreground">{projectName}</span>
-            </span>
-            {task.plan.length > 0 && (
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {doneCount}/{task.plan.length} 步
-              </span>
-            )}
-            <span className="mb-plan-elapsed shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
+            <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
+            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{finished || task.status !== "running" ? statusWord : projectName}</span>
+            <span className="shrink-0 text-xs text-muted-foreground">计划</span>
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           </span>
         </button>
@@ -154,13 +145,14 @@ export function TaskCard({
         <div className="flex shrink-0 flex-col gap-1 border-b pb-2">
           <div className="flex items-center gap-2">
             <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
-            <span className="shrink-0 text-sm text-muted-foreground tabular-nums">已处理 {elapsedWord}</span>
-            <span className="min-w-0 flex-1 truncate text-sm text-foreground/70">{projectName}</span>
+            <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
+            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{task.status === "running" ? projectName : statusWord}</span>
             <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
               {task.status === "running" && `最后活动 ${timeAgo(task.last_activity_at)}`}
               {task.waiting && `等待中：${task.waiting}`}
             </span>
-            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步</span>}
+            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            <span className="shrink-0 text-xs text-muted-foreground">计划</span>
             <Button variant="ghost" size="icon-sm" onClick={toggleCollapsed} title="折叠计划" aria-label="折叠计划" aria-expanded={true} className="shrink-0 text-muted-foreground">
               <ChevronUpIcon className="size-4" />
             </Button>
@@ -207,32 +199,45 @@ export function TaskCard({
             {stream.length === 0 && (
               <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
             )}
-            {stream.map((item) => {
+            {stream.map((item, itemIndex) => {
               switch (item.kind) {
-                case "narration":
+                case "narration": {
+                  const detail = item.detail && item.detail !== item.text && item.detail !== "task started" && !item.text.includes(item.detail)
+                    ? item.detail
+                    : "";
+                  const isSummary = task.status === "done" && itemIndex === stream.length - 1;
+                  if (isSummary) {
+                    return (
+                      <div key={item.key} className="my-3 rounded-xl bg-card px-4 py-3 shadow-card">
+                        <div className="flex items-center gap-2 text-sm font-semibold">
+                          <CheckIcon className="size-4 shrink-0 text-ok" />
+                          全部完成
+                        </div>
+                        <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                          {item.text}
+                          {detail && <span> {detail}</span>}
+                        </p>
+                      </div>
+                    );
+                  }
                   return (
-                    <div key={item.key} className="py-1">
-                      <p className="text-sm leading-relaxed">{item.text}</p>
-                      {item.detail && item.detail !== item.text && (
-                        <p className="text-xs leading-relaxed text-muted-foreground">目的：{item.detail}</p>
-                      )}
-                    </div>
+                    <p key={item.key} className="py-1 text-sm leading-relaxed">
+                      {item.text}
+                      {detail && <span className="text-muted-foreground"> {detail}</span>}
+                    </p>
                   );
+                }
                 case "directive":
                   return (
-                    <p key={item.key} className="py-1 text-sm">
-                      <span className="mr-2 rounded-md bg-warn-bg px-2 py-1 text-xs">你的指令</span>
+                    <div key={item.key} className="my-2 rounded-r-xl border-l-4 border-warn bg-warn-bg/50 px-3 py-2 text-sm">
+                      <span className="mr-2 text-xs font-semibold text-warn">你的指令</span>
                       {item.text}
-                    </p>
+                    </div>
                   );
                 case "blocked":
-                  return (
-                    <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-sm">
-                      {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
-                    </p>
-                  );
+                  return <BlockedCard key={item.key} taskId={task.id} e={item.e} count={item.count} />;
                 case "group":
-                  return <GroupLine key={item.key} category={item.category} events={item.events} />;
+                  return <GroupLine key={item.key} category={item.category} events={item.events} now={now} />;
               }
             })}
           </div>

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
+import { AlertTriangleIcon, ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
 import { controlTask, getTaskChanges, retryCheckpoint, undoTask, type ActivityEvent, type TaskChange, type TaskInfo } from "@/lib/api";
 import { formatBytes, timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -32,15 +32,6 @@ export function elapsed(task: TaskInfo, toMs: number): string {
   return `${Math.floor(min / 60)} 小时 ${min % 60} 分`;
 }
 
-const SUMMARY: Record<string, (n: number) => string> = {
-  read: (n) => `已探索 ${n} 个文件`,
-  search: (n) => `已搜索 ${n} 次`,
-  write: (n) => `已写入 ${n} 个文件`,
-  command: (n) => `已运行 ${n} 条命令`,
-  other: (n) => `已调用 ${n} 个工具`,
-  action: (n) => `已做 ${n} 个动作`,
-};
-
 const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
   read: EyeIcon,
   search: SearchIcon,
@@ -49,6 +40,46 @@ const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
   other: WrenchIcon,
   action: WrenchIcon,
 };
+
+function shortObject(e: ActivityEvent): string {
+  const target = (e.target || "").trim();
+  if (!target) return "未命名对象";
+  if (e.category === "action" || e.category === "command" || e.category === "search") return target;
+  const parts = target.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] || target;
+}
+
+function eventLabel(e: ActivityEvent): string {
+  const object = shortObject(e);
+  if (e.category === "action") return object;
+  if (e.category === "command") return `${e.status === "running" ? "正在运行" : "已运行"} ${object}`;
+  if (e.category === "read") return e.tool === "list" ? `已列出目录 ${object}` : `已读取 ${object}`;
+  if (e.category === "search") return `已搜索 ${object}`;
+  if (e.category === "write") return e.tool === "mkdir" ? `已建目录 ${object}` : `已编辑 ${object}`;
+  return `已调用 ${TOOL_CN[e.tool] ?? e.tool}${object ? ` ${object}` : ""}`;
+}
+
+function groupLabel(category: string, events: ActivityEvent[]): string {
+  if (events.length === 1) return eventLabel(events[0]);
+  const objects = [...new Set(events.map(shortObject))];
+  const preview = objects.slice(0, 2).join("、");
+  const more = objects.length > 2 ? "…" : "";
+  if (category === "read") return `已探索 ${events.length} 个文件 · ${preview}${more}`;
+  if (category === "search") return `已搜索 ${events.length} 次 · ${preview}${more}`;
+  if (category === "write") return `已编辑 ${events.length} 个文件 · ${preview}${more}`;
+  if (category === "command") {
+    const running = events.some((e) => e.status === "running");
+    return `${running ? "正在运行" : "已运行"} ${events.length} 条命令 · ${preview}${more}`;
+  }
+  if (category === "action") return `${preview}${more} · 等 ${events.length} 个动作`;
+  return `已调用 ${events.length} 个工具 · ${preview}${more}`;
+}
+
+function durationWord(ms: number): string {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec} 秒`;
+  return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
+}
 
 type StreamItem =
   | { kind: "narration"; key: string; text: string; detail?: string; at: string }
@@ -88,17 +119,16 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
 function EventDetail({ e }: { e: ActivityEvent }) {
   return (
     <div className="py-1">
-      <div className="flex items-center gap-2 text-sm">
+      <div className="flex items-start gap-2 text-sm">
         <span
           className={cn(
-            "size-1.5 shrink-0 rounded-full",
+            "mt-2 size-1.5 shrink-0 rounded-full",
             e.status === "ok" ? "bg-ok" : e.status === "running" ? "bg-primary animate-pulse" : "bg-bad",
           )}
         />
         <span className="min-w-0 flex-1 text-xs break-all text-muted-foreground" title={e.detail || e.target}>
-          <span className="font-medium text-foreground/70">{TOOL_CN[e.tool] ?? e.tool}</span>{" "}
-          <span className="font-mono">{e.target}</span>
-          {e.detail ? ` · ${e.detail}` : ""}
+          <span className="font-medium text-foreground/80">{eventLabel(e)}</span>
+          {e.detail && e.detail !== e.target ? <span> · {e.detail}</span> : null}
         </span>
         {(e.lines_added || e.lines_removed) ? (
           <span className="shrink-0 text-xs tabular-nums">
@@ -107,10 +137,11 @@ function EventDetail({ e }: { e: ActivityEvent }) {
           </span>
         ) : null}
         {(e.bytes ?? 0) > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes!)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes! / (e.duration_ms / 1000))}/s` : ""}</span>}
+        {e.duration_ms > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{durationWord(e.duration_ms)}</span>}
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
       {e.output && (
-        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-lg bg-terminal p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-terminal-foreground">
           {e.output}
         </pre>
       )}
@@ -118,27 +149,34 @@ function EventDetail({ e }: { e: ActivityEvent }) {
   );
 }
 
-export function GroupLine({ category, events }: { category: string; events: ActivityEvent[] }) {
-  const runningCmd = category === "command" && events.some((e) => e.status === "running");
-  const [open, setOpen] = useState(true); // detailed by default, click to fold
-  const shown = open || runningCmd;
-  const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
+export function GroupLine({ category, events, now }: { category: string; events: ActivityEvent[]; now?: number }) {
   const running = events.some((e) => e.status === "running");
-  const totalBytes = events.reduce((s, e) => s + (e.bytes ?? 0), 0);
-  const totalMs = events.reduce((s, e) => s + (e.duration_ms ?? 0), 0);
-  const label = running && category === "command"
-    ? `正在运行命令…`
-    : (SUMMARY[category] ?? SUMMARY.other)(events.length);
+  const hasError = events.some((e) => e.status === "error");
+  const [open, setOpen] = useState(running || hasError);
+  const shown = open || running;
+  const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
+  const totalBytes = events.reduce((sum, e) => sum + (e.bytes ?? 0), 0);
+  const totalMs = events.reduce((sum, e) => sum + (e.duration_ms ?? 0), 0);
+  const added = events.reduce((sum, e) => sum + (e.lines_added ?? 0), 0);
+  const removed = events.reduce((sum, e) => sum + (e.lines_removed ?? 0), 0);
+  const runningSince = running ? Math.min(...events.filter((e) => e.status === "running").map((e) => new Date(e.at).getTime())) : 0;
+  const runningMs = running && now ? Math.max(0, now - runningSince) : 0;
   return (
     <div>
       <button
-        className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-sm text-muted-foreground hover:bg-muted/50"
+        className="flex w-full items-start gap-2 rounded-md px-1 py-1 text-left text-sm text-muted-foreground hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
+        aria-expanded={shown}
       >
-        <Icon className="size-3.5 shrink-0" />
-        <span className={cn(running && "text-foreground")}>{label}</span>
-        {totalBytes > 0 && <span className="text-xs tabular-nums text-muted-foreground">传输 {formatBytes(totalBytes)}{totalMs > 0 ? ` · ${formatBytes(totalBytes / (totalMs / 1000))}/s` : ""}{running ? " · 传输中" : ""}</span>}
-        <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
+        <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse text-primary")} />
+        <span className={cn("min-w-0 flex-1 break-all", running && "font-medium text-foreground")}>{groupLabel(category, events)}</span>
+        {(added > 0 || removed > 0) && (
+          <span className="shrink-0 text-xs tabular-nums"><span className="text-ok">+{added}</span> <span className="text-bad">-{removed}</span></span>
+        )}
+        {runningMs > 0 && <span className="shrink-0 text-xs tabular-nums text-primary">已运行 {durationWord(runningMs)}</span>}
+        {!running && category === "command" && totalMs > 0 && <span className="shrink-0 text-xs tabular-nums">{durationWord(totalMs)}</span>}
+        {totalBytes > 0 && <span className="shrink-0 text-xs tabular-nums">{formatBytes(totalBytes)}{running ? " · 传输中" : ""}</span>}
+        <ChevronRightIcon className={cn("mt-1 size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
       </button>
       {shown && (
         <div className="ml-2 border-l pl-3">
@@ -173,6 +211,51 @@ export function blockedText(e: ActivityEvent): string {
   return `已拦下${what}：${why}。`;
 }
 
+export function BlockedCard({ taskId, e, count }: { taskId: string; e: ActivityEvent; count: number }) {
+  const [dismissed, setDismissed] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (dismissed) return null;
+  const what = TOOL_CN[e.tool] ?? "一次操作";
+  return (
+    <div role="alert" className="my-2 rounded-xl border border-warn/50 border-l-4 bg-card px-4 py-3 shadow-sm">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <AlertTriangleIcon className="size-4 shrink-0 text-warn" />
+        已拦下：{what}
+        {count > 1 && <span className="text-xs font-normal text-muted-foreground">重复 {count} 次，已合并</span>}
+      </div>
+      <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+        {blockedText(e).replace(`已拦下${what}：`, "")}这次没有执行，不是程序出错。补齐规则后可以让它重试。
+      </p>
+      {sent ? (
+        <p className="mt-2 text-xs font-medium text-ok">已通知它按规则补齐后重试。</p>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            className="rounded-full"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await controlTask(taskId, "directive", "刚才被拦的操作已确认，请按规则补齐后重试。");
+                setSent(true);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            通知它重试
+          </Button>
+          <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => setDismissed(true)}>
+            保持拦截
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function splitDiff(diff: string): { path: string; body: string }[] {
   if (!diff) return [];
   const parts = diff.split(/(?=^diff --git )/m).filter(Boolean);
@@ -186,7 +269,7 @@ export function Changes({ task }: { task: TaskInfo }) {
   const confirm = useConfirm();
   const [changes, setChanges] = useState<TaskChange[] | null>(null);
   const [diff, setDiff] = useState("");
-  const [open, setOpen] = useState(true); // detailed by default, click to fold
+  const [open, setOpen] = useState(false);
   const [openFile, setOpenFile] = useState<string>("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
