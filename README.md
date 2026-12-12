@@ -3,7 +3,7 @@
 > **项目定位（2026-12-12 定）：只为作者本人个人服务。** 这是作者自用的
 > 个人工具，不面向公众、不做推广、不承诺对他人可用或提供支持。仓库保持
 > 公开仅为了让作者自己的新 Muse 账号能读取接入文档（ONBOARDING.md），
-> 不是发布渠道。
+> 发行包（Releases）只供作者自己的其他电脑安装。
 
 把作者的 Muse 连到他 Windows 电脑的桌面程序。核心三件事：**看得见**
 （Muse 在干什么、哪一步、改了什么）、**连得稳**（断了自动恢复）、
@@ -30,13 +30,26 @@
   搜索、命令执行都过授权目录硬边界。
 - **原生窗口**：MyGo 壳，双击打开，关窗藏托盘，单实例。
 
-## 快速开始
+## 下载安装（另一台电脑装这套）
+
+1. 打开 [Releases](https://github.com/ASTACLE/MuseBridge/releases)，
+   下载最新版 `MuseBridge-vX.Y.Z-windows-amd64.zip`（可对照
+   `SHA256SUMS.txt` 校验完整性）。
+2. 解压到一个固定文件夹（例如 `D:\Workspace\Muse\MuseBridge`），
+   不要在压缩包里直接运行。包里已带 1MCP，不用另装 Go/Node。
+3. 双击 `musebridge.exe`。窗口打不开先装 Microsoft Edge WebView2
+   Runtime。exe 未做代码签名，Windows 可能提示未知发布者，确认是
+   本仓库下载的包后点「更多信息 → 仍要运行」。
+4. 数据（账号、任务、日志）在 `%AppData%\MuseBridge\`，升级时
+   下载新版解压覆盖 exe 即可，数据不丢；覆盖前先从托盘退出旧版。
+5. 接新 Muse 账号：账号页点「添加账号」，把一句话粘贴给它，
+   它读 [ONBOARDING.md](ONBOARDING.md) 照做，你点两次允许即可。
+
+## 从源码构建（开发）
 
 1. 装好 Go、Node.js、pnpm（版本见 `docs/setup.md`），并准备好 1MCP。
 2. `scripts/build.ps1`：装前端依赖、构建前端、编出 `musebridge.exe`。
 3. 双击 `musebridge.exe`。日志在 `%AppData%\MuseBridge\musebridge.log`。
-4. 接新 Muse 账号：账号页点「添加账号」，把一句话粘贴给它，
-   它读 [ONBOARDING.md](ONBOARDING.md) 照做，你点两次允许即可。
 
 开发时用 `scripts/dev.ps1`：前端开发服务 + Go 后端。
 

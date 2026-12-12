@@ -92,14 +92,34 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $version = $env:GITHUB_REF_NAME
           $zip = "MuseBridge-$version-windows-amd64.zip"
+          # Release notes: this version's CHANGELOG section plus
+          # download/install steps, so the release page alone is
+          # enough to install on another PC (auto-generated notes
+          # were effectively empty).
+          $changelog = Get-Content CHANGELOG.md -Raw
+          $pattern = "(?ms)^## $([regex]::Escape($version)).*?(?=^## |\z)"
+          $m = [regex]::Match($changelog, $pattern)
+          $section = if ($m.Success) { $m.Value.Trim() } else { "## $version" }
+          $notes = @"
+          $section
+
+          ## 下载安装
+
+          1. 下载 ``$zip``（可对照 ``SHA256SUMS.txt`` 校验完整性）。
+          2. 解压到一个固定文件夹，不要在压缩包里直接运行。包里已带 1MCP，不用另装 Go/Node。
+          3. 双击 ``musebridge.exe``。窗口打不开先装 Microsoft Edge WebView2 Runtime。exe 未做代码签名，Windows 可能提示未知发布者，确认是本仓库下载的包后点「更多信息 → 仍要运行」。
+          4. 数据在 ``%AppData%\MuseBridge\``，升级时下载新版解压覆盖 exe 即可（覆盖前先从托盘退出旧版），数据不丢。
+          "@
+          Set-Content release-notes.md $notes -Encoding utf8
           # Re-running a tag updates the assets instead of failing
           # on "release already exists".
           gh release view $version *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $version $zip SHA256SUMS.txt --clobber
+            gh release edit $version --notes-file release-notes.md
           } else {
             gh release create $version $zip SHA256SUMS.txt `
               --title "MuseBridge $version" `
-              --generate-notes
+              --notes-file release-notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw "gh release failed ($LASTEXITCODE)" }
