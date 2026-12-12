@@ -54,7 +54,7 @@ const NAV: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "access", label: "接入配置", icon: KeyRoundIcon },
 ];
 
-const NAV_BOTTOM: { id: Page; label: string; icon: LucideIcon }[] = [
+const NAV_TOP: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "logs", label: "日志", icon: ScrollTextIcon },
   { id: "settings", label: "设置", icon: SettingsIcon },
 ];
@@ -253,7 +253,18 @@ function Shell() {
             </span>
           )}
         </div>
-        <div className="app-no-drag flex items-center px-1">
+        <div className="app-no-drag flex items-center gap-1 px-1">
+          <div className="mb-top-actions items-center gap-1">
+          {NAV_TOP.map((item) => {
+            const Icon = item.icon;
+            const active = page === item.id;
+            return (
+              <button key={item.id} onClick={() => goPage(item.id)} title={item.label} aria-label={item.label} aria-current={active ? "page" : undefined} className={cn("flex size-8 shrink-0 items-center justify-center rounded-md transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+                <Icon className="size-4" />
+              </button>
+            );
+          })}
+          </div>
           <ThemeToggle />
         </div>
         <WindowControls />
@@ -274,7 +285,7 @@ function Shell() {
           </nav>
           <div className="flex-1" />
           <nav className="flex flex-col gap-1">
-            {NAV_BOTTOM.map((item) => (
+            {NAV_TOP.map((item) => (
               <NavButton
                 key={item.id}
                 item={item}
@@ -314,7 +325,7 @@ function Shell() {
         </div>
       </div>
       <nav className="mb-bottom-nav" aria-label="主导航">
-        {[...NAV, ...NAV_BOTTOM].map((item) => {
+        {NAV.map((item) => {
           const Icon = item.icon;
           const active = page === item.id;
           return (

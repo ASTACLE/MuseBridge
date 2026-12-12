@@ -246,12 +246,14 @@
    title bar). Page-level narrow rules live with each page
    (Tailwind md: variants), no global element overrides. */
 .mb-bottom-nav{display:none}
+.mb-top-actions{display:none}
 @media (max-width:768px){
   html,body,#root{width:100%;max-width:100vw;overflow-x:hidden}
   body{font-size:15px}
   *{scrollbar-width:none}
   *::-webkit-scrollbar{width:0;height:0}
   .mb-sidebar,.mb-drawer-btn,.mb-brand{display:none}
+  .mb-top-actions{display:flex}
   .mb-content-wrap{padding:0;min-width:0;max-width:100vw}
   .mb-content-wrap>div{border-radius:0;border:0;box-shadow:none;min-width:0;max-width:100vw}
   main{min-width:0;max-width:100vw}

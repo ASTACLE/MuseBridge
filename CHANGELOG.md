@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.31（2026-12-13）
+- 窄框导航按小文纠正：日志、设置放回顶栏两个独立按钮不折叠，底栏恢复原来的五个入口（任务/仪表盘/账号/工具/接入配置）；几何断言同步校验顶栏两按钮与底栏五入口
+
+## v0.4.30（2026-12-13）
+- 放行 Link 网段访问本地接口，手机经大阪节点看 MuseBridge
+
 ## v0.4.29（2026-12-13）
 - 接口错误格式统一：117 处纯文本 http.Error 与全部 JSON 错误统一为 {"error": 人话, "code": 稳定代码} 形状，writeJSON 自动注入 code（bad_request/forbidden/not_found/conflict/rate_limited/internal_error 等），客户端按 code 判断不再猜文案；前端 errorMessage 统一解析，界面错误文案不变；新增错误形状守门测试
 
