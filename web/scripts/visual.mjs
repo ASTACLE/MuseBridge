@@ -1,0 +1,292 @@
+// Visual regression (DESIGN.md layer 3). Zero new dependencies:
+// drives a system Chromium/Edge over CDP with Node built-ins only.
+// Serves web/dist, mocks /local/v1/* with fixed data, freezes the
+// clock, and screenshots every page x {wide-light, narrow-light,
+// wide-dark}. Baselines: web/tests/visual/baselines/*.png
+//   npm run visual          compare (fail on >0.1% differing pixels)
+//   npm run visual:update   rewrite baselines (review the diff first)
+// Chrome discovery: $MB_CHROME, Playwright cache, Edge/Chrome paths.
+import { spawn } from "node:child_process";
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { inflateSync } from "node:zlib";
+import { fileURLToPath } from "node:url";
+
+const webDir = fileURLToPath(new URL("..", import.meta.url));
+const dist = join(webDir, "dist");
+const baseDir = join(webDir, "tests", "visual", "baselines");
+const outDir = join(webDir, "tests", "visual", "output");
+const update = process.argv.includes("--update");
+if (!existsSync(join(dist, "index.html"))) {
+  console.error("visual: web/dist missing, run npm run build first");
+  process.exit(2);
+}
+
+// ---------- deterministic mock data (no real addresses/tokens) ----------
+const NOW = Date.parse("2026-12-13T10:00:00+08:00");
+const iso = (minAgo) => new Date(NOW - minAgo * 60000).toISOString();
+const task = {
+  id: "t-demo", token_id: "tok-demo", project: "示例项目",
+  workspace: "D:\\Workspace\\Demo", current_step: 1,
+  plan: [
+    { title: "核查现状", status: "done" },
+    { title: "落地改动", status: "in_progress" },
+    { title: "验证交付", status: "pending" },
+  ],
+  doing: "正在落地改动", purpose: "视觉回归示例任务", status: "running",
+  started_at: iso(12), last_report_at: iso(1), last_activity_at: iso(1),
+};
+const mocks = {
+  "/local/v1/connection": {
+    gateway_addr: "127.0.0.1:18080", version: "v0.0.0-visual",
+    api_version: "1", data_dir: "D:\\Workspace\\Demo\\data",
+    roots: ["D:\\Workspace\\Demo"],
+    mcp: { endpoint: "http://127.0.0.1:3050", reachable: true, tools: 42 },
+  },
+  "/local/v1/activity": {
+    mode: "standard", report_ttl_min: 30, version: 1, bytes_last_min: 2048,
+    reports: [{ token_id: "tok-demo", project: "示例项目", progress: 50, doing: "正在落地改动", purpose: "视觉回归", at: iso(1) }],
+    tasks: [task],
+    events: [
+      { id: 1, at: iso(3), token_id: "tok-demo", tool: "read", target: "DESIGN.md", duration_ms: 40, status: "ok", task_id: "t-demo", category: "read" },
+      { id: 2, at: iso(2), token_id: "tok-demo", tool: "write", target: "web/src/index.css", duration_ms: 80, status: "ok", task_id: "t-demo", category: "write", lines_added: 3, lines_removed: 1 },
+      { id: 3, at: iso(1), token_id: "tok-demo", tool: "exec", target: "npm run build", duration_ms: 900, status: "ok", task_id: "t-demo", category: "exec" },
+    ],
+  },
+  "/local/v1/tokens": { tokens: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], status: "active", created_at: iso(1440), updated_at: iso(5) }] },
+  "/local/v1/accounts": {
+    workspace: "D:\\Workspace\\Demo", pending: [],
+    accounts: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], state: "online", running_tasks: 1, last_activity: iso(5), current_task: "示例项目", device: "示例设备", has_access_key: true }],
+  },
+  "/local/v1/market": {
+    connected: true, total: 42, exposed: 40,
+    groups: [
+      { id: "files", name: "文件", description: "读写授权目录里的文件", icon: "folder", category: "基础", enabled: true, status: "ok", tools: [{ name: "read", description: "读文件", enabled: true }, { name: "write", description: "写文件", enabled: true }] },
+      { id: "desktop", name: "桌面控制", description: "看屏幕、点鼠标、敲键盘", icon: "monitor", category: "基础", enabled: true, status: "ok", tools: [{ name: "snapshot", description: "看屏幕", enabled: true }] },
+    ],
+  },
+  "/local/v1/github-sync": { logged_in: true, phase: "idle", message: "", repo: "demo/musebridge", last_sync_at: iso(60), last_sync_result: "ok", mirror_ready: true },
+  "/local/v1/tools": { gateway: [{ name: "report", tier: "allow" }], total: 42, groups: { files: 2 }, tools: [{ name: "read", group: "files" }] },
+  "/local/v1/jobs": { version: 1, jobs: [{ job_id: "job-1", token_id: "tok-demo", mode: "standard", program: "npm", args: ["run", "build"], command: "npm run build", cwd: "D:\\Workspace\\Demo", root: "D:\\Workspace\\Demo", timeout_sec: 120, status: "done", created_at: iso(4), output: "build ok", exit_code: 0, launcher_error: false }] },
+  "/local/v1/logs": { count: 3, entries: [
+    { time: iso(3), token_id: "tok-demo", op: "read", detail: "DESIGN.md", result: "ok" },
+    { time: iso(2), token_id: "tok-demo", op: "write", detail: "web/src/index.css", result: "ok" },
+    { time: iso(1), token_id: "tok-demo", op: "exec", detail: "npm run build", result: "ok" },
+  ] },
+  "/local/v1/onboard/status": {
+    done: true, autostart: false, roots: ["D:\\Workspace\\Demo"],
+    easytier: { addr: "10.0.0.1:18080", listening: true, paused: false },
+    gateway_url: "http://127.0.0.1:18080",
+    tailscale: { installed: true, running: true, dns_name: "demo.example", serve_gateway: true, serve_mcp: true },
+    mcp: { reachable: true, tools: 42 },
+  },
+  "/local/v1/elevated": { requests: [] },
+  "/local/v1/settings": { mode: "standard", tiers: {}, repo_url: "", auto_continue: false },
+  "/local/v1/workspaces": { folders: ["Demo"], recent: [] },
+};
+
+// ---------- static server for dist ----------
+const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2" };
+const server = createServer((req, res) => {
+  const path = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let file = join(dist, path === "/" ? "index.html" : path);
+  if (!existsSync(file) || !file.startsWith(dist)) file = join(dist, "index.html");
+  res.writeHead(200, { "content-type": MIME[extname(file)] || "application/octet-stream" });
+  res.end(readFileSync(file));
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const origin = `http://127.0.0.1:${server.address().port}`;
+
+// ---------- find + launch chromium ----------
+function findChrome() {
+  if (process.env.MB_CHROME && existsSync(process.env.MB_CHROME)) return process.env.MB_CHROME;
+  const cache = join(homedir(), ".cache", "ms-playwright");
+  if (existsSync(cache)) {
+    for (const d of readdirSync(cache).sort().reverse()) {
+      for (const rel of ["chrome-linux64/chrome", "chrome-headless-shell-linux64/chrome-headless-shell", "chrome-win/chrome.exe", "chrome-mac/Chromium.app/Contents/MacOS/Chromium"]) {
+        const p = join(cache, d, rel);
+        if (existsSync(p)) return p;
+      }
+    }
+  }
+  const fixed = [
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome",
+  ];
+  return fixed.find((p) => existsSync(p)) || null;
+}
+const chrome = findChrome();
+if (!chrome) { console.error("visual: no Chromium/Edge found, set MB_CHROME"); process.exit(2); }
+const profile = join(tmpdir(), `mb-visual-${process.pid}`);
+const proc = spawn(chrome, [
+  "--headless=new", "--disable-gpu", "--no-sandbox", "--hide-scrollbars",
+  "--force-device-scale-factor=1", `--user-data-dir=${profile}`,
+  "--remote-debugging-port=0", "about:blank",
+], { stdio: ["ignore", "pipe", "pipe"] });
+const wsUrl = await new Promise((resolve, reject) => {
+  let buf = "";
+  proc.stderr.on("data", (d) => {
+    buf += d;
+    const m = buf.match(/DevTools listening on (ws:\/\/\S+)/);
+    if (m) resolve(m[1]);
+  });
+  proc.on("exit", () => reject(new Error("chromium exited early: " + buf.slice(-400))));
+  setTimeout(() => reject(new Error("chromium start timeout")), 20000);
+});
+
+// ---------- minimal CDP client ----------
+const ws = new WebSocket(wsUrl);
+await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+let seq = 0;
+const pending = new Map();
+const listeners = [];
+ws.addEventListener("message", (ev) => {
+  const msg = JSON.parse(ev.data);
+  if (msg.id && pending.has(msg.id)) {
+    const { resolve, reject } = pending.get(msg.id);
+    pending.delete(msg.id);
+    msg.error ? reject(new Error(msg.error.message)) : resolve(msg.result);
+  } else listeners.forEach((fn) => fn(msg));
+});
+const send = (method, params = {}, sessionId) =>
+  new Promise((resolve, reject) => {
+    const id = ++seq;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+const page = (method, params) => send(method, params, sessionId);
+await page("Page.enable");
+await page("Fetch.enable", { patterns: [{ urlPattern: "*/local/v1/*" }] });
+listeners.push(async (msg) => {
+  if (msg.method !== "Fetch.requestPaused") return;
+  const { requestId, request } = msg.params;
+  const path = new URL(request.url).pathname;
+  const body = Buffer.from(JSON.stringify(mocks[path] ?? {})).toString("base64");
+  await page("Fetch.fulfillRequest", {
+    requestId, responseCode: 200,
+    responseHeaders: [{ name: "content-type", value: "application/json" }],
+    body,
+  }).catch(() => {});
+});
+
+// ---------- PNG decode + diff (8-bit RGB/RGBA) ----------
+function decodePng(buf) {
+  let off = 8, w = 0, h = 0, colorType = 6;
+  const idat = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString("ascii", off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    if (type === "IHDR") { w = data.readUInt32BE(0); h = data.readUInt32BE(4); colorType = data[9]; }
+    if (type === "IDAT") idat.push(data);
+    off += 12 + len;
+  }
+  const ch = colorType === 6 ? 4 : 3;
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = w * ch;
+  const px = Buffer.alloc(h * stride);
+  for (let y = 0; y < h; y++) {
+    const filter = raw[y * (stride + 1)];
+    const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    const prev = y ? px.subarray((y - 1) * stride, y * stride) : null;
+    const out = px.subarray(y * stride, (y + 1) * stride);
+    for (let x = 0; x < stride; x++) {
+      const a = x >= ch ? out[x - ch] : 0;
+      const b = prev ? prev[x] : 0;
+      const c = prev && x >= ch ? prev[x - ch] : 0;
+      let v = row[x];
+      if (filter === 1) v += a;
+      else if (filter === 2) v += b;
+      else if (filter === 3) v += (a + b) >> 1;
+      else if (filter === 4) {
+        const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+        v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      }
+      out[x] = v & 0xff;
+    }
+  }
+  return { w, h, ch, px };
+}
+function diffRatio(a, b) {
+  if (a.w !== b.w || a.h !== b.h) return 1;
+  let diff = 0;
+  const total = a.w * a.h;
+  for (let i = 0; i < total; i++) {
+    const ai = i * a.ch, bi = i * b.ch;
+    if (Math.abs(a.px[ai] - b.px[bi]) > 16 ||
+        Math.abs(a.px[ai + 1] - b.px[bi + 1]) > 16 ||
+        Math.abs(a.px[ai + 2] - b.px[bi + 2]) > 16) diff++;
+  }
+  return diff / total;
+}
+
+// ---------- capture ----------
+const PAGES = ["tasks", "dashboard", "accounts", "tools", "access", "logs", "settings"];
+const VARIANTS = [
+  { name: "wide-light", width: 1280, height: 800, theme: "light" },
+  { name: "narrow-light", width: 390, height: 844, theme: "light" },
+  { name: "wide-dark", width: 1280, height: 800, theme: "dark" },
+];
+mkdirSync(baseDir, { recursive: true });
+mkdirSync(outDir, { recursive: true });
+let failures = 0;
+await page("Page.addScriptToEvaluateOnNewDocument", {
+  source: `localStorage.setItem("musebridge-ui-theme", "system");
+    const __now = ${NOW}; Date.now = () => __now;`,
+});
+for (const v of VARIANTS) {
+  await page("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: v.theme }],
+  });
+  await page("Emulation.setDeviceMetricsOverride", {
+    width: v.width, height: v.height, deviceScaleFactor: 1, mobile: v.width < 768,
+  });
+  for (const p of PAGES) {
+    const name = `${p}-${v.name}.png`;
+    const loaded = new Promise((r) => {
+      const fn = (msg) => { if (msg.method === "Page.loadEventFired") { listeners.splice(listeners.indexOf(fn), 1); r(); } };
+      listeners.push(fn);
+      setTimeout(r, 8000);
+    });
+    await page("Page.navigate", { url: `${origin}/?v=${v.name}-${p}#${p}` });
+    await loaded;
+    await new Promise((r) => setTimeout(r, 900)); // lazy page + mock fetch + page transition
+    await page("Runtime.evaluate", {
+      expression: `(() => { const s = document.createElement("style");
+        s.textContent = "*{animation:none!important;transition:none!important;caret-color:transparent!important}";
+        document.head.appendChild(s); })()`,
+    });
+    await new Promise((r) => setTimeout(r, 120));
+    const shot = await page("Page.captureScreenshot", { format: "png" });
+    const png = Buffer.from(shot.data, "base64");
+    const basePath = join(baseDir, name);
+    if (update) {
+      writeFileSync(basePath, png);
+      console.log(`visual UPDATE ${name}`);
+    } else if (!existsSync(basePath)) {
+      writeFileSync(join(outDir, name), png);
+      console.log(`visual MISSING baseline ${name} (run visual:update)`);
+      failures++;
+    } else {
+      const ratio = diffRatio(decodePng(readFileSync(basePath)), decodePng(png));
+      if (ratio > 0.001) {
+        writeFileSync(join(outDir, name), png);
+        console.log(`visual DIFF ${name} ${(ratio * 100).toFixed(2)}% pixels differ -> tests/visual/output/${name}`);
+        failures++;
+      } else {
+        console.log(`visual OK ${name} (${(ratio * 100).toFixed(3)}%)`);
+      }
+    }
+  }
+}
+ws.close();
+proc.kill();
+server.close();
+if (failures) { console.error(`visual FAILED, ${failures} page(s)`); process.exit(1); }
+console.log(update ? "visual baselines updated" : "visual OK");

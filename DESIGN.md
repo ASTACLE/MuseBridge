@@ -72,3 +72,27 @@ Input/Dialog…）和 cva 变体；className 只管布局，不覆盖组件的
 - `components/ui/sonner.tsx` 的 `!` 前缀类：压第三方 toast 样式。
 - `focus-visible:ring-[3px]`：shadcn 焦点环原样。
 - 窗口按钮 `w-[46px]`、开关圆点定位：系统几何尺寸。
+- 遮罩走 `scrim` token（`bg-scrim/50`），不用 `bg-black`；
+  彩色底上的白字走 `text-primary-foreground`，不用 `text-white`。
+- 大间距缩进/留白（`pl-12` 对齐头像、`pb-24` 躲底部导航等）
+  和原生 `<button>` 存量（图标钮/列表行/菜单行）在
+  `web/scripts/design-baseline.json` 逐条登记理由，数量只许减不许增；
+  任意值工具类只许基线白名单里的几何尺寸。
+
+## 守门三层
+
+1. 设计系统：本文件 + `web/src/index.css` token（颜色语义 token
+   明暗两套、字阶五档、间距 4 倍数、圆角五档、阴影三档、
+   动效 150/200 + `--ease-standard`，`--spacing` 锁 0.25rem）。
+2. lint 守门：`npm run check:design`（构建第一步，违规构建失败）。
+   拦 `!important`/`!` 前缀类、原始色板与任意色值、任意字号、
+   阶梯外字号/字重/间距/圆角/阴影/时长/曲线、白名单外任意值、
+   超基线的原生 `<button>`。
+3. 视觉回归：`npm run visual`（先 `npm run build`）。零新依赖，
+   用系统 Chromium/Edge 走 CDP，mock 本地接口+冻时钟，
+   七页（任务/仪表盘/账号/工具/接入/日志/设置）×
+   宽浅/窄浅/宽暗共 21 张，与
+   `web/tests/visual/baselines/` 基准逐像素比对，
+   差异 >0.1% 报警并把实际图写到 `web/tests/visual/output/`。
+   改样式后先跑它；确认是想要的变化才 `npm run visual:update`
+   更新基准，并把基准图 diff 一起提交审。
