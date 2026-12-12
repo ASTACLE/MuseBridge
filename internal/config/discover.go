@@ -16,13 +16,19 @@ import (
 // refuses dc tools from loopback sessions; see DefaultMCPAddr.
 const mcpServePort = "9443"
 
-// discoverMCPAddr finds the 1MCP Serve address without configuration:
+// DiscoverMCPAddr finds the 1MCP Serve address without configuration:
 // it asks the local Tailscale CLI for this machine's tailnet DNS name
 // and builds https://<name>:9443/mcp. This is what makes a plain
 // double-click work — no environment variable, no launcher script.
 // Returns "" when Tailscale is absent, stopped, or has no DNS name;
 // the caller then falls back to the placeholder, which fails loudly.
-func discoverMCPAddr() string {
+//
+// It is safe to call again later: if MuseBridge starts before
+// Tailscale is up (autostart race, wake from sleep), the startup
+// discovery misses and the MCP client re-runs this on its next
+// connect attempt instead of staying on the placeholder until the
+// app is restarted.
+func DiscoverMCPAddr() string {
 	bin := tailscaleBinary()
 	if bin == "" {
 		return ""
@@ -35,6 +41,14 @@ func discoverMCPAddr() string {
 	if err != nil {
 		return ""
 	}
+	return parseTailscaleStatus(out)
+}
+
+// parseTailscaleStatus extracts Self.DNSName from `tailscale status
+// --json` output and builds the 1MCP Serve address. Returns "" for
+// malformed output or a missing DNS name (Tailscale stopped, not
+// logged in, or MagicDNS off).
+func parseTailscaleStatus(out []byte) string {
 	var status struct {
 		Self struct {
 			DNSName string `json:"DNSName"`

@@ -28,11 +28,18 @@ import (
 type Client struct {
 	gate     func(name string) error
 	endpoint string
-	http     *http.Client
-	mu       sync.Mutex
-	session  string
-	nextID   int
-	inited   bool
+	// rediscover, when set, re-resolves the 1MCP endpoint (Tailscale
+	// Serve address) on demand. It runs when the client still holds
+	// the placeholder endpoint or when connecting to the current
+	// endpoint fails, so starting MuseBridge before Tailscale is up
+	// (autostart race, wake from sleep) recovers on the next call
+	// instead of staying broken until the app is restarted.
+	rediscover func() string
+	http       *http.Client
+	mu         sync.Mutex
+	session    string
+	nextID     int
+	inited     bool
 }
 
 // NewClient builds a client for the given 1MCP HTTP endpoint
@@ -45,6 +52,43 @@ func NewClient(endpoint string) *Client {
 			Timeout:   120 * time.Second,
 		},
 	}
+}
+
+// SetRediscover installs the endpoint re-resolution hook (see the
+// rediscover field). Passing nil disables it.
+func (c *Client) SetRediscover(f func() string) { c.rediscover = f }
+
+// Endpoint returns the endpoint the client currently talks to. It
+// can change after a successful rediscovery.
+func (c *Client) Endpoint() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.endpoint
+}
+
+// isPlaceholderEndpoint reports whether the endpoint is still the
+// unresolved placeholder from config.DefaultMCPAddr.
+func isPlaceholderEndpoint(endpoint string) bool {
+	return strings.Contains(endpoint, "<tailscale-host>")
+}
+
+// tryRediscoverLocked re-resolves the endpoint once. It swaps the
+// endpoint (and drops any session) only when discovery returns a
+// different, non-empty address. Caller must hold c.mu; discovery is
+// a short local CLI call, and calls are serialized anyway.
+func (c *Client) tryRediscoverLocked() bool {
+	if c.rediscover == nil {
+		return false
+	}
+	addr := c.rediscover()
+	if addr == "" || addr == c.endpoint {
+		return false
+	}
+	log.Printf("musebridge: 1MCP endpoint rediscovered")
+	c.endpoint = addr
+	c.session = ""
+	c.inited = false
+	return true
 }
 
 // rpcError is a JSON-RPC error object returned by 1MCP.
@@ -213,13 +257,29 @@ func isSessionError(err error) bool {
 }
 
 // Initialize opens the MCP session (once). A failure here means 1MCP is
-// down or unreachable; callers turn it into a 502.
+// down or unreachable; callers turn it into a 502. When the endpoint
+// is still the placeholder, or connecting fails and rediscovery
+// yields a different address, it retries once against the fresh
+// address (Tailscale came up after MuseBridge started, or the
+// tailnet name changed).
 func (c *Client) Initialize(ctx context.Context) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.inited {
 		return nil
 	}
+	if isPlaceholderEndpoint(c.endpoint) {
+		c.tryRediscoverLocked()
+	}
+	err := c.initializeLocked(ctx)
+	if err != nil && c.tryRediscoverLocked() {
+		err = c.initializeLocked(ctx)
+	}
+	return err
+}
+
+// initializeLocked performs one initialize handshake. Caller holds c.mu.
+func (c *Client) initializeLocked(ctx context.Context) error {
 	_, err := c.post(ctx, "initialize", map[string]any{
 		"protocolVersion": "2025-03-26",
 		"capabilities":    map[string]any{},

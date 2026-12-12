@@ -578,7 +578,7 @@ func (s *Server) localConnectionHandler(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	tools, err := s.mcp.ToolsList(ctx)
 	mcpInfo := map[string]any{
-		"endpoint":  maskedMCPAddr(s.cfg.MCPAddr),
+		"endpoint":  maskedMCPAddr(s.mcp.Endpoint()),
 		"reachable": err == nil,
 	}
 	if err == nil {

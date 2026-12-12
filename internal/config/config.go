@@ -44,14 +44,16 @@ type Config struct {
 
 // Default returns the skeleton configuration. The 1MCP address comes
 // from MUSEBRIDGE_MCP_ADDR when set; otherwise it is discovered from
-// the local Tailscale CLI (see discoverMCPAddr) so a plain
+// the local Tailscale CLI (see DiscoverMCPAddr) so a plain
 // double-click connects; if discovery also fails, the placeholder
 // DefaultMCPAddr is used, which fails loudly instead of silently
-// pointing at the wrong endpoint.
+// pointing at the wrong endpoint. The MCP client re-runs discovery
+// on connect when it still holds the placeholder, so starting
+// before Tailscale is up no longer needs an app restart.
 func Default() Config {
 	mcpAddr := os.Getenv("MUSEBRIDGE_MCP_ADDR")
 	if mcpAddr == "" {
-		mcpAddr = discoverMCPAddr()
+		mcpAddr = DiscoverMCPAddr()
 	}
 	if mcpAddr == "" {
 		mcpAddr = DefaultMCPAddr
