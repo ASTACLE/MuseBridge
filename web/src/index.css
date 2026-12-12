@@ -4,38 +4,38 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
-/* Colors (2026-12-08, Xiaowen's pick): warm gray base generated
+/* Colors (2026-12-08, Xiaowen's pick): Material 3 tonal surfaces (Google style, Xiaowen pick 2026-12-13):
  * Linear-style, bridge blue from the logo as the single accent,
  * AxonHub density: 12px radius, dim warm canvas with lighter
  * floating panel/cards, soft diffuse shadows. --sidebar is the
  * canvas the panel floats on; --background is the panel itself.
  * --ok/--warn/--bad and --terminal are status/output additions. */
 :root[data-theme="light"] {
-  --background: oklch(0.97 0.002 250);
+  --background: oklch(0.965 0.012 270);
   --foreground: oklch(0.25 0.012 80);
-  --card: oklch(1 0 0);
+  --card: oklch(0.995 0.004 270);
   --card-foreground: oklch(0.25 0.012 80);
   --popover: oklch(0.998 0.0015 90);
   --popover-foreground: oklch(0.25 0.012 80);
-  --primary: oklch(0.52 0.19 258);
+  --primary: oklch(0.5 0.16 262);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.94 0.007 90);
+  --secondary: oklch(0.9 0.035 270);
   --secondary-foreground: oklch(0.32 0.015 80);
-  --muted: oklch(0.955 0.006 90);
+  --muted: oklch(0.935 0.018 270);
   --muted-foreground: oklch(0.52 0.014 80);
-  --accent: oklch(0.93 0.01 90);
+  --accent: oklch(0.89 0.045 270);
   --accent-foreground: oklch(0.3 0.015 80);
   --destructive: oklch(0.58 0.21 25);
   --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.92 0.004 250);
+  --border: oklch(0.9 0.015 270);
   --input: oklch(0.88 0.009 90);
-  --ring: oklch(0.52 0.19 258);
+  --ring: oklch(0.5 0.16 262);
   --radius: 0.75rem;
-  --sidebar: oklch(0.955 0.003 250);
+  --sidebar: oklch(0.945 0.02 270);
   --sidebar-foreground: oklch(0.32 0.015 80);
   --sidebar-primary: oklch(0.52 0.19 258);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.905 0.009 90);
+  --sidebar-accent: oklch(0.87 0.055 270);
   --sidebar-accent-foreground: oklch(0.25 0.012 80);
   --sidebar-border: oklch(0.88 0.009 90);
   --sidebar-ring: oklch(0.52 0.19 258);

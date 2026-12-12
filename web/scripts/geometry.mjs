@@ -8,7 +8,7 @@
 // Chrome discovery: $MB_CHROME, Playwright cache, Edge/Chrome paths.
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -233,6 +233,11 @@ for (const v of VARIANTS) {
     const bad = res.result.value || [];
     if (bad.length) { failures++; console.log(`geometry FAIL ${name}: ${bad.join("; ")}`); }
     else console.log(`geometry OK ${name}`);
+    if (process.env.MB_SHOT_DIR) {
+      mkdirSync(process.env.MB_SHOT_DIR, { recursive: true });
+      const shot = await page("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(process.env.MB_SHOT_DIR, `${name}.png`), Buffer.from(shot.data, "base64"));
+    }
   }
 }
 ws.close();

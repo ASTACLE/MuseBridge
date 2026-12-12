@@ -147,7 +147,7 @@ function NavButton({
       aria-label={item.label}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors",
+        "relative flex w-full items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors",
         iconOnly && "flex-col justify-center gap-1 px-0 py-2",
         active
           ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"

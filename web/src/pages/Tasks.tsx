@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
 
 /* Feedback-stream task page: pick a task, read its narrative
  * ledger, steer it from the bottom bar. The switcher labels each
@@ -84,16 +86,24 @@ export default function Tasks() {
 
   if (tasks.length === 0) {
     return (
-      <div className="flex flex-col gap-2">
+      <Card><CardContent>
         <p className="text-sm text-muted-foreground">
           还没有任务。Muse 开工时会先报计划，这里就会出现反馈流：
           已处理多久、正在做什么、探索/运行/更改了什么，一眼能看清，还能纠偏、暂停、停止。
         </p>
-      </div>
+      </CardContent></Card>
     );
   }
+  const running = tasks.filter((t) => t.status === "running").length;
+  const waiting = tasks.filter((t) => t.status === "waiting").length;
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <h1 className="text-xl font-semibold">任务</h1>
+        <Badge variant="secondary">进行中 {running}</Badge>
+        {waiting > 0 && <Badge className="bg-warn-bg text-warn-foreground">等你确认 {waiting}</Badge>}
+        <Badge variant="outline">全部 {tasks.length}</Badge>
+      </div>
       {/* Browser-style tab strip: one row, never wraps. The selected
           capsule expands, the rest compress to dot + short name and
           shrink further as more tasks pile up; past the minimum

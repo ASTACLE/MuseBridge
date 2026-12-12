@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.4.14（2026-12-13）
+- 任务页 Material 3 重做：色调表面 token、胶囊按钮/导航选中、任务页标题+状态徽章、空状态卡片；几何脚本可选截图
+
 ## v0.4.13（2026-12-13）
 - Tasks 页 React hooks 棘轮清零：选中钉住与未读跟踪改渲染期调整 state（React 推荐的派生 state 模式），不再渲染期读写 ref、不再 effect 里 setState；ESLint 两条规则恢复 error，lint 0 警告。行为不变：新任务不抢视图、别的任务有新活动只亮未读点。
 
