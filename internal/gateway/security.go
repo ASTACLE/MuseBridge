@@ -1,0 +1,126 @@
+package gateway
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// Local-interface hardening (P0, 2026-12-13). Loopback is not an
+// authentication boundary: any website in the user's browser can
+// fire simple cross-origin requests at 127.0.0.1, and DNS rebinding
+// can make an attacker domain resolve to loopback. Three layers,
+// following the MCP Inspector / Jupyter local-server norm:
+//
+//  1. Host allowlist on every route (kills DNS rebinding: the
+//     rebound request still carries the attacker domain in Host).
+//  2. Origin check on /local/ when present (kills cross-site
+//     browser calls; non-browser local clients send no Origin).
+//  3. Session token on /local/: a persistent random token stored
+//     in DataDir, injected into index.html as a meta tag, sent back
+//     by the UI as X-MB-Session. A cross-origin page cannot read
+//     index.html (CORS) nor set the header without a preflight the
+//     server never approves, so it cannot forge local calls.
+//
+// The token-authenticated /api/v1/ routes keep their Bearer auth;
+// the Host allowlist still applies to them.
+
+// loadSessionToken reads DataDir/session-token, creating it (0600)
+// on first run. Persistent so cached/mirrored frontends stay valid
+// across restarts. Falls back to an ephemeral token if the file
+// cannot be written.
+func loadSessionToken(dataDir string) string {
+	path := filepath.Join(dataDir, "session-token")
+	if b, err := os.ReadFile(path); err == nil {
+		if tok := strings.TrimSpace(string(b)); len(tok) >= 32 {
+			return tok
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		panic("musebridge: session token randomness: " + err.Error())
+	}
+	tok := hex.EncodeToString(buf)
+	if dataDir != "" {
+		_ = os.MkdirAll(dataDir, 0o700)
+		_ = os.WriteFile(path, []byte(tok+"\n"), 0o600)
+	}
+	return tok
+}
+
+// hostAllowed reports whether a Host header value (or Origin host)
+// is one this server legitimately answers to: loopback names/IPs,
+// the EasyTier extra-listener host, and Tailscale Serve names
+// (*.ts.net, which only resolve inside the tailnet).
+func (s *Server) hostAllowed(hostport string) bool {
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	if s.cfg.ExtraAddr != "" {
+		if h, _, err := net.SplitHostPort(s.cfg.ExtraAddr); err == nil && strings.EqualFold(h, host) {
+			return true
+		}
+	}
+	return strings.HasSuffix(host, ".ts.net")
+}
+
+func (s *Server) sessionOK(r *http.Request) bool {
+	got := r.Header.Get("X-MB-Session")
+	if got == "" && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/avatar") {
+		// <img> cannot set headers; avatar GETs may carry the
+		// token in the query (loopback-only route, low value).
+		got = r.URL.Query().Get("s")
+	}
+	return subtle.ConstantTimeCompare([]byte(got), []byte(s.session)) == 1
+}
+
+// securityGuard wraps the whole mux: Host allowlist everywhere,
+// plus loopback + Origin + session token on /local/ routes.
+// Tailscale Serve proxies from loopback with a *.ts.net Host, so
+// the tailnet UI path keeps working; the EasyTier listener only
+// ever serves the token-authenticated /api/v1/ routes.
+func (s *Server) securityGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.hostAllowed(r.Host) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "host not allowed"})
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/local/") {
+			host, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				host = r.RemoteAddr
+			}
+			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || !s.hostAllowed(u.Host) {
+					writeJSON(w, http.StatusForbidden, map[string]any{"error": "origin not allowed"})
+					return
+				}
+			}
+			if !s.sessionOK(r) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": "session token required"})
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}

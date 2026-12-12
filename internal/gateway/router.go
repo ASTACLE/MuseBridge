@@ -118,7 +118,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/onboard/verify", s.localOnboardVerifyHandler)
 	mux.HandleFunc("/local/v1/onboard/autostart", s.localOnboardAutostartHandler)
 	mux.HandleFunc("/local/v1/onboard/done", s.localOnboardDoneHandler)
-	mux.HandleFunc("/", frontendHandler)
+	mux.HandleFunc("/", s.frontendHandler)
 }
 
 // healthHandler answers GET /api/v1/health with ok and the API version.
@@ -142,9 +142,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 // frontendHandler serves the embedded React build. Unknown paths fall
 // back to index.html so client-side navigation keeps working; /api/*
-// paths that do not exist stay 404 instead.
-func frontendHandler(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/api/") {
+// paths that do not exist stay 404 instead. index.html gets the
+// session token injected as a meta tag (see security.go) and is
+// never cached, so a rotated token takes effect on reload.
+func (s *Server) frontendHandler(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/local/") {
 		http.NotFound(w, r)
 		return
 	}
@@ -153,7 +155,20 @@ func frontendHandler(w http.ResponseWriter, r *http.Request) {
 		path = "index.html"
 	}
 	if _, err := fs.Stat(frontendFS, path); err != nil {
-		r.URL.Path = "/index.html"
+		path = "index.html"
+	}
+	if path == "index.html" {
+		b, err := fs.ReadFile(frontendFS, "index.html")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		meta := `<meta name="mb-session" content="` + s.session + `">`
+		html := strings.Replace(string(b), "</head>", meta+"</head>", 1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(html))
+		return
 	}
 	fileServer.ServeHTTP(w, r)
 }

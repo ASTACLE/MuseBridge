@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.4.10（2026-12-13）
+- P0 本地接口上锁：Host 白名单（防 DNS 重绑定）全路由生效；/local/v1/ 加 Origin 校验 + 会话令牌（持久存 DataDir，注入 index.html，前端统一带 X-MB-Session 头；头像 GET 可带查询令牌）。恶意网页打本地接口被拒；尾网 UI 与 EasyTier 主通道不受影响。
+- P0 构建可复现：dev.ps1 代理改可选环境变量（脚本不再写死 7890）；pnpm --frozen-lockfile；go build 加 -trimpath -buildvcs=false。
+- exe 代码签名未做：需代码签名证书（付费 CA 或自签不受系统信任），个人自用暂缓，Windows 未知发布者提示仍在。
+
 ## v0.4.8（2026-12-13）
 - P1 前端组件测试：Vitest+Testing Library 49 测（format 纯函数、Button/Badge/Switch），CI web 门加 test。
 - P1 发布自动化：scripts/deploy.ps1 一条命令构建→双处部署→哈希校验→重启→health；release.yml 打 tag 自动构建+SHA256+GitHub Release；build.ps1 代理改可选环境变量。

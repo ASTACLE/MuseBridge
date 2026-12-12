@@ -7,8 +7,12 @@ $ErrorActionPreference = "Stop"
 
 $root = Split-Path -Parent $PSScriptRoot
 
-$env:HTTPS_PROXY = "http://127.0.0.1:7890"
-$env:HTTP_PROXY = "http://127.0.0.1:7890"
+# Proxy is opt-in, never hardcoded (same rule as build.ps1):
+# set MUSEBRIDGE_PROXY before running if your network needs one.
+if ($env:MUSEBRIDGE_PROXY) {
+    $env:HTTPS_PROXY = $env:MUSEBRIDGE_PROXY
+    $env:HTTP_PROXY = $env:MUSEBRIDGE_PROXY
+}
 
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root\web'; pnpm dev"
 Start-Process powershell -ArgumentList "-NoExit", "-Command", "cd '$root'; go run ./cmd/musebridge"

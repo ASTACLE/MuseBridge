@@ -35,7 +35,7 @@ pnpm --version
 
 Set-Location "$root\web"
 $ErrorActionPreference = "Continue"
-pnpm install
+pnpm install --frozen-lockfile
 if ($LASTEXITCODE -ne 0) { throw "pnpm install failed with exit $LASTEXITCODE" }
 pnpm build
 if ($LASTEXITCODE -ne 0) { throw "pnpm build failed with exit $LASTEXITCODE" }
@@ -65,11 +65,14 @@ if (-not (Test-Path $rsrc)) {
 & $rsrc -ico "$root\cmd\musebridge\musebridge.ico" -o "$root\cmd\musebridge\rsrc.syso"
 if ($LASTEXITCODE -ne 0) { throw "rsrc failed ($LASTEXITCODE)" }
 
-go build -o musebridge-launcher.exe ./cmd/launcher
+# Reproducible builds: -trimpath drops local filesystem paths,
+# -buildvcs=false drops VCS stamps, so the same source produces
+# the same binary on any machine.
+go build -trimpath -buildvcs=false -o musebridge-launcher.exe ./cmd/launcher
 if ($LASTEXITCODE -ne 0) { throw "go build launcher failed ($LASTEXITCODE)" }
-go build -ldflags "-H windowsgui" -o musebridge.exe ./cmd/musebridge
+go build -trimpath -buildvcs=false -ldflags "-H windowsgui" -o musebridge.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build gui failed ($LASTEXITCODE)" }
-go build -o musebridge-console.exe ./cmd/musebridge
+go build -trimpath -buildvcs=false -o musebridge-console.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build console failed ($LASTEXITCODE)" }
 Write-Host "built musebridge-launcher.exe, musebridge.exe, musebridge-console.exe (dev)"
 

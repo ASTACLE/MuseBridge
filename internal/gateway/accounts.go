@@ -120,7 +120,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 			if len(a.Avatar) > 8 && a.Avatar[:8] == "https://" {
 				row["avatar_url"] = a.Avatar
 			} else {
-				row["avatar_url"] = "/local/v1/accounts/" + a.ID + "/avatar"
+				row["avatar_url"] = "/local/v1/accounts/" + a.ID + "/avatar?s=" + s.session
 			}
 		}
 		accounts = append(accounts, row)

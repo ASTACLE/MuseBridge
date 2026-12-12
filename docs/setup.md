@@ -25,8 +25,10 @@ scripts/build.ps1
 `internal/gateway/dist` → `go mod tidy` → 编出 `musebridge.exe`
 （无控制台窗口版）。
 
-构建要联网（pnpm 装依赖、Go 整理模块）：电脑上走 FlClash 代理
-（`http://127.0.0.1:7890`，脚本里已设好环境变量）。
+构建要联网（pnpm 装依赖、Go 整理模块）。脚本不写死代理：
+网络需要代理时，先设环境变量再跑（例如
+`$env:MUSEBRIDGE_PROXY = "http://127.0.0.1:7890"`），
+CI 和无代理环境直接跑即可。
 
 ## 运行
 

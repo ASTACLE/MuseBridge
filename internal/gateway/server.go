@@ -11,7 +11,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/activity"
@@ -51,6 +50,7 @@ type Server struct {
 	extraMu   sync.Mutex
 	extraLn   net.Listener
 	extraOff  bool
+	session string
 	// OpenMainWindow is set by main: the floating window's expand
 	// button asks the shell to show the main window.
 	OpenMainWindow func()
@@ -61,13 +61,13 @@ type Server struct {
 // The MCP client connects lazily on first use, so the backend starts
 // even when 1MCP is briefly down; file calls then answer 502.
 func NewServer(cfg config.Config, mcpClient *mcp.Client, roots *files.Roots, guard *files.Guard, tokens *token.Store, act *activity.Store, jobs *exec.JobStore, aud *audit.Logger, runner *exec.Runner) *Server {
-	s := &Server{cfg: cfg, mcp: mcpClient, roots: roots, guard: guard, tokens: tokens, act: act, jobs: jobs, audit: aud, runner: runner, plugins: plugins.NewStore(cfg.DataDir), elev: elevated.NewStoreAt(cfg.DataDir), pair: newPairStore(), cps: map[string]checkpoint.Info{}, ready: make(chan struct{})}
+	s := &Server{cfg: cfg, mcp: mcpClient, roots: roots, guard: guard, tokens: tokens, act: act, jobs: jobs, audit: aud, runner: runner, plugins: plugins.NewStore(cfg.DataDir), elev: elevated.NewStoreAt(cfg.DataDir), pair: newPairStore(), cps: map[string]checkpoint.Info{}, ready: make(chan struct{}), session: loadSessionToken(cfg.DataDir)}
 	s.installMarketGate()
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 	s.http = &http.Server{
 		Addr:         cfg.Addr,
-		Handler:      localGuard(mux),
+		Handler:      s.securityGuard(mux),
 		ReadTimeout:  30 * time.Second,
 		WriteTimeout: 120 * time.Second,
 	}
@@ -184,24 +184,3 @@ func listenWithFallback(addr string) (net.Listener, error) {
 
 // Addr is the actual listening address (after port fallback).
 func (s *Server) Addr() string { return s.cfg.Addr }
-
-// localGuard keeps the unauthenticated /local/v1/ console routes
-// loopback-only even when an ExtraAddr listener exposes the
-// token-authenticated /api/v1/ routes on a virtual network
-// (EasyTier). Tailscale Serve proxies from loopback, so the
-// existing tailnet UI path is unaffected.
-func localGuard(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/local/") {
-			host, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				host = r.RemoteAddr
-			}
-			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
-				return
-			}
-		}
-		next.ServeHTTP(w, r)
-	})
-}
