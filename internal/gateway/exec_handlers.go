@@ -41,6 +41,13 @@ func (s *Server) execSubmitHandler(w http.ResponseWriter, r *http.Request, tok *
 		return
 	}
 	req.TaskID = taskIDFrom(r)
+	// Git snapshot BEFORE submitting: fast jobs finish inside
+	// submitExec's wait, a later snapshot would already contain
+	// their edits and the per-file lines would never appear.
+	var beforeGit map[string]gitFileStat
+	if cwdAbs, err := s.resolveTokenPath(tok, req.Root, req.Cwd); err == nil {
+		beforeGit = gitSnapshot(cwdAbs)
+	}
 	start := time.Now()
 	var release func()
 	if isHeavyCommand(req) {
@@ -61,7 +68,7 @@ func (s *Server) execSubmitHandler(w http.ResponseWriter, r *http.Request, tok *
 	}
 	evID := s.recordCallTask(tok, taskIDFrom(r), "exec", execTarget(req), start, 0, 0, 0, "running", "")
 	s.act.UpdateEventOutput(evID, "", "running")
-	s.watchExecWithDiff(evID, job.ID, tok.ID, taskIDFrom(r), job.Cwd)
+	s.watchExecWithDiff(evID, job.ID, tok.ID, taskIDFrom(r), job.Cwd, beforeGit)
 	writeJSON(w, http.StatusOK, s.execView(job.ID))
 }
 

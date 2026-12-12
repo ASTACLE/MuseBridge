@@ -101,8 +101,7 @@ func (s *Server) recordExecFileChanges(tokenID, taskID string, before, after map
 
 // watchExecWithDiff wraps watchExecOutput with before/after git
 // snapshots of the job's working directory.
-func (s *Server) watchExecWithDiff(eventID int64, jobID, tokenID, taskID, cwd string) {
-	before := gitSnapshot(cwd)
+func (s *Server) watchExecWithDiff(eventID int64, jobID, tokenID, taskID, cwd string, before map[string]gitFileStat) {
 	go func() {
 		deadline := time.Now().Add(30 * time.Minute)
 		for time.Now().Before(deadline) {
