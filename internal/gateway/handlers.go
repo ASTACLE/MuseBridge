@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ASTACLE/MuseBridge/internal/activity"
 	"github.com/ASTACLE/MuseBridge/internal/audit"
 	"github.com/ASTACLE/MuseBridge/internal/files"
 	"github.com/ASTACLE/MuseBridge/internal/mcp"
@@ -148,7 +149,7 @@ func (s *Server) writeHandler(w http.ResponseWriter, r *http.Request, tok *token
 		return
 	}
 	if owner, ok := s.act.ClaimFile(taskIDFrom(r), abs); !ok {
-		s.recordCallTask(tok, taskIDFrom(r), "write", req.Path, time.Now(), 0, 0, 0, "blocked", "file claimed by task "+owner)
+		s.act.Record(activity.Event{TokenID: tok.ID, TaskID: taskIDFrom(r), Tool: "write", Target: req.Path, Status: "blocked", Detail: "file claimed by task " + owner, ReasonCode: "file_claimed", NextStep: "等另一个任务写完，或换文件/分支"})
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "file is claimed by parallel task " + owner + "; wait for it to finish or work on a different file/branch",
 		})

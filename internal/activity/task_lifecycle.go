@@ -112,33 +112,36 @@ func (s *Store) TaskByID(id string) (Task, bool) {
 // exist, belong to the calling token, still be running, and its
 // purpose report must be fresh under the current mode. The error
 // text teaches the agent how to recover.
-func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
+// ValidateTaskCoded also returns a structured reason code and
+// the human next step, so blocked events never need substring
+// guessing in the UI.
+func (s *Store) ValidateTaskCoded(id, tokenID string) (Task, string, string, string) {
 	if strings.TrimSpace(id) == "" {
-		return Task{}, "还没领任务，写/执行被拦。下一步：先 POST /api/v1/report，body 示例 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"}，拿到返回的 task_id 后，把 task_id 加到刚才这次写/执行调用里重试；之后每次写/执行都带同一个 task_id"
+		return Task{}, "还没领任务，写/执行被拦。下一步：先 POST /api/v1/report，body 示例 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"}，拿到返回的 task_id 后，把 task_id 加到刚才这次写/执行调用里重试；之后每次写/执行都带同一个 task_id", "no_task", "先报计划领任务编号，再带编号重试"
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
 	if !ok {
-		return Task{}, "task_id " + id + " 不存在。下一步：POST /api/v1/report 重新报计划 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"} 领新 task_id，再带新 task_id 重试刚才这次调用"
+		return Task{}, "task_id " + id + " 不存在。下一步：POST /api/v1/report 重新报计划 {\"project\":\"项目名\",\"workspace\":\"工作区目录\",\"plan\":[\"第一步\",\"第二步\"],\"doing\":\"正在做什么\",\"purpose\":\"为什么做\"} 领新 task_id，再带新 task_id 重试刚才这次调用", "unknown_task", "重新报计划领新编号"
 	}
 	if t.TokenID != tokenID {
-		return Task{}, "task_id " + id + " belongs to a different token"
+		return Task{}, "task_id " + id + " belongs to a different token", "wrong_token", "用自己的任务编号"
 	}
 	if t.Status == TaskStopped {
-		return Task{}, "task " + id + " was stopped by the user in MuseBridge; do not continue it. Report back to the user and wait for instructions"
+		return Task{}, "task " + id + " was stopped by the user in MuseBridge; do not continue it. Report back to the user and wait for instructions", "stopped", "等你重新下指令"
 	}
 	if t.Status == TaskWaiting {
 		if t.WaitingAutoAt != nil {
-			return Task{}, "任务在等自动放行（已授权项目自动继续已开启），倒计时结束后再重试；不要停下回合，等几秒重试刚才这次调用"
+			return Task{}, "任务在等自动放行（已授权项目自动继续已开启），倒计时结束后再重试；不要停下回合，等几秒重试刚才这次调用", "waiting_auto", "等倒计时结束自动放行"
 		}
-		return Task{}, "任务在等用户确认：" + t.WaitingReason + "。先向用户说明等什么、请用户回复「确认继续」，用户确认后 POST /api/v1/report 带 {task_id:\"" + id + "\", waiting:false} 再重试"
+		return Task{}, "任务在等用户确认：" + t.WaitingReason + "。先向用户说明等什么、请用户回复「确认继续」，用户确认后 POST /api/v1/report 带 {task_id:\"" + id + "\", waiting:false} 再重试", "waiting", "等你确认继续"
 	}
 	if t.Status == TaskPaused {
-		return Task{}, "task " + id + " is paused by the user in MuseBridge; wait until the user resumes it before write/exec calls"
+		return Task{}, "task " + id + " is paused by the user in MuseBridge; wait until the user resumes it before write/exec calls", "paused", "等你恢复任务"
 	}
 	if t.Status != TaskRunning {
-		return Task{}, "任务 " + id + " 已结束。下一步：POST /api/v1/report 报新计划领新 task_id，再带新 task_id 重试刚才这次调用"
+		return Task{}, "任务 " + id + " 已结束。下一步：POST /api/v1/report 报新计划领新 task_id，再带新 task_id 重试刚才这次调用", "finished", "报新计划领新编号"
 	}
 	if len(t.Plan) > 0 {
 		allDone := true
@@ -148,7 +151,7 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 			}
 		}
 		if allDone {
-			return Task{}, "plan all done but task not finished: POST /api/v1/report with {task_id:\"" + id + "\", finish:true} to close it, or report a new plan step first"
+			return Task{}, "plan all done but task not finished: POST /api/v1/report with {task_id:\"" + id + "\", finish:true} to close it, or report a new plan step first", "plan_done_no_finish", "报完成收尾或加新步骤"
 		}
 	}
 	if len(t.Plan) > 0 && t.CallsSincePlanUpdate >= PlanStaleAfterCalls {
@@ -157,7 +160,7 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 		if cur >= 1 && cur <= len(t.Plan) {
 			title = t.Plan[cur-1].Title
 		}
-		return Task{}, fmt.Sprintf("计划太久没更新：已连续 %d 次工具调用没更新计划清单，写/执行先拦下。下一步：POST /api/v1/report 更新计划，例如 {\"task_id\":\"%s\",\"doing\":\"正在做什么\",\"purpose\":\"为什么做\",\"done_step\":%d,\"current_step\":%d}（当前步是第 %d 步「%s」；这步做完了就把 done_step/current_step 往后推，还在做这步就原样报 current_step 确认），更新完再重试刚才这次调用", t.CallsSincePlanUpdate, id, cur, cur, cur, title)
+		return Task{}, fmt.Sprintf("计划太久没更新：已连续 %d 次工具调用没更新计划清单，写/执行先拦下。下一步：POST /api/v1/report 更新计划，例如 {\"task_id\":\"%s\",\"doing\":\"正在做什么\",\"purpose\":\"为什么做\",\"done_step\":%d,\"current_step\":%d}（当前步是第 %d 步「%s」；这步做完了就把 done_step/current_step 往后推，还在做这步就原样报 current_step 确认），更新完再重试刚才这次调用", t.CallsSincePlanUpdate, id, cur, cur, cur, title), "plan_stale", "先更新计划清单再重试"
 	}
 	ttl := 10 * time.Minute
 	switch s.settings.Mode {
@@ -167,9 +170,9 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 		ttl = 30 * time.Minute
 	}
 	if time.Since(t.LastReportAt) > ttl {
-		return Task{}, "task purpose report expired: POST /api/v1/report with {task_id:\"" + id + "\", doing, purpose} before write/exec calls"
+		return Task{}, "task purpose report expired: POST /api/v1/report with {task_id:\"" + id + "\", doing, purpose} before write/exec calls", "report_expired", "先刷新汇报再重试"
 	}
-	return *t, ""
+	return *t, "", "", ""
 }
 
 // UpdateTask applies a progress report to an existing task: current
@@ -358,4 +361,10 @@ func (s *Store) SetTaskInstruction(id, text string) {
 		s.bumpLocked()
 		s.persistLocked()
 	}
+}
+
+// ValidateTask is ValidateTaskCoded without the reason code.
+func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
+	t, why, _, _ := s.ValidateTaskCoded(id, tokenID)
+	return t, why
 }

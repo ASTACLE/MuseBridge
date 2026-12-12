@@ -196,6 +196,12 @@ export function TaskCard({
         <>
           <div ref={streamRef} onScroll={onStreamScroll} className="relative min-h-0 flex-1 overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
+            {task.instruction && (
+              <div className="my-2 rounded-r-xl border-l-4 border-primary bg-muted/50 px-3 py-2 text-sm">
+                <span className="mr-2 text-xs font-semibold text-primary">你的原话</span>
+                {task.instruction}
+              </div>
+            )}
             {stream.length === 0 && (
               <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
             )}
@@ -205,8 +211,10 @@ export function TaskCard({
                   const detail = item.detail && item.detail !== item.text && item.detail !== "task started" && !item.text.includes(item.detail)
                     ? item.detail
                     : "";
+                  const hhmm = new Date(item.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
                   return (
                     <p key={item.key} className="py-1 text-sm leading-relaxed">
+                      <span className="mr-2 text-xs tabular-nums text-muted-foreground">{hhmm}</span>
                       {item.text}
                       {detail && <span className="text-muted-foreground"> {detail}</span>}
                     </p>
@@ -245,8 +253,10 @@ export function TaskCard({
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
-                case "group":
-                  return <GroupLine key={item.key} category={item.category} events={item.events} now={now} />;
+                case "group": {
+                  const isLatestGroup = !stream.slice(stream.indexOf(item) + 1).some((x) => x.kind === "group");
+                  return <GroupLine key={item.key} category={item.category} events={item.events} now={now} defaultOpen={isLatestGroup} />;
+                }
               }
             })}
           </div>

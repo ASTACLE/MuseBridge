@@ -97,7 +97,6 @@ export default function Tasks() {
   const hasTasks = tasks.length > 0;
   const navRef = useRef<HTMLElement | null>(null);
   const pillLabelRef = useRef<HTMLSpanElement | null>(null);
-  const pillStatusRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     const el = navRef.current;
     if (!el) return;
@@ -111,8 +110,7 @@ export default function Tasks() {
     // the full text width even while visually truncated).
     const label = pillLabelRef.current;
     if (!label) return;
-    const status = pillStatusRef.current?.offsetWidth ?? 0;
-    const want = label.scrollWidth + status + 76;
+    const want = label.scrollWidth + 76;
     if (Math.abs(want - pillW) > 2) setPillW(want);
   }, [pillW, current?.id, current?.status]);
   useEffect(() => {
@@ -199,8 +197,7 @@ export default function Tasks() {
                 className="flex min-w-0 items-center gap-2 px-3 py-2 text-left text-sm">
                 <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[current.status])} />
                 <span ref={pillLabelRef} className="truncate font-medium">{taskLabel(current)}</span>
-                <span ref={pillStatusRef} className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[current.status]}</span>
-              </button>
+                </button>
               {deletable(current) && (
                 <button aria-label={`删除历史任务 ${taskLabel(current)}`} title="删除这个历史任务"
                   className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive" onClick={() => void del(current)}>

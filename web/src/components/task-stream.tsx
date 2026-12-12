@@ -59,7 +59,7 @@ function eventLabel(e: ActivityEvent): string {
   return `已调用 ${TOOL_CN[e.tool] ?? e.tool}${object ? ` ${object}` : ""}`;
 }
 
-function groupLabel(category: string, events: ActivityEvent[]): string {
+export function groupLabel(category: string, events: ActivityEvent[]): string {
   if (events.length === 1) return eventLabel(events[0]);
   const objects = [...new Set(events.map(shortObject))];
   const preview = objects.slice(0, 2).join("、");
@@ -132,7 +132,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
           )}
         />
         <span className="min-w-0 flex-1 text-xs break-all text-muted-foreground" title={e.detail || e.target}>
-          <span className="font-medium text-foreground/80">{eventLabel(e)}</span>
+          <span className="font-medium text-foreground/80">{shortObject(e)}</span>
           {e.detail && e.detail !== e.target ? <span> · {e.detail}</span> : null}
         </span>
         {(e.lines_added || e.lines_removed) ? (
@@ -154,10 +154,10 @@ function EventDetail({ e }: { e: ActivityEvent }) {
   );
 }
 
-export function GroupLine({ category, events, now }: { category: string; events: ActivityEvent[]; now?: number }) {
+export function GroupLine({ category, events, now, defaultOpen = false }: { category: string; events: ActivityEvent[]; now?: number; defaultOpen?: boolean }) {
   const running = events.some((e) => e.status === "running");
   const hasError = events.some((e) => e.status === "error");
-  const [open, setOpen] = useState(running || hasError);
+  const [open, setOpen] = useState(running || hasError || defaultOpen);
   const shown = open || running;
   const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
   const totalBytes = events.reduce((sum, e) => sum + (e.bytes ?? 0), 0);
@@ -199,21 +199,28 @@ const TOOL_CN: Record<string, string> = {
   read: "读取文件", list: "列目录", search: "搜索", action: "动作", report: "汇报",
 };
 
+const BLOCKED_WHY: Record<string, string> = {
+  no_task: "它还没报计划领任务",
+  unknown_task: "任务编号不存在",
+  wrong_token: "任务编号不是它的",
+  stopped: "任务已被你停止",
+  paused: "任务已被你暂停",
+  waiting: "在等你确认",
+  waiting_auto: "在等自动放行倒计时",
+  finished: "任务已经结束",
+  plan_done_no_finish: "计划打满了但没报完成",
+  plan_stale: "计划太久没更新",
+  report_expired: "汇报过期了",
+  directive: "先送达你的纠偏指令",
+  file_claimed: "另一个任务正在写同一个文件",
+  tool_blocked: "这个工具在设置里被关了",
+};
+
 export function blockedText(e: ActivityEvent): string {
   const what = TOOL_CN[e.tool] ?? "一次操作";
-  const d = e.detail || "";
-  const why = d.includes("claimed")
-    ? "另一个任务正在写同一个文件"
-    : d.includes("paused")
-      ? "任务已被你暂停"
-      : d.includes("stopped")
-        ? "任务已被你停止"
-        : d.includes("directive") || d.includes("纠偏")
-          ? "先送达你的纠偏指令"
-          : d.includes("task")
-            ? "它还没报计划领任务"
-            : "不符合当前规则";
-  return `已拦下${what}：${why}。`;
+  const why = (e.reason_code && BLOCKED_WHY[e.reason_code]) || "不符合当前规则";
+  const next = e.next_step ? `下一步：${e.next_step}。` : "";
+  return `已拦下${what}：${why}。${next}`;
 }
 
 function splitDiff(diff: string): { path: string; body: string }[] {

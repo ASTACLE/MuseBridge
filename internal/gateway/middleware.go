@@ -109,7 +109,7 @@ func (s *Server) requireOp(op token.Op, tool string, next func(w http.ResponseWr
 		}
 		if s.act.Tier(tool) == activity.TierBlock {
 			s.auditLog(tok.ID, audit.OpToolBlocked, tool, "blocked")
-			s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked"})
+			s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: peekTaskID(r), ReasonCode: "tool_blocked", NextStep: "在工具设置里打开这个工具，或换一种做法"})
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error": "tool " + tool + " is blocked in MuseBridge tool settings",
 			})
@@ -117,9 +117,9 @@ func (s *Server) requireOp(op token.Op, tool string, next func(w http.ResponseWr
 		}
 		taskID := peekTaskID(r)
 		if activity.NeedsTask(tool) {
-			if _, why := s.act.ValidateTask(taskID, tok.ID); why != "" {
+			if _, why, code, next := s.act.ValidateTaskCoded(taskID, tok.ID); why != "" {
 				s.auditLog(tok.ID, audit.OpToolBlocked, tool, "no valid task_id")
-				s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, Detail: why})
+				s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, Detail: why, ReasonCode: code, NextStep: next})
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": why})
 				return
 			}
@@ -131,14 +131,14 @@ func (s *Server) requireOp(op token.Op, tool string, next func(w http.ResponseWr
 					texts[i] = d.Text
 				}
 				msg := "user directive (steering from MuseBridge, follow it before continuing): " + strings.Join(texts, " | ")
-				s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, Detail: msg})
+				s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, Detail: msg, ReasonCode: "directive", NextStep: "先按你的纠偏指令调整，再继续"})
 				writeJSON(w, http.StatusConflict, map[string]any{"error": msg, "user_directives": texts})
 				return
 			}
 		}
 		if _, fresh := s.act.FreshReport(tok.ID); !fresh {
 			s.auditLog(tok.ID, audit.OpToolBlocked, tool, "no fresh progress report")
-			s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked"})
+			s.act.Record(activity.Event{TokenID: tok.ID, Tool: tool, Status: "blocked", TaskID: taskID, ReasonCode: "report_expired", NextStep: "先刷新汇报再重试"})
 			writeJSON(w, http.StatusForbidden, map[string]any{
 				"error": "progress report required: POST /api/v1/report with {project, progress, doing, purpose} before calling tools, and refresh it while you work",
 			})
