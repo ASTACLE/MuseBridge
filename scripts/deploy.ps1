@@ -218,6 +218,16 @@ if ($TaskName) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
 }
 if ($task) {
+    # The task may still point at an old release dir (v0.3.0-era
+    # misalignment: health passed against the old exe). Repoint it
+    # at this release before starting.
+    $wantExe = Join-Path $ReleaseDir 'musebridge.exe'
+    $curExe = $task.Actions[0].Execute
+    if ($curExe -ne $wantExe) {
+        $action = New-ScheduledTaskAction -Execute $wantExe -WorkingDirectory $ReleaseDir
+        Set-ScheduledTask -TaskName $TaskName -Action $action | Out-Null
+        Write-Host "repointed scheduled task $TaskName : $curExe -> $wantExe"
+    }
     Start-ScheduledTask -TaskName $TaskName
     Write-Host "started scheduled task $TaskName"
 } else {
@@ -236,6 +246,15 @@ while ((Get-Date) -lt $deadline) {
         if ($r.StatusCode -eq 200) {
             $body = $r.Content | ConvertFrom-Json
             if ($body.ok -eq $true) {
+                # Health alone can pass against a stale exe; the
+                # running process must be this release's binary.
+                $wantExe = Join-Path $ReleaseDir 'musebridge.exe'
+                $running = Get-Process musebridge -ErrorAction SilentlyContinue |
+                    Where-Object { $_.Path -eq $wantExe }
+                if (-not $running) {
+                    $paths = (Get-Process musebridge -ErrorAction SilentlyContinue).Path -join ', '
+                    throw "health ok but running musebridge is not $wantExe (running: $paths)"
+                }
                 Write-Host "health ok: $($r.Content)"
                 Write-Host "deploy complete: $version -> $DeployRoot + $ReleaseDir"
                 return
