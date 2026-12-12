@@ -81,6 +81,10 @@ type Settings struct {
 	// repo). Empty until the repo is published; the wizard then
 	// falls back to short human steps in the copied sentence.
 	RepoURL string `json:"repo_url,omitempty"`
+	// AutoContinue: on by default (user asked), toggleable. Eligible waiting-confirmation
+	// waits in an authorized workspace auto-release after a short
+	// visible countdown; sensitive waits still need the user.
+	AutoContinue bool `json:"auto_continue"`
 }
 
 const maxEvents = 300
@@ -119,7 +123,7 @@ type Store struct {
 func NewStore(dir string) *Store {
 	s := &Store{
 		reports:    map[string]Report{},
-		settings:   Settings{Mode: ModeStandard, Tiers: defaultTiers()},
+		settings:   Settings{Mode: ModeStandard, Tiers: defaultTiers(), AutoContinue: true},
 		path:       filepath.Join(dir, "settings.json"),
 		seen:       map[string]Seen{},
 		seenPath:   filepath.Join(dir, "seen.json"),
@@ -141,6 +145,7 @@ func NewStore(dir string) *Store {
 				s.settings.Tiers[k] = v
 			}
 			s.settings.RepoURL = loaded.RepoURL
+			s.settings.AutoContinue = loaded.AutoContinue
 		}
 	}
 	return s
@@ -249,7 +254,7 @@ func (s *Store) Settings() Settings {
 	for k, v := range s.settings.Tiers {
 		tiers[k] = v
 	}
-	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL}
+	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, AutoContinue: s.settings.AutoContinue}
 }
 
 // SetRepoURL sets the published repo URL (may be empty) and persists.
@@ -259,6 +264,22 @@ func (s *Store) SetRepoURL(url string) {
 	s.settings.RepoURL = url
 	s.version++
 	s.saveLocked()
+}
+
+// SetAutoContinue toggles auto-continue for eligible waits.
+func (s *Store) SetAutoContinue(on bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.AutoContinue = on
+	s.version++
+	s.saveLocked()
+}
+
+// AutoContinueOn reports the auto-continue setting.
+func (s *Store) AutoContinueOn() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.AutoContinue
 }
 
 // SetMode changes the strictness mode and persists it.

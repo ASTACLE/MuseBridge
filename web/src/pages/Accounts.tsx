@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useConfirm } from "@/components/confirm-dialog";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -171,6 +172,7 @@ const TERMINAL_TEXT: Record<string, string> = {
 };
 
 export default function Accounts() {
+  const confirm = useConfirm();
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [workspace, setWorkspace] = useState("");
@@ -239,41 +241,20 @@ export default function Accounts() {
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/update`,
-        { name: edit.name.trim(), ...edit.scopes, roots: rootsList(edit.roots) });
+      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim() });
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
   };
 
-  const toggleAccount = async (a: Account) => {
-    try {
-      await post(`/local/v1/accounts/${a.id}/${a.state === "disabled" ? "enable" : "disable"}`);
-      toast.success(a.state === "disabled"
-        ? `「${a.name}」已启用`
-        : `「${a.name}」已停用，它立刻不能操作这台电脑`);
-      load();
-    } catch (e) { toast.error(`操作失败：${(e as Error).message}`); }
-  };
-
   const copyAccessKey = async (a: Account, reset = false) => {
-    if (reset && !confirm(`重置「${a.name}」的接入密钥？旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。`)) return;
+    if (reset && !(await confirm({ key: "reset-key", title: `重置「${a.name}」的接入密钥？`, description: "旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。", confirmLabel: "重置", destructive: true }))) return;
     try {
       const r = await post(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
       await navigator.clipboard.writeText(r.access_key);
       toast.success("接入密钥已复制，粘贴到 Muse 弹出的连接卡里");
       load();
     } catch (e) { toast.error((e as Error).message); load(); }
-  };
-
-  const removeAccount = async (a: Account) => {
-    if (!confirm(`移除账号「${a.name}」？它立刻连不上，需要重新发邀请接入。`)) return;
-    try {
-      await post(`/local/v1/accounts/${a.id}/remove`, undefined, "DELETE");
-      toast.success("已移除");
-      if (openId === a.id) setOpenId(null);
-      load();
-    } catch (e) { toast.error(`移除失败：${(e as Error).message}`); }
   };
 
   const empty = accounts !== null && accounts.length === 0 && pending.length === 0;
@@ -363,10 +344,10 @@ export default function Accounts() {
                     </div>
                   </div>
                   {p.stage === "waiting_join" && (
-                    <>
+                    <div className="flex w-full flex-wrap gap-2 pl-12">
                       <Button size="sm" variant="outline" onClick={() => recopy(p)}>重新复制接入提示词</Button>
                       <Button size="sm" variant="ghost" onClick={() => cancelInvite(p)}>取消邀请</Button>
-                    </>
+                    </div>
                   )}
                 </div>
               );
@@ -415,27 +396,12 @@ export default function Accounts() {
                       {ago(a.last_activity)}
                       {a.current_task ? ` · 正在做：${a.current_task}` : " · 暂无进行中任务"}
                     </div>
-                    <div className="text-sm text-muted-foreground">
-                      {permText(a.scopes, a.roots, workspace)}
-                    </div>
                   </div>
                   {a.has_access_key && (
                     <Button size="sm" onClick={(e) => { e.stopPropagation(); copyAccessKey(a); }}>
                       复制接入密钥
                     </Button>
                   )}
-                  <Button size="sm" variant="outline"
-                    onClick={(e) => { e.stopPropagation(); copyAccessKey(a, true); }}>
-                    重置密钥
-                  </Button>
-                  <Button size="sm" variant="outline"
-                    onClick={(e) => { e.stopPropagation(); toggleAccount(a); }}>
-                    {a.state === "disabled" ? "启用" : "停用"}
-                  </Button>
-                  <Button size="sm" variant="destructive"
-                    onClick={(e) => { e.stopPropagation(); removeAccount(a); }}>
-                    移除
-                  </Button>
                 </div>
                 {open && edit && (
                   <div className="flex flex-col gap-3 border-t bg-muted/40 px-4 py-3">
@@ -444,10 +410,7 @@ export default function Accounts() {
                       <Input value={edit.name} className="w-52"
                         onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                     </div>
-                    <ScopePicker scopes={edit.scopes}
-                      setScopes={(s) => setEdit({ ...edit, scopes: s })} />
-                    <WorkspacePicker roots={edit.roots}
-                      setRoots={(r) => setEdit({ ...edit, roots: r })} />
+                    <p className="text-sm text-muted-foreground">权限、工作区、自动审批和模式在任务页底栏改，这里只改名字。</p>
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>
                       <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>取消</Button>

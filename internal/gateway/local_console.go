@@ -115,7 +115,9 @@ func (s *Server) submitExec(tok *token.Token, req execRequest) (*exec.Job, int, 
 	if err != nil {
 		return nil, http.StatusBadRequest, err.Error()
 	}
-	_ = s.runner.Start(job)
+	if err := s.runner.Start(job); err != nil {
+		return nil, http.StatusInternalServerError, "命令启动失败：" + err.Error()
+	}
 	if waitMs > 0 {
 		s.runner.WaitTerminal(job.ID, time.Duration(waitMs)*time.Millisecond)
 	}

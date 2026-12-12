@@ -1,31 +1,6 @@
 @import "tailwindcss";
-@import "./assets/fonts/harmonyos.css";
 
-/* Fonts: HarmonyOS Sans SC (Chinese, subset embedded, chosen
- * 2026-12-08) + Inter (Latin/digits, variable) + JetBrains Mono
- * (commands/code). Rare characters outside the subset fall back to
- * the system UI font. */
-@font-face {
-  font-family: "Inter";
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url("./assets/fonts/InterVariable.woff2") format("woff2");
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("./assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("./assets/fonts/JetBrainsMono-Medium.woff2") format("woff2");
-}
+/* System fonts only: no bundled webfonts (repo slimming). */
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -36,9 +11,9 @@
  * canvas the panel floats on; --background is the panel itself.
  * --ok/--warn/--bad and --terminal are status/output additions. */
 :root[data-theme="light"] {
-  --background: oklch(0.985 0.003 90);
+  --background: oklch(0.97 0.002 250);
   --foreground: oklch(0.25 0.012 80);
-  --card: oklch(0.998 0.0015 90);
+  --card: oklch(1 0 0);
   --card-foreground: oklch(0.25 0.012 80);
   --popover: oklch(0.998 0.0015 90);
   --popover-foreground: oklch(0.25 0.012 80);
@@ -52,11 +27,11 @@
   --accent-foreground: oklch(0.3 0.015 80);
   --destructive: oklch(0.58 0.21 25);
   --destructive-foreground: oklch(1 0 0);
-  --border: oklch(0.9 0.008 90);
+  --border: oklch(0.92 0.004 250);
   --input: oklch(0.88 0.009 90);
   --ring: oklch(0.52 0.19 258);
-  --radius: 0.75rem;
-  --sidebar: oklch(0.94 0.007 90);
+  --radius: 1rem;
+  --sidebar: oklch(0.955 0.003 250);
   --sidebar-foreground: oklch(0.32 0.015 80);
   --sidebar-primary: oklch(0.52 0.19 258);
   --sidebar-primary-foreground: oklch(1 0 0);
@@ -157,9 +132,8 @@
     0 12px 32px -16px rgba(60, 50, 30, 0.14);
   --shadow-panel: 0 1px 3px rgba(60, 50, 30, 0.06),
     0 24px 48px -24px rgba(60, 50, 30, 0.18);
-  --font-sans: "Inter", "HarmonyOS Sans SC", "PingFang SC",
-    "Microsoft YaHei UI", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "HarmonyOS Sans SC", ui-monospace, Consolas,
+  --font-sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, Consolas, "Microsoft YaHei UI",
     monospace;
 }
 
@@ -182,3 +156,209 @@
     background: color-mix(in oklch, var(--primary) 25%, transparent);
   }
 }
+
+/* Global thin rounded translucent scrollbars, muse.ai style. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
+}
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in oklch, var(--foreground) 22%, transparent);
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklch, var(--foreground) 38%, transparent);
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Frameless window: self-drawn title bar drag regions. */
+.app-drag {
+  --app-region: drag;
+}
+.app-no-drag {
+  --app-region: no-drag;
+}
+@keyframes chip-pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* Responsive mobile: bottom nav + more sheet, muse.ai style. */
+.mb-bottom-nav{display:none}
+.mb-gear-wrap{display:none!important}
+@media (max-width:768px){
+  .mb-sidebar,.mb-drawer-btn,.mb-search-btn,footer{display:none!important}
+  .mb-content-wrap{padding:0!important}
+  .mb-content-wrap>div{border-radius:0!important;border:0!important;box-shadow:none!important}
+  .mb-page{max-width:100%!important;padding:12px 12px 16px!important}
+  .mb-titlebar{height:48px}
+  .mb-titlebar .app-drag span{max-width:38vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  body{font-size:15px}
+  .mb-page button{min-height:40px}
+  .mb-page input,.mb-page textarea,.mb-page select{font-size:16px!important;min-width:0}
+  .mb-page [class*="grid-cols-2"]{grid-template-columns:1fr 1fr!important}
+  *{scrollbar-width:none}
+  *::-webkit-scrollbar{width:0;height:0}
+  [role="dialog"]{max-width:calc(100vw - 24px)!important}
+  .mb-bottom-nav{display:flex;position:sticky;bottom:0;z-index:40;gap:4px;padding:6px 10px calc(6px + env(safe-area-inset-bottom));background:color-mix(in oklch,var(--sidebar) 84%,transparent);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);border-top:1px solid var(--border)}
+  .mb-bottom-item{flex:1;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:16px;font-size:11px;line-height:1;color:var(--muted-foreground);transition:color .18s,transform .12s;-webkit-tap-highlight-color:transparent}
+  .mb-bottom-item:active{transform:scale(.94)}
+  .mb-bottom-pill{display:flex;align-items:center;justify-content:center;width:52px;height:28px;border-radius:999px;transition:background .18s,color .18s}
+  .mb-bottom-active{color:var(--foreground);font-weight:600}
+  .mb-bottom-active .mb-bottom-pill{background:color-mix(in oklch,var(--primary) 18%,transparent);color:var(--primary)}
+  .mb-more-backdrop{display:flex;position:fixed;inset:0;z-index:60;align-items:flex-end;background:rgba(0,0,0,.42);backdrop-filter:blur(2px)}
+  .mb-more-sheet{width:100%;padding:10px 14px calc(14px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:var(--background);box-shadow:0 -12px 40px rgba(0,0,0,.25);animation:chip-pop .22s ease}
+  .mb-more-handle{width:40px;height:4px;margin:2px auto 12px;border-radius:999px;background:var(--border)}
+  .mb-more-row{display:flex;width:100%;min-height:52px;align-items:center;gap:14px;padding:0 14px;border-radius:14px;font-size:16px;text-align:left}
+  .mb-more-row-active{background:color-mix(in oklch,var(--primary) 12%,transparent);color:var(--primary);font-weight:600}
+}
+
+@media (max-width:768px){
+  .mb-gear-wrap{display:flex!important}
+  .mb-gear-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:70;min-width:160px;padding:6px;border:1px solid var(--border);border-radius:14px;background:var(--background);box-shadow:0 12px 40px rgba(0,0,0,.25);animation:chip-pop .18s ease}
+  .mb-gear-row{display:flex;width:100%;min-height:44px;align-items:center;gap:10px;padding:0 12px;border-radius:10px;font-size:15px;text-align:left}
+  .mb-gear-row-active{background:color-mix(in oklch,var(--primary) 12%,transparent);color:var(--primary);font-weight:600}
+  .mb-chips{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;padding-bottom:2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .mb-chips::-webkit-scrollbar{display:none}
+  .mb-chips>*{flex-shrink:0}
+}
+
+/* Mobile second interaction set (2026-12-10): single column, 44px touch,
+   no squeeze/truncate. Community: 44-48px targets, one column cards,
+   bottom nav 3-5, tables/lists become cards, no hover-only. */
+@media (max-width:768px){
+  html,body{overflow-x:hidden}
+  .mb-page{padding:14px 14px 20px!important}
+  .mb-page button{min-height:44px}
+  .mb-page button.h-6{min-height:24px!important;height:24px!important;width:44px!important;flex:none!important}
+  .mb-titlebar button{min-width:44px;min-height:44px}
+  .mb-bottom-item{min-height:52px}
+  /* single column everywhere: dashboard/tools/accounts grids */
+  .mb-page [class*="grid-cols-2"],.mb-page [class*="sm:grid-cols-2"],.mb-page [class*="lg:grid-cols-"]{grid-template-columns:1fr!important}
+  /* no truncation squeeze: wrap instead */
+  .mb-page .truncate{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;line-height:1.35}
+  .mb-page .max-w-72{max-width:100%!important}
+  /* task capsules: full-width row, clear button wraps below */
+  .mb-page .max-w-40,.mb-page .max-w-72{min-width:0!important}
+  /* composer: chips row, then input + pause/stop row */
+  .mb-page div:has(>.mb-chips){flex-wrap:wrap!important;overflow:visible!important}
+  .mb-chips{flex:1 1 100%;overflow:visible!important;flex-wrap:wrap!important}
+  .mb-chips>button{min-height:44px;white-space:nowrap}
+  .mb-page div:has(>.mb-chips)>input{flex:1 1 150px;min-height:44px}
+  /* settings definition rows stack */
+  .mb-page .w-24{width:auto!important}
+  /* tool rows: name/desc visible, connect button 44 */
+  .mb-page img{flex:none}
+  [role="dialog"]{width:calc(100vw - 24px)!important;max-height:calc(100dvh - 48px);overflow:auto}
+}
+
+/* Mobile overflow hardening round 2: screenshot-verified 390px.
+   Root cause: flex/grid children min-content pushed page to ~430px,
+   right edge + bottom-nav 5th icon + titlebar gear cut off. */
+@media (max-width:768px){
+  html,body,#root{width:100%;max-width:100vw;overflow-x:hidden}
+  .mb-titlebar{max-width:100vw;overflow:hidden}
+  .mb-content-wrap,.mb-content-wrap>div,main{min-width:0!important;max-width:100vw}
+  .mb-page{width:100%!important;max-width:100vw!important;box-sizing:border-box;overflow-x:hidden}
+  .mb-page *{min-width:0!important;max-width:100%}
+  .mb-page .grid{grid-template-columns:1fr!important}
+  .mb-bottom-nav{width:100vw;box-sizing:border-box}
+  .mb-bottom-item{min-width:0!important}
+}
+
+/* Mobile task strip: capsule must not squeeze into vertical text.
+   Clear button wraps to its own line; balls stay round 44px. */
+@media (max-width:768px){
+  .mb-task-strip{flex-wrap:wrap!important}
+  .mb-task-strip>div:first-child{flex:1 1 100%}
+  .mb-task-capsule{min-width:170px!important;max-width:100%!important;min-height:44px}
+  .mb-task-capsule .truncate{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;overflow-wrap:normal!important}
+  .mb-task-ball{width:44px!important;height:44px!important;min-height:44px!important;flex:none!important}
+  .mb-clear-finished{margin-left:auto;min-height:40px!important}
+}
+
+@media (max-width:768px){
+  .mb-page input[type="search"],.mb-page input[placeholder*="搜索"]{width:100%!important}
+}
+
+@media (max-width:768px){
+.mb-brand{display:none}
+.mb-titlebar{overflow:visible}
+.mb-titlebar button{min-width:36px;min-height:40px}
+.mb-titlebar>div{flex-shrink:0}
+.mb-titlebar .app-drag{min-width:0}
+}
+
+@media (max-width:480px){.mb-plan-elapsed{display:none}}
+
+/* Compact task chrome (2026-12-10): top tabs one row no wrap/stack,
+   composer one compact container: input row + single toolbar row. */
+@media (max-width:768px){
+  .mb-task-strip{flex-wrap:nowrap!important;gap:6px}
+  .mb-task-strip>div:first-child{flex:1 1 auto!important;min-width:0;overflow-x:auto;scrollbar-width:none}
+  .mb-task-strip>div:first-child::-webkit-scrollbar{display:none}
+  .mb-task-capsule{min-width:0!important;max-width:220px!important;min-height:34px!important;height:34px;padding-top:0;padding-bottom:0}
+  .mb-task-capsule button{min-height:32px!important}
+  .mb-task-ball{width:34px!important;height:34px!important;min-height:34px!important}
+  .mb-clear-finished{min-height:34px!important;height:34px;padding:0 10px;margin-left:0}
+  .mb-clear-label{display:none}
+  .mb-composer{border-radius:16px!important;padding:4px 6px!important;gap:0!important}
+  .mb-composer input{min-height:28px!important;height:28px;padding:2px 6px!important;font-size:14px}
+  .mb-composer .mb-chips{flex:0 1 auto!important;flex-wrap:nowrap!important;overflow:hidden!important;padding:0!important}
+  .mb-composer .mb-chips>button{min-height:26px!important;height:26px;padding:0 8px!important;font-size:12px}
+  .mb-composer button{min-height:26px!important;height:26px;padding-top:0!important;padding-bottom:0!important}
+  .mb-btn-label{display:none}
+}
+
+.mb-composer{border-radius:16px!important;padding:4px 6px!important;gap:0!important;height:auto!important;min-height:0!important}
+.mb-composer>div{gap:2px!important}
+.mb-composer input{min-height:28px!important;height:28px!important;padding:2px 6px!important;font-size:14px;line-height:20px}
+.mb-composer .mb-chips{flex:0 1 auto!important;flex-wrap:nowrap!important;overflow:hidden!important;padding:0!important}
+.mb-composer .mb-chips>button,.mb-composer button{min-height:28px!important;height:28px!important;padding-top:0!important;padding-bottom:0!important;font-size:12px}
+
+.mb-composer .mb-chips{overflow:visible!important}.mb-composer .mb-chips>button{max-width:118px;overflow:hidden;white-space:nowrap}@media (max-width:640px){.mb-composer .mb-chips>button{max-width:92px}.mb-composer .mb-btn-label{display:none}}
+@media (max-width:640px){.mb-composer>div:first-child{flex-wrap:wrap!important}.mb-composer input{flex:1 1 100%!important;min-width:0!important}.mb-composer>div:first-child>div{flex:1 1 100%!important;justify-content:space-between!important}.mb-composer .mb-chips>button{max-width:none!important}}
+.mb-composer>div:first-child>div{gap:8px!important}.mb-composer button{margin-left:2px}
+/* Muse capsule composer */
+.mb-composer{border-radius:999px!important;background:color-mix(in srgb,var(--card) 82%,transparent)!important;backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);box-shadow:0 8px 28px rgb(0 0 0/.10),0 1px 4px rgb(0 0 0/.06)!important;border:1px solid rgb(0 0 0/.06)!important;padding:5px 6px 5px 14px!important;margin:4px 2px}
+.mb-composer input{background:transparent!important}
+.mb-composer button{border-radius:999px!important}
+@media (max-width:640px){.mb-composer>div:first-child{flex-wrap:nowrap!important}.mb-composer input{flex:1 1 auto!important;min-width:0!important}.mb-composer>div:first-child>div{flex:0 1 auto!important;justify-content:flex-end!important}}
+
+/* Capsule overflow fix: clip inner elements to pill shape, shrink instead of protruding */
+.mb-composer{overflow:clip!important;box-sizing:border-box;max-width:100%;min-width:0}
+.mb-composer>div{min-width:0!important;max-width:100%}
+.mb-composer input{min-width:0!important;flex:1 1 0!important;text-overflow:ellipsis}
+.mb-composer .mb-chips{overflow:hidden!important;min-width:0!important;flex:0 1 auto!important}
+.mb-composer .mb-chips>button{overflow:hidden!important;text-overflow:ellipsis;min-width:0!important}
+.mb-composer button{flex:none;max-width:100%}
+@media (max-width:640px){.mb-composer{padding:4px 5px 4px 10px!important}.mb-composer .mb-chips>button{max-width:76px!important}}
+
+.mb-composer>p{padding:2px 12px 4px;overflow-wrap:anywhere;min-width:0}
+.mb-composer>div>div{flex-shrink:1!important;min-width:0!important}
+
+/* Narrow capsule: chips icon-only, input keeps usable width */
+@media (max-width:640px){
+  .mb-composer input{flex:1 1 96px!important;min-width:80px!important}
+  .mb-composer .mb-chips{gap:4px!important;flex:none!important}
+  .mb-composer .mb-chips>button{font-size:0!important;max-width:none!important;padding:0 7px!important;gap:0!important;justify-content:center}
+  .mb-composer .mb-chips>button svg{width:15px;height:15px;flex:none}
+  .mb-composer .mb-chips>span{display:none!important}
+  .mb-composer>div{gap:4px!important}
+  .mb-composer>div>div{gap:4px!important;flex:none!important}
+}
+

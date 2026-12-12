@@ -26,15 +26,15 @@ const (
 // Token is one Muse's credential. Hash is the SHA-256 hex of the
 // plaintext token; the plaintext itself is never stored anywhere.
 type Token struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Hash      string    `json:"hash"`
-	Scopes    Scopes    `json:"scopes"`
-	Roots     []string  `json:"roots"`
-	Status    string    `json:"status"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Hash   string   `json:"hash"`
+	Scopes Scopes   `json:"scopes"`
+	Roots  []string `json:"roots"`
+	Status string   `json:"status"`
 	// Avatar is the account avatar as reported by Muse at knock
 	// time: a local filename under <data>/avatars/, or an https URL.
-	Avatar    string    `json:"avatar,omitempty"`
+	Avatar string `json:"avatar,omitempty"`
 	// Device is the self-reported device name from knock time.
 	Device    string    `json:"device,omitempty"`
 	CreatedAt time.Time `json:"created_at"`

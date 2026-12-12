@@ -248,3 +248,41 @@ func TestExactlyOneInProgressInvariant(t *testing.T) {
 		t.Fatalf("finished plan must have no in_progress: %+v", upd.Plan)
 	}
 }
+
+func TestWaitingConfirmExplicitAndAutoRelease(t *testing.T) {
+	s := NewStore(t.TempDir())
+	task := s.StartTask("tok", "项目", "MuseBridge-repo", []string{"第一步", "第二步"}, "第一步", "做事")
+	// Manual wait: explicit status, not stalled even after long idle.
+	w, ok, armed := s.SetTaskWaitingConfirm(task.ID, "被安全检查拦住，等确认继续处理仓库", false)
+	if !ok || armed || w.Status != TaskWaiting || w.WaitingSince == nil {
+		t.Fatalf("manual wait = %+v ok=%v armed=%v", w, ok, armed)
+	}
+	s.mu.Lock()
+	s.tasks[task.ID].LastActivityAt = s.tasks[task.ID].LastActivityAt.Add(-2 * time.Hour)
+	s.mu.Unlock()
+	for _, snap := range s.tasksSnapshotLocked() {
+		if snap.ID == task.ID && snap.Status != TaskWaiting {
+			t.Fatalf("waiting task reclassified as %s", snap.Status)
+		}
+	}
+	if _, msg := s.ValidateTask(task.ID, "tok"); msg == "" {
+		t.Fatal("write during manual wait must be blocked with instructions")
+	}
+	// Approve releases and queues directive.
+	a, ok := s.ApproveWaiting(task.ID)
+	if !ok || a.Status != TaskRunning || len(a.Directives) != 1 {
+		t.Fatalf("approve = %+v ok=%v", a, ok)
+	}
+	// Auto wait in authorized workspace arms countdown; sensitive never arms.
+	_, _, armed = s.SetTaskWaitingConfirm(task.ID, "被安全检查拦住，等确认继续处理仓库", true)
+	if !armed {
+		t.Fatal("eligible wait should arm auto-continue")
+	}
+	_, _, armed = s.SetTaskWaitingConfirm(task.ID, "等确认删除旧文件", true)
+	if armed {
+		t.Fatal("sensitive wait must never auto-continue")
+	}
+	if !SensitiveWaitingReason("等确认公开仓库") || SensitiveWaitingReason("等确认继续改代码") {
+		t.Fatal("sensitive classification wrong")
+	}
+}

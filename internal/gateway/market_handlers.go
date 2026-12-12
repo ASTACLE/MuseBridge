@@ -106,15 +106,24 @@ func (s *Server) localMarketHandler(w http.ResponseWriter, r *http.Request) {
 			status = "已停用"
 		}
 		sort.Slice(tl, func(i, j int) bool { return tl[i].Name < tl[j].Name })
-		groups = append(groups, marketGroup{ID: gid, Name: plugins.GroupName(gid), Description: "已安装的插件", Icon: "puzzle", Category: "插件", Enabled: en, Status: status, OpenNote: openNote(gid, tl), Tools: tl})
+		name, desc, icon, cat := plugins.GroupName(gid), "已安装的插件", "puzzle", "插件"
+		for _, c := range plugins.Catalog {
+			if c.ID == gid {
+				name, desc = c.Name, c.Description
+				if meta, ok := plugins.CatalogMeta[gid]; ok {
+					icon, cat = meta.Icon, meta.Category
+				}
+			}
+		}
+		groups = append(groups, marketGroup{ID: gid, Name: name, Description: desc, Icon: icon, Category: cat, Enabled: en, Status: status, OpenNote: openNote(gid, tl), Tools: tl})
 	}
-	loaded := 0
-	for _, g := range groups {
-		loaded += len(g.Tools)
+	catalog := s.plugins.List()
+	for i := range catalog {
+		catalog[i].ToolCount = len(byGroup[catalog[i].ID])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"groups": groups, "catalog": s.plugins.List(),
-		"total": loaded, "exposed": exposed, "connected": err == nil,
+		"groups": groups, "catalog": catalog,
+		"total": len(tools), "exposed": exposed, "connected": err == nil,
 	})
 }
 
@@ -135,7 +144,10 @@ func (s *Server) localMarketSwitchHandler(w http.ResponseWriter, r *http.Request
 		s.market().SetTool(req.Tool, req.Enabled)
 	} else if req.Group != "" {
 		s.market().SetGroup(req.Group, req.Enabled)
-		_ = s.plugins.Toggle(req.Group, req.Enabled)
+		if err := s.plugins.Toggle(req.Group, req.Enabled); err != nil {
+			http.Error(w, "开关失败："+err.Error(), http.StatusInternalServerError)
+			return
+		}
 	} else {
 		http.Error(w, "缺 group 或 tool", http.StatusBadRequest)
 		return
@@ -153,12 +165,20 @@ var safeTestTools = map[string]struct {
 	What string
 	Args map[string]any
 }{
-	"files":  {"files_1mcp_list_allowed_directories", "真调用「看工作区」", map[string]any{}},
-	"time":   {"get_current_time", "真调用「看当前时间」", map[string]any{"timezone": "Asia/Shanghai"}},
-	"dc":     {"dc_1mcp_list_processes", "真调用「看正在跑的进程」", map[string]any{}},
-	"win":    {"win_1mcp_Wait", "真调用「等待 0.1 秒」（不碰桌面）", map[string]any{"duration": 0.1}},
-	"serena": {"serena_1mcp_initial_instructions", "真调用「读使用说明」", map[string]any{}},
-	"ctx7":   {"ctx7_1mcp_resolve-library-id", "真调用「查 React 文档编号」", map[string]any{"libraryName": "react", "query": "react"}},
+	"files":               {"files_1mcp_list_allowed_directories", "真调用「看工作区」", map[string]any{}},
+	"time":                {"get_current_time", "真调用「看当前时间」", map[string]any{"timezone": "Asia/Shanghai"}},
+	"dc":                  {"dc_1mcp_list_processes", "真调用「看正在跑的进程」", map[string]any{}},
+	"win":                 {"win_1mcp_Wait", "真调用「等待 0.1 秒」（不碰桌面）", map[string]any{"duration": 0.1}},
+	"serena":              {"serena_1mcp_initial_instructions", "真调用「读使用说明」", map[string]any{}},
+	"ctx7":                {"ctx7_1mcp_resolve-library-id", "真调用「查 React 文档编号」", map[string]any{"libraryName": "react", "query": "react"}},
+	"git":                 {"git_status", "真调用「看仓库状态」", map[string]any{"repo_path": "D:\\Workspace\\Muse\\MuseBridge-repo"}},
+	"memory":              {"read_graph", "真调用「读记忆图谱」", map[string]any{}},
+	"fetch":               {"fetch", "真调用「抓示例网页」", map[string]any{"url": "https://example.com"}},
+	"sequential-thinking": {"sequentialthinking", "真调用「分步推理一步」", map[string]any{"thought": "测试", "nextThoughtNeeded": false, "thoughtNumber": 1, "totalThoughts": 1}},
+	"sqlite":              {"list_tables", "真调用「列数据库表」", map[string]any{}},
+	"everything":          {"echo", "真调用「回声测试」", map[string]any{"message": "ping"}},
+	"brave-search":        {"brave_web_search", "真调用「联网搜索」", map[string]any{"query": "MuseBridge"}},
+	"github":              {"search_repositories", "真调用「搜 GitHub 仓库」", map[string]any{"query": "MuseBridge"}},
 }
 
 func (s *Server) localMarketTestHandler(w http.ResponseWriter, r *http.Request) {
@@ -193,11 +213,17 @@ func (s *Server) localMarketTestHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if st, ok := safeTestTools[req.Group]; ok {
+		found := false
 		for _, n := range names {
 			if strings.Contains(n, st.Tool) {
 				st.Tool = n
+				found = true
 				break
 			}
+		}
+		if !found {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "安全测试工具还没加载出来，插件可能没启动成功", "ms": time.Since(start).Milliseconds()})
+			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()

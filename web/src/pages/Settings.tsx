@@ -12,9 +12,12 @@ export default function Settings() {
   const { connection, activity } = useStatus();
   const [port, setPort] = useState("");
   const [repo, setRepo] = useState("");
+  const [autoContinue, setAutoContinue] = useState(false);
+  const [autostart, setAutostart] = useState(false);
+  useEffect(() => { fetch("/local/v1/onboard/status").then((r) => r.json()).then((d) => setAutostart(!!d.autostart)).catch(() => {}); }, []);
   useEffect(() => {
     fetch("/local/v1/settings").then((r) => r.json())
-      .then((d) => setRepo(d.repo_url ?? "")).catch(() => {});
+      .then((d) => { setRepo(d.repo_url ?? ""); setAutoContinue(!!d.auto_continue); }).catch(() => {});
   }, []);
   const saveRepo = async () => {
     const r = await fetch("/local/v1/settings", {
@@ -79,6 +82,35 @@ export default function Settings() {
 
       <Card>
         <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div className="font-medium">已授权项目自动继续</div>
+            <button
+              role="switch"
+              aria-checked={autoContinue}
+              aria-label="已授权项目自动继续"
+              onClick={async () => {
+                const next = !autoContinue;
+                const r = await fetch("/local/v1/settings", {
+                  method: "POST", headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ auto_continue: next }),
+                });
+                if (r.ok) { setAutoContinue(next); toast.success(next ? "已开启：已授权工作区的等待确认会自动放行" : "已关闭：等待确认都要你点头"); }
+                else toast.error("保存失败");
+              }}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${autoContinue ? "bg-primary" : "bg-muted-foreground/30"}`}
+            >
+              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow transition-all ${autoContinue ? "left-[22px]" : "left-0.5"}`} />
+            </button>
+          </div>
+          <p className="text-muted-foreground">
+            开启后，Muse 在已授权工作区里被安全检查拦住等确认时，任务页横幅倒计时 5 秒自动放行并记录日志，不用你点头。
+            删除、公开、凭据、付款类永远要人工确认。默认关。
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
           <div className="font-medium">网关端口</div>
           <p className="text-muted-foreground">
             现在用的是 {connection?.gateway_addr ?? "…"}。端口被别的程序占了可以改一个，保存后重启生效；启动时端口被占也会自动往后找空闲的。
@@ -114,6 +146,31 @@ export default function Settings() {
       </Card>
 
       <Card>
+        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+          <div className="font-medium">常规</div>
+          <div className="flex items-center justify-between gap-4">
+            <div><div>开机自动启动</div><p className="text-muted-foreground">登录电脑后自动启动 MuseBridge。</p></div>
+            <button role="switch" aria-checked={autostart} aria-label="开机自动启动"
+              onClick={async () => {
+                const next = !autostart;
+                const r = await fetch("/local/v1/onboard/autostart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: next }) });
+                if (r.ok) { setAutostart(next); toast.success(next ? "已开启开机自启" : "已关闭开机自启"); } else toast.error("保存失败");
+              }}
+              className={`relative h-6 w-11 shrink-0 rounded-full transition-colors ${autostart ? "bg-primary" : "bg-muted-foreground/30"}`}>
+              <span className={`absolute top-0.5 size-5 rounded-full bg-background shadow transition-all ${autostart ? "left-[22px]" : "left-0.5"}`} />
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div><div>关闭时最小化到托盘</div><p className="text-muted-foreground">关掉窗口不会退出，托盘还留着，连接不断。</p></div>
+            <span className="shrink-0 text-muted-foreground">已开启</span>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <div>界面语言</div><span className="text-muted-foreground">简体中文</span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
         <CardContent className="flex flex-col gap-1.5 pt-4 text-sm">
           <div className="font-medium">窗口与托盘</div>
           <p className="text-muted-foreground">
@@ -121,7 +178,7 @@ export default function Settings() {
             的进度和正在干什么），右键托盘可以打开大窗口或退出。
           </p>
           <p className="text-muted-foreground">
-            开机自启和通知还没有后端，所以这里不放假开关。
+            开机自启在上面「常规」里开关。
           </p>
         </CardContent>
       </Card>

@@ -1,16 +1,19 @@
 package gateway
 
 import (
+	"context"
 	"errors"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
-	"net/http"
 	"sync"
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/onboard"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
 
@@ -201,13 +204,47 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var req tokenRequest
+	// Partial update: toolbar chips change one thing at a time
+	// (a scope, the workspace) and rename changes only the name;
+	// omitted fields keep their current values.
+	var req struct {
+		Name   *string   `json:"name"`
+		Search *bool     `json:"search"`
+		Read   *bool     `json:"read"`
+		Write  *bool     `json:"write"`
+		Exec   *bool     `json:"exec"`
+		Roots  *[]string `json:"roots"`
+	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	roots := s.resolveTokenRoots(req.Roots)
-	scopes := token.Scopes{Search: req.Search, Read: req.Read, Write: req.Write, Exec: req.Exec}
-	if err := token.ValidateCreate(req.Name, scopes, roots); err != nil {
+	cur, err := s.tokens.Get(r.PathValue("id"))
+	if err != nil || cur == nil {
+		http.Error(w, "这个账号不存在了，刷新看看", http.StatusNotFound)
+		return
+	}
+	name := cur.Name
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		name = strings.TrimSpace(*req.Name)
+	}
+	scopes := cur.Scopes
+	if req.Search != nil {
+		scopes.Search = *req.Search
+	}
+	if req.Read != nil {
+		scopes.Read = *req.Read
+	}
+	if req.Write != nil {
+		scopes.Write = *req.Write
+	}
+	if req.Exec != nil {
+		scopes.Exec = *req.Exec
+	}
+	roots := cur.Roots
+	if req.Roots != nil {
+		roots = s.resolveTokenRoots(*req.Roots)
+	}
+	if err := token.ValidateCreate(name, scopes, roots); err != nil {
 		writeError(w, err)
 		return
 	}
@@ -215,7 +252,7 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	tok, err := s.tokens.Update(r.PathValue("id"), req.Name, scopes, roots)
+	tok, err := s.tokens.Update(r.PathValue("id"), name, scopes, roots)
 	if err != nil {
 		if errors.Is(err, token.ErrTokenNotFound) {
 			http.Error(w, "这个账号不存在了，刷新看看", http.StatusNotFound)
@@ -301,7 +338,9 @@ func (s *Server) workspaceCreateHandler(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var req struct{ Name string `json:"name"` }
+	var req struct {
+		Name string `json:"name"`
+	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
@@ -316,4 +355,45 @@ func (s *Server) workspaceCreateHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "workspace": name})
+}
+
+// workspacePickHandler pops the native Windows folder picker on
+// the user's desktop (gateway runs in the interactive session)
+// and returns the chosen folder relative to the workspace base.
+// Picking outside the base is refused: roots must stay inside
+// the authorized workspace.
+func (s *Server) workspacePickHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	base, _ := s.roots.Dir("muse")
+	script := "Add-Type -AssemblyName System.Windows.Forms; " +
+		"$d = New-Object System.Windows.Forms.FolderBrowserDialog; " +
+		"$d.Description = '选择工作区文件夹'; " +
+		"$d.SelectedPath = '" + strings.ReplaceAll(base, "'", "''") + "'; " +
+		"if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.SelectedPath }"
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-STA", "-Command", script)
+	procwin.Hide(cmd) // console hidden; the picker dialog itself shows
+	out, err := cmd.Output()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "文件夹选择框没打开"})
+		return
+	}
+	picked := strings.TrimSpace(string(out))
+	if picked == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"cancelled": true})
+		return
+	}
+	rel, err := filepath.Rel(base, picked)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "只能选工作区里面的文件夹：" + base})
+		return
+	}
+	if rel == "." {
+		rel = ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"workspace": filepath.ToSlash(rel), "path": picked})
 }

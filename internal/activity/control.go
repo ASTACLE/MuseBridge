@@ -94,7 +94,8 @@ func (s *Store) SetTaskControl(id, action string) (Task, bool) {
 			t.LastReportAt = now // grace period after resume
 		}
 	case "stop":
-		if t.Status == TaskRunning || t.Status == TaskPaused {
+		if t.Status == TaskRunning || t.Status == TaskPaused || t.Status == TaskWaiting {
+			clearWaitingLocked(t, now)
 			if t.PausedAt != nil {
 				t.PausedTotalMs += now.Sub(*t.PausedAt).Milliseconds()
 				t.PausedAt = nil
@@ -124,7 +125,7 @@ func (s *Store) DeleteTask(id string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.tasks[id]
-	if !ok || t.Status == TaskRunning {
+	if !ok || t.Status == TaskRunning || t.Status == TaskWaiting {
 		return false
 	}
 	delete(s.tasks, id)
@@ -145,13 +146,13 @@ func (s *Store) DeleteTask(id string) bool {
 	return true
 }
 
-// ClearFinishedTasks removes every done/stopped task and returns
-// how many went. Running/paused tasks are untouched.
+// ClearFinishedTasks removes every history task (done/stopped/
+// stalled/closeable/paused). Running/waiting tasks are untouched.
 func (s *Store) ClearFinishedTasks() int {
 	s.mu.Lock()
 	ids := []string{}
 	for id, t := range s.tasks {
-		if t.Status == TaskDone || t.Status == TaskStopped || t.Status == TaskStalled || t.Status == TaskCloseable {
+		if t.Status != TaskRunning && t.Status != TaskWaiting {
 			ids = append(ids, id)
 		}
 	}

@@ -302,10 +302,13 @@ func (c *Client) initializeLocked(ctx context.Context) error {
 // session after a 1MCP restart is reset and retried once.
 func (c *Client) ToolsList(ctx context.Context) ([]ToolInfo, error) {
 	if err := c.Initialize(ctx); err != nil {
-		return nil, err
+		c.Reset()
+		if err := c.Initialize(ctx); err != nil {
+			return nil, err
+		}
 	}
 	tools, err := c.toolsListOnce(ctx)
-	if err != nil && isSessionError(err) {
+	if err != nil {
 		c.Reset()
 		if err := c.Initialize(ctx); err != nil {
 			return nil, err

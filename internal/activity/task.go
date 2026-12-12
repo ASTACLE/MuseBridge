@@ -19,6 +19,10 @@ const (
 	TaskRunning = "running"
 	TaskDone    = "done"
 	TaskStalled = "stalled"
+	// TaskWaiting: agent explicitly reported it is blocked waiting
+	// for the user to confirm (e.g. a safety check). Distinct from
+	// stalled: we know why it stopped and what unblocks it.
+	TaskWaiting   = "waiting"
 	TaskCloseable = "closeable"
 )
 
@@ -50,16 +54,26 @@ type CheckpointInfo struct {
 
 // Task is one unit of parallel work.
 type Task struct {
-	ID             string          `json:"id"`
-	TokenID        string          `json:"token_id"`
-	Project        string          `json:"project"`
-	Workspace      string          `json:"workspace"`
-	Plan           []PlanStep      `json:"plan"`
-	CurrentStep    int             `json:"current_step"` // 1-based, 0 = none
-	Doing          string          `json:"doing"`
-	Purpose        string          `json:"purpose"`
-	Status         string          `json:"status"` // running | paused | done | stopped | stalled
-	Waiting        string          `json:"waiting,omitempty"`
+	ID          string     `json:"id"`
+	TokenID     string     `json:"token_id"`
+	Project     string     `json:"project"`
+	Workspace   string     `json:"workspace"`
+	Plan        []PlanStep `json:"plan"`
+	CurrentStep int        `json:"current_step"` // 1-based, 0 = none
+	Doing       string     `json:"doing"`
+	Purpose     string     `json:"purpose"`
+	Status      string     `json:"status"` // running | paused | done | stopped | stalled | waiting
+	Waiting     string     `json:"waiting,omitempty"`
+	// WaitingReason: why the agent is waiting for confirmation,
+	// in plain Chinese, shown in the task-page banner.
+	WaitingReason string `json:"waiting_reason,omitempty"`
+	// WaitingSince freezes the elapsed clock while waiting.
+	WaitingSince *time.Time `json:"waiting_since,omitempty"`
+	// WaitingAutoAt: when auto-continue will release this wait
+	// (only when the user enabled it and the wait is eligible).
+	WaitingAutoAt *time.Time `json:"waiting_auto_at,omitempty"`
+	// AutoNote records the last auto-continue release, for the banner/log.
+	AutoNote       string          `json:"auto_note,omitempty"`
 	Warning        string          `json:"warning,omitempty"`
 	Checkpoint     *CheckpointInfo `json:"checkpoint,omitempty"`
 	StartedAt      time.Time       `json:"started_at"`
@@ -77,8 +91,8 @@ type Task struct {
 	// one in-progress step, remind when it goes stale. After
 	// PlanStaleAfterCalls calls the next write/exec is refused
 	// until the agent updates the plan (2026-12-10).
-	CallsSincePlanUpdate int `json:"calls_since_plan_update,omitempty"`
-	Reused         bool            `json:"-"`
+	CallsSincePlanUpdate int  `json:"calls_since_plan_update,omitempty"`
+	Reused               bool `json:"-"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.
@@ -123,7 +137,6 @@ func normalizePlan(titles []string) []PlanStep {
 	}
 	return plan
 }
-
 
 // mergePlan replaces plan titles while preserving done status by title.
 func mergePlan(old []PlanStep, titles []string) []PlanStep {
@@ -228,6 +241,24 @@ func matchLaterStep(t *Task, text string) int {
 	return 0
 }
 
+func samePlanTitles(plan []PlanStep, titles []string) bool {
+	if len(plan) != len(titles) || len(titles) == 0 {
+		return false
+	}
+	for i := range plan {
+		if plan[i].Title != titles[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func isTestTask(project, doing string, planTitles []string) bool {
+	hay := project + " " + doing + " " + strings.Join(planTitles, " ")
+	return strings.Contains(hay, "测试") || strings.Contains(hay, "验收") ||
+		strings.Contains(strings.ToLower(hay), "test")
+}
+
 // StartTask issues a task id. When another running task already
 // occupies the same workspace, the new task still starts but
 // carries a warning telling the agent to use its own branch or
@@ -241,10 +272,13 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 	// Same account + same project name = same task. Agents often
 	// re-report the plan after a stall/restart; reuse instead of
 	// spawning a duplicate card (one stalled, one running).
-	if strings.TrimSpace(project) != "" {
+	{
 		var dup *Task
 		for _, other := range s.tasks {
-			if other.TokenID == tokenID && other.Project == project &&
+			sameName := strings.TrimSpace(project) != "" && other.Project == project
+			sameUnnamed := strings.TrimSpace(project) == "" && strings.TrimSpace(other.Project) == "" &&
+				workspace != "" && other.Workspace == workspace && samePlanTitles(other.Plan, planTitles)
+			if other.TokenID == tokenID && (sameName || sameUnnamed) &&
 				other.Status != TaskDone && other.Status != TaskStopped {
 				if dup == nil || other.LastActivityAt.After(dup.LastActivityAt) {
 					dup = other
@@ -253,7 +287,10 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		}
 		if dup != nil {
 			for id, other := range s.tasks {
-				if id != dup.ID && other.TokenID == tokenID && other.Project == project &&
+				sameName := strings.TrimSpace(project) != "" && other.Project == project
+				sameUnnamed := strings.TrimSpace(project) == "" && strings.TrimSpace(other.Project) == "" &&
+					workspace != "" && other.Workspace == workspace && samePlanTitles(other.Plan, planTitles)
+				if id != dup.ID && other.TokenID == tokenID && (sameName || sameUnnamed) &&
 					other.Status != TaskDone && other.Status != TaskStopped {
 					delete(s.tasks, id)
 				}
@@ -274,6 +311,9 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 			dup.Status = TaskRunning
 			dup.FinishedAt = nil
 			dup.Waiting = ""
+			dup.WaitingReason = ""
+			dup.WaitingSince = nil
+			dup.WaitingAutoAt = nil
 			dup.LastReportAt = now
 			dup.LastActivityAt = now
 			normalizeCurrentStep(dup)
@@ -293,7 +333,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 		Project: project, Workspace: workspace,
 		Plan: normalizePlan(planTitles), Doing: doing, Purpose: purpose,
 		Status: TaskRunning, StartedAt: now, LastReportAt: now, LastActivityAt: now,
-		IsTest: strings.Contains(project, "测试") || strings.Contains(project, "验收") || strings.Contains(strings.ToLower(project), "test"),
+		IsTest: isTestTask(project, doing, planTitles),
 	}
 	if len(t.Plan) > 0 {
 		t.CurrentStep = 1
@@ -344,6 +384,12 @@ func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 	}
 	if t.Status == TaskStopped {
 		return Task{}, "task " + id + " was stopped by the user in MuseBridge; do not continue it. Report back to the user and wait for instructions"
+	}
+	if t.Status == TaskWaiting {
+		if t.WaitingAutoAt != nil {
+			return Task{}, "任务在等自动放行（已授权项目自动继续已开启），倒计时结束后再重试；不要停下回合，等几秒重试刚才这次调用"
+		}
+		return Task{}, "任务在等用户确认：" + t.WaitingReason + "。先向用户说明等什么、请用户回复「确认继续」，用户确认后 POST /api/v1/report 带 {task_id:\"" + id + "\", waiting:false} 再重试"
 	}
 	if t.Status == TaskPaused {
 		return Task{}, "task " + id + " is paused by the user in MuseBridge; wait until the user resumes it before write/exec calls"
@@ -397,6 +443,12 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 	if (t.Status == TaskStalled || t.Status == TaskCloseable) && !finish {
 		t.Status = TaskRunning
 		t.FinishedAt = nil
+	}
+	if t.Status == TaskWaiting && !finish {
+		// Any ordinary progress report means the agent is moving
+		// again (user confirmed in chat, or auto-continue fired).
+		clearWaitingLocked(t, now)
+		t.Status = TaskRunning
 	}
 	oldDoing, oldPurpose, oldStep := t.Doing, t.Purpose, t.CurrentStep
 	if len(planTitles) > 0 {
@@ -475,6 +527,9 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 		t.Status = TaskDone
 		t.FinishedAt = &now
 		t.Waiting = ""
+		t.WaitingReason = ""
+		t.WaitingSince = nil
+		t.WaitingAutoAt = nil
 		for path, owner := range s.fileClaims {
 			if owner == id {
 				delete(s.fileClaims, path)
@@ -558,6 +613,21 @@ const CloseableAfter = time.Hour
 func (s *Store) sweepStalledLocked(now time.Time) {
 	changed := false
 	for id, t := range s.tasks {
+		if t.Status == TaskWaiting {
+			// Explicit wait: never reclassified as stalled. Only
+			// the auto-continue countdown can release it here;
+			// otherwise it stays visibly waiting for the user.
+			if t.WaitingAutoAt != nil && !now.Before(*t.WaitingAutoAt) {
+				reason := t.WaitingReason
+				clearWaitingLocked(t, now)
+				t.Status = TaskRunning
+				t.LastReportAt = now
+				t.LastActivityAt = now
+				t.AutoNote = "已自动继续（已授权项目自动继续）：" + reason
+				changed = true
+			}
+			continue
+		}
 		if t.Status == TaskStalled && now.Sub(t.LastActivityAt) > CloseableAfter {
 			t.Status = TaskCloseable
 			changed = true
@@ -625,4 +695,89 @@ func (s *Store) tasksSnapshotLocked() []Task {
 	return out
 }
 
-func isActive(status string) bool { return status == TaskRunning || status == TaskPaused }
+func isActive(status string) bool {
+	return status == TaskRunning || status == TaskPaused || status == TaskWaiting
+}
+
+// clearWaitingLocked ends a wait and folds the waited time into
+// PausedTotalMs so the elapsed clock stays frozen for the wait.
+func clearWaitingLocked(t *Task, now time.Time) {
+	if t.WaitingSince != nil {
+		if d := now.Sub(*t.WaitingSince).Milliseconds(); d > 0 {
+			t.PausedTotalMs += d
+		}
+	}
+	t.WaitingReason = ""
+	t.WaitingSince = nil
+	t.WaitingAutoAt = nil
+}
+
+// SensitiveWaitingReason reports whether a wait touches things
+// auto-continue must never release: deletion, publishing,
+// credentials, payment, account resets.
+func SensitiveWaitingReason(reason string) bool {
+	for _, kw := range []string{"删除", "删掉", "清空", "公开", "发布", "推送到公开", "凭据", "密钥", "密码", "令牌", "token", "付款", "购买", "支付", "重置账号", "注销", "转账"} {
+		if strings.Contains(strings.ToLower(reason), kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// AutoContinueDelay is the visible countdown before an eligible
+// wait is auto-released.
+const AutoContinueDelay = 5 * time.Second
+
+// SetTaskWaitingConfirm marks a task as waiting for user
+// confirmation. When auto is true (user enabled auto-continue,
+// task has an authorized workspace, reason is not sensitive) the
+// wait carries a release time; the report response tells the
+// agent to wait out the countdown and continue. Returns the task
+// and whether auto-release was armed.
+func (s *Store) SetTaskWaitingConfirm(id, reason string, auto bool) (Task, bool, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok {
+		return Task{}, false, false
+	}
+	now := time.Now().UTC()
+	if strings.TrimSpace(reason) == "" {
+		reason = "被安全检查拦住，等你确认继续处理这个仓库"
+	}
+	t.Status = TaskWaiting
+	t.WaitingReason = reason
+	t.WaitingSince = &now
+	t.WaitingAutoAt = nil
+	armed := false
+	if auto && strings.TrimSpace(t.Workspace) != "" && !SensitiveWaitingReason(reason) {
+		at := now.Add(AutoContinueDelay)
+		t.WaitingAutoAt = &at
+		armed = true
+	}
+	t.LastReportAt = now
+	t.LastActivityAt = now
+	s.version++
+	s.persistLocked()
+	return *t, true, armed
+}
+
+// ApproveWaiting releases a manual wait (user clicked confirm in
+// MuseBridge) and queues a directive so the agent sees it.
+func (s *Store) ApproveWaiting(id string) (Task, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok || t.Status != TaskWaiting {
+		return Task{}, false
+	}
+	now := time.Now().UTC()
+	clearWaitingLocked(t, now)
+	t.Status = TaskRunning
+	t.LastReportAt = now
+	t.LastActivityAt = now
+	t.Directives = append(t.Directives, Directive{Text: "用户已在 MuseBridge 确认继续，继续处理刚才被拦住的工作", At: now})
+	s.version++
+	s.persistLocked()
+	return *t, true
+}

@@ -17,7 +17,19 @@ export interface TokenInfo {
   updated_at: string;
 }
 
+const inflight = new Map<string, Promise<unknown>>();
+export async function cachedJson(path: string): Promise<any> {
+  try { const c = sessionStorage.getItem("mb-cache:" + path); if (c) { void fetch(path).then(r=>r.json()).then(d=>sessionStorage.setItem("mb-cache:"+path,JSON.stringify(d))).catch(()=>{}); return JSON.parse(c); } } catch {}
+  const d = await localJson(path);
+  try { sessionStorage.setItem("mb-cache:" + path, JSON.stringify(d)); } catch {}
+  return d;
+}
 async function localJson(path: string, init?: RequestInit): Promise<unknown> {
+  if (!init?.method || init.method === "GET") {
+    const hit = inflight.get(path); if (hit) return hit;
+    const pr = (async () => { const res = await fetch(path, init); if (!res.ok) throw new Error(`${res.status}`); return res.json(); })();
+    inflight.set(path, pr); try { return await pr; } finally { inflight.delete(path); }
+  }
   const res = await fetch(path, init);
   if (!res.ok) {
     const text = await res.text();
@@ -64,9 +76,13 @@ export interface TaskInfo {
   current_step: number;
   doing: string;
   purpose: string;
-  status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable";
+  status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable" | "waiting";
   directives?: { text: string; at: string }[];
   waiting?: string;
+  waiting_reason?: string;
+  waiting_since?: string;
+  waiting_auto_at?: string;
+  auto_note?: string;
   warning?: string;
   checkpoint?: TaskCheckpoint;
   started_at: string;
@@ -132,7 +148,7 @@ export async function undoTask(id: string): Promise<void> {
 }
 
 export async function deleteTask(id: string): Promise<void> {
-  await localJson(`/local/v1/tasks/${id}`, { method: "DELETE" });
+  await localJson(`/local/v1/tasks/${id}/delete`, { method: "POST" });
 }
 
 export async function clearFinishedTasks(): Promise<number> {
@@ -150,7 +166,7 @@ export async function retryCheckpoint(id: string): Promise<{ ok: boolean; note?:
 
 export async function controlTask(
   id: string,
-  action: "directive" | "pause" | "resume" | "stop",
+  action: "directive" | "pause" | "resume" | "stop" | "approve-waiting",
   text = "",
 ): Promise<void> {
   await localJson(`/local/v1/tasks/${id}/control`, {

@@ -27,20 +27,26 @@ type Plugin struct {
 	Custom      bool              `json:"custom,omitempty"`
 	Category    string            `json:"category,omitempty"`
 	Icon        string            `json:"icon,omitempty"`
+	IconURL     string            `json:"icon_url,omitempty"`
+	BrandColor  string            `json:"brand_color,omitempty"`
 	EnvFields   []EnvField        `json:"env_fields,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
+	Detail      string            `json:"detail,omitempty"`
+	Source      string            `json:"source,omitempty"`
+	Tags        []string          `json:"tags,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Auth        string            `json:"auth,omitempty"`
+	ToolCount   int               `json:"tool_count,omitempty"`
 }
 
 // Catalog is the built-in marketplace (npx-based MCP servers).
 var Catalog = []Plugin{
-	{ID: "context7", Name: "Context7 文档", Description: "查最新库文档和代码示例", Command: "npx", Args: []string{"-y", "@upstash/context7-mcp"}},
 	{ID: "memory", Name: "Memory 记忆", Description: "知识图谱式长期记忆", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-memory"}},
 	{ID: "fetch", Name: "Fetch 抓网页", Description: "抓取网页转成 Markdown", Command: "uvx", Args: []string{"mcp-server-fetch"}},
 	{ID: "sequential-thinking", Name: "Sequential Thinking", Description: "分步推理工具", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-sequential-thinking"}},
 	{ID: "time", Name: "Time 时间", Description: "时区换算和当前时间", Command: "uvx", Args: []string{"mcp-server-time"}},
-	{ID: "git", Name: "Git", Description: "本地仓库状态、提交、diff", Command: "uvx", Args: []string{"mcp-server-git"}},
 	{ID: "playwright", Name: "Playwright 浏览器", Description: "驱动浏览器打开页面、点击、截图", Command: "npx", Args: []string{"-y", "@playwright/mcp"}},
-	{ID: "sqlite", Name: "SQLite", Description: "查本地 SQLite 数据库", Command: "uvx", Args: []string{"mcp-server-sqlite"}},
+	{ID: "everything", Name: "Everything 测试", Description: "官方测试服务器，验证 MCP 链路是否通", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-everything"}},
 }
 
 // Store persists installed/custom plugins in DataDir/plugins.json
@@ -68,10 +74,12 @@ func (s *Store) List() []Plugin {
 		byID[p.ID] = p
 	}
 	out := []Plugin{}
-	for _, c := range Catalog {
+	for _, c := range append(append([]Plugin{}, Catalog...), CodexCatalog()...) {
 		if meta, ok := CatalogMeta[c.ID]; ok {
 			c.Category, c.Icon, c.EnvFields = meta.Category, meta.Icon, meta.Env
+			c.Detail, c.Source, c.Tags = meta.Detail, meta.Source, meta.Tags
 		}
+		c.Env = nil
 		if inst, ok := byID[c.ID]; ok {
 			c.Installed, c.Enabled = true, inst.Enabled
 			delete(byID, c.ID)
@@ -105,6 +113,12 @@ func (s *Store) Install(p Plugin) error {
 	for i, cur := range s.list {
 		if cur.ID == p.ID {
 			s.list[i].Enabled = true
+			if len(p.Env) > 0 {
+				s.list[i].Env = p.Env
+			}
+			if len(p.Args) > 0 {
+				s.list[i].Args = p.Args
+			}
 			return s.syncLocked()
 		}
 	}

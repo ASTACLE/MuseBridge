@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
+  ChevronUpIcon,
   CircleIcon,
   EyeIcon,
+  FolderIcon,
+  PlusIcon,
   FilePenIcon,
   LoaderIcon,
   PauseIcon,
@@ -23,9 +27,10 @@ import {
   type TaskChange,
   type TaskInfo,
 } from "@/lib/api";
-import { timeAgo } from "@/lib/format";
+import { formatBytes, timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/confirm-dialog";
 
 /* Feedback stream (2026-12-09, Codex/Claude style): a task reads
  * as a narrative ledger, not a dashboard card. Header "已处理
@@ -72,7 +77,7 @@ const CATEGORY_ICON: Record<string, typeof EyeIcon> = {
 type StreamItem =
   | { kind: "narration"; key: string; text: string; at: string }
   | { kind: "directive"; key: string; text: string; at: string }
-  | { kind: "blocked"; key: string; e: ActivityEvent }
+  | { kind: "blocked"; key: string; e: ActivityEvent; count: number }
   | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
 
 function buildStream(events: ActivityEvent[]): StreamItem[] {
@@ -88,7 +93,9 @@ function buildStream(events: ActivityEvent[]): StreamItem[] {
       continue;
     }
     if (e.status === "blocked") {
-      items.push({ kind: "blocked", key: String(e.id), e });
+      const last = items[items.length - 1];
+      if (last?.kind === "blocked" && blockedText(last.e) === blockedText(e)) last.count++;
+      else items.push({ kind: "blocked", key: String(e.id), e, count: 1 });
       continue;
     }
     const category = e.category ?? "other";
@@ -122,6 +129,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
             <span className="text-bad">-{e.lines_removed ?? 0}</span>
           </span>
         ) : null}
+        {(e.bytes ?? 0) > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes!)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes! / (e.duration_ms / 1000))}/s` : ""}</span>}
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
       {e.output && (
@@ -139,6 +147,8 @@ function GroupLine({ category, events }: { category: string; events: ActivityEve
   const shown = open || runningCmd;
   const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
   const running = events.some((e) => e.status === "running");
+  const totalBytes = events.reduce((s, e) => s + (e.bytes ?? 0), 0);
+  const totalMs = events.reduce((s, e) => s + (e.duration_ms ?? 0), 0);
   const label = running && category === "command"
     ? `正在运行命令…`
     : (SUMMARY[category] ?? SUMMARY.other)(events.length);
@@ -150,6 +160,7 @@ function GroupLine({ category, events }: { category: string; events: ActivityEve
       >
         <Icon className="size-4 shrink-0" />
         <span className={cn(running && "text-foreground")}>{label}</span>
+        {totalBytes > 0 && <span className="text-xs tabular-nums text-muted-foreground">传输 {formatBytes(totalBytes)}{totalMs > 0 ? ` · ${formatBytes(totalBytes / (totalMs / 1000))}/s` : ""}{running ? " · 传输中" : ""}</span>}
         <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
       </button>
       {shown && (
@@ -195,6 +206,7 @@ function splitDiff(diff: string): { path: string; body: string }[] {
 }
 
 function Changes({ task }: { task: TaskInfo }) {
+  const confirm = useConfirm();
   const [changes, setChanges] = useState<TaskChange[] | null>(null);
   const [diff, setDiff] = useState("");
   const [open, setOpen] = useState(false);
@@ -284,10 +296,14 @@ function Changes({ task }: { task: TaskInfo }) {
           disabled={busy}
           onClick={async () => {
             const active = task.status === "running" || task.status === "paused";
-            const warn = active
-              ? "任务还在运行。撤销会先停止这个任务，再把文件退回任务开始前。确定吗？"
-              : "把文件退回任务开始前的状态？";
-            if (!window.confirm(warn)) return;
+            const ok = await confirm({
+              key: "undo-task",
+              title: active ? "任务还在运行，确定撤销？" : "把文件退回任务开始前的状态？",
+              description: active ? "撤销会先停止这个任务，再把文件退回任务开始前。" : undefined,
+              confirmLabel: "撤销",
+              destructive: true,
+            });
+            if (!ok) return;
             setBusy(true);
             try {
               if (active) await controlTask(task.id, "stop");
@@ -336,11 +352,126 @@ function Changes({ task }: { task: TaskInfo }) {
   );
 }
 
+/* Bottom agent toolbar (2026-12-10): permission chips at the
+ * composer's lower-left, auto-approve beside them, workspace and
+ * mode pickers. Changes apply immediately and persist per account
+ * (scopes/roots) or globally (auto-continue, mode). Moved here
+ * from the Accounts page, which now only renames. */
+type Scopes = { search: boolean; read: boolean; write: boolean; exec: boolean };
+
+function AgentToolbar({ task }: { task: TaskInfo }) {
+  const [open, setOpen] = useState(false);
+  const [popPos, setPopPos] = useState<{left:number;bottom:number}|null>(null);
+  const chipRef = useRef<HTMLButtonElement>(null);
+  const [auto, setAuto] = useState<boolean | null>(null);
+    const [account, setAccount] = useState<{ name: string; scopes: Scopes; roots: string[] } | null>(null);
+  const [folders, setFolders] = useState<string[]>([]);
+  const [workspaceBase, setWorkspaceBase] = useState("");
+  const [msg, setMsg] = useState("");
+
+  const load = useCallback(() => {
+    fetch("/local/v1/settings").then((r) => r.json()).then((d) => {
+      setAuto(!!d.auto_continue);
+    }).catch(() => {});
+    fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
+      const a = (d.accounts ?? []).find((x: { id: string }) => x.id === task.token_id);
+      if (a) setAccount({ name: a.name, scopes: a.scopes, roots: a.roots ?? [] });
+      setWorkspaceBase(d.workspace ?? "");
+    }).catch(() => {});
+    fetch("/local/v1/workspaces").then((r) => r.json()).then((d) => setFolders(d.folders ?? [])).catch(() => {});
+  }, [task.token_id]);
+  useEffect(() => { load(); }, [load]);
+
+  const post = async (url: string, body: unknown) => {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error((await r.text()).trim() || "保存失败");
+    return r.json().catch(() => ({}));
+  };
+  const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
+
+  const toggleAuto = async () => {
+    const next = !auto;
+    try { await post("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
+    catch (e) { flash((e as Error).message); }
+  };
+  const setWorkspace = async (rel: string) => {
+    try {
+      await post(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
+      flash(rel ? `工作区已切到 ${rel}` : "工作区已切到全部项目");
+      setOpen(false); load();
+    } catch (e) { flash((e as Error).message); }
+  };
+  const pickFolder = async () => {
+    flash("已弹出文件夹选择框…");
+    try {
+      const d = await post("/local/v1/workspaces/pick", {});
+      if (d.cancelled) { flash("没选文件夹"); return; }
+      await setWorkspace(d.workspace ?? "");
+    } catch (e) { flash((e as Error).message); }
+  };
+
+  const rootLabel = (() => {
+    if (!account || account.roots.length === 0) return "全部项目";
+    const names = account.roots.map((r) => {
+      const norm = r.replace(/[\\/]+$/, "");
+      if (workspaceBase && norm.toLowerCase() === workspaceBase.replace(/[\\/]+$/, "").toLowerCase()) return "全部项目";
+      return norm.split(/[\\/]/).pop() || norm;
+    });
+    return names.join("、");
+  })();
+
+  return (
+    <div className="mb-chips relative flex flex-nowrap items-center gap-1.5 overflow-x-auto px-0.5 py-1">
+      <button type="button" role="switch" aria-checked={!!auto} onClick={toggleAuto}
+        title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工"
+        className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 ease-out hover:-translate-y-px hover:shadow active:scale-95",
+          auto ? "border-primary/40 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/60")}>
+        <span className={cn("relative h-3.5 w-6 rounded-full transition-colors", auto ? "bg-primary" : "bg-muted-foreground/30")}>
+          <span className={cn("absolute top-0.5 size-2.5 rounded-full bg-background shadow transition-all", auto ? "left-[12px]" : "left-0.5")} />
+        </span>
+        自动审批
+      </button>
+      <button ref={chipRef} type="button" title="它只能在选中的项目文件夹里干活" onClick={() => { const r = chipRef.current?.getBoundingClientRect(); if (r) setPopPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 296)), bottom: window.innerHeight - r.top + 8 }); setOpen(!open); }}
+        className={cn("inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs shadow-sm transition-all duration-200 hover:-translate-y-px hover:shadow active:scale-95", open ? "border-primary/40 bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted/60")}>
+        <FolderIcon className="size-3.5" />{rootLabel}<ChevronDownIcon className="size-3 opacity-60" />
+      </button>
+      {msg && <span className="text-xs text-muted-foreground">{msg}</span>}
+
+      {open && popPos && (
+        <>
+        <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+        <div style={{ left: popPos.left, bottom: popPos.bottom }} className="fixed z-50 flex max-h-80 w-72 flex-col gap-0.5 overflow-auto rounded-2xl border bg-background p-1.5 shadow-xl">
+          <button type="button" onClick={() => setWorkspace("")}
+            className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted/60">
+            <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="flex-1">全部项目</span>
+            {rootLabel === "全部项目" && <CheckIcon className="size-4 text-primary" />}
+          </button>
+          {folders.map((f) => (
+            <button key={f} type="button" onClick={() => setWorkspace(f)} title={f}
+              className="flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted/60">
+              <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1 truncate">{f}</span>
+              {rootLabel === f && <CheckIcon className="size-4 shrink-0 text-primary" />}
+            </button>
+          ))}
+          <div className="mt-1 border-t pt-1">
+            <button type="button" onClick={pickFolder}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-muted/60">
+              <PlusIcon className="size-4" />添加工作区…
+            </button>
+          </div>
+        </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ControlBar({ task }: { task: TaskInfo }) {
+  const confirm = useConfirm();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const act = async (action: "directive" | "pause" | "resume" | "stop") => {
+  const act = async (action: "directive" | "pause" | "resume" | "stop" | "approve-waiting") => {
     setBusy(true);
     setMsg("");
     try {
@@ -357,10 +488,10 @@ function ControlBar({ task }: { task: TaskInfo }) {
   };
   if (task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable") return null;
   return (
-    <div className="flex flex-col gap-1.5 border-t pt-3">
-      <div className="flex items-center gap-2">
+    <div className="mb-composer flex shrink-0 flex-col gap-0 rounded-2xl border bg-card p-1.5 shadow-card">
+      <div className="flex flex-nowrap items-center gap-1.5">
         <input
-          className="min-w-0 flex-1 rounded-full border bg-background px-3.5 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/30"
+          className="min-w-[64px] flex-1 bg-transparent px-2 py-1 text-sm outline-none placeholder:text-muted-foreground"
           placeholder="要求后续变更，或纠偏…"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -368,28 +499,36 @@ function ControlBar({ task }: { task: TaskInfo }) {
             if (e.key === "Enter" && text.trim()) void act("directive");
           }}
         />
-        <Button size="sm" disabled={busy || !text.trim()} onClick={() => void act("directive")}>
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5">
+        <AgentToolbar task={task} />
+        
+        {text.trim() && <Button size="sm" className="shrink-0 rounded-full" disabled={busy} onClick={() => void act("directive")}>
           发送
-        </Button>
-        {task.status === "paused" ? (
-          <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("resume")}>
-            <PlayIcon className="size-3.5" /> 恢复
+        </Button>}
+        {task.status === "waiting" && !task.waiting_auto_at ? (
+          <Button size="sm" disabled={busy} onClick={() => void act("approve-waiting")}>
+            <PlayIcon className="size-3.5" /> 确认继续
           </Button>
-        ) : (
+        ) : task.status === "paused" ? (
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("resume")}>
+            <PlayIcon className="size-3.5" /><span className="mb-btn-label">恢复</span>
+          </Button>
+        ) : task.status === "waiting" ? null : (
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void act("pause")}>
-            <PauseIcon className="size-3.5" /> 暂停
+            <PauseIcon className="size-3.5" /><span className="mb-btn-label">暂停</span>
           </Button>
         )}
         <Button
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm("停止这个任务？后续写文件/跑命令会被拒绝。")) void act("stop");
+          onClick={async () => {
+            if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
           }}
         >
-          <SquareIcon className="size-3.5" /> 停止
+          <SquareIcon className="size-3.5" /><span className="mb-btn-label">停止</span>
         </Button>
+        </div>
       </div>
       {msg && <p className="text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
@@ -414,7 +553,9 @@ export function TaskCard({
 }) {
   const lastAgeSec = Math.floor((now - new Date(task.last_activity_at).getTime()) / 1000);
   const silent = task.status === "running" && lastAgeSec > 60;
-  const endMs = task.finished_at ? new Date(task.finished_at).getTime() : now;
+  const endMs = task.status === "waiting" && task.waiting_since
+    ? new Date(task.waiting_since).getTime()
+    : task.finished_at ? new Date(task.finished_at).getTime() : now;
   const doneCount = task.plan.filter((s) => s.status === "done").length;
   const stream = buildStream(events);
   const statusWord =
@@ -423,63 +564,170 @@ export function TaskCard({
      : task.status === "paused" ? "已暂停"
     : task.status === "stalled" ? "已停滞（超过 5 分钟没心跳，不再计入进行中）"
     : task.status === "closeable" ? "可关闭（空闲超过 1 小时）"
+    : task.status === "waiting" ? "等你确认"
     : "正在处理";
+  const finished = task.status === "done" || task.status === "stopped" || task.status === "stalled" || task.status === "closeable";
+  const [manual, setManual] = useState<string | null>(() => {
+    try { return localStorage.getItem(`mb-plan-collapsed-${task.id}`); } catch { return null; }
+  });
+  const [showDone, setShowDone] = useState(false);
+  const streamRef = useRef<HTMLDivElement>(null);
+  const stickRef = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+  const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
+  useEffect(() => {
+    const el = streamRef.current;
+    if (el && stickRef.current) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  }, [lastEventKey, task.status, task.doing]);
+  const onStreamScroll = () => {
+    const el = streamRef.current; if (!el) return;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stickRef.current = nearBottom;
+    setShowJump(!nearBottom);
+  };
+  const jumpBottom = () => {
+    const el = streamRef.current; if (!el) return;
+    stickRef.current = true; setShowJump(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+  };
+  const prevFinished = useRef(finished);
+  useEffect(() => {
+    // 任务刚完成时自动折叠（清掉运行中的手动展开）；完成后手动展开再记住。
+    if (finished && !prevFinished.current) {
+      setManual(null);
+      try { localStorage.removeItem(`mb-plan-collapsed-${task.id}`); } catch { /* ignore */ }
+    }
+    prevFinished.current = finished;
+  }, [finished, task.id]);
+  const collapsed = manual !== null ? manual === "1" : finished;
+  const toggleCollapsed = () => {
+    const next = collapsed ? "0" : "1";
+    setManual(next);
+    try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, next); } catch { /* ignore */ }
+  };
+  const currentStep = task.plan.find((x) => x.status === "in_progress");
+  const doneSteps = task.plan.filter((x) => x.status === "done");
+  const restSteps = task.plan.filter((x) => x.status !== "done");
+  const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
+  const elapsedWord = `${task.status === "running" && !silent ? "正在处理" : "已处理"} ${elapsed(task, endMs)}`;
+  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
+  const progress = task.plan.length > 0 && (
+    <div className="flex gap-0.5">
+      {task.plan.map((step, i) => (
+        <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
+      ))}
+    </div>
+  );
+  const stepRow = (step: (typeof task.plan)[number], i: number) => (
+    <li key={i} className={cn("flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] leading-5", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
+      {step.status === "done" ? (
+        <CheckIcon className="size-3.5 shrink-0 text-ok" />
+      ) : step.status === "in_progress" ? (
+        <LoaderIcon className={cn("size-3.5 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
+      ) : (
+        <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
+      )}
+      <span className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
+      {step.status === "in_progress" && <span className="ml-auto shrink-0 text-[11px] text-primary">当前步</span>}
+    </li>
+  );
+  const waitedSec = task.waiting_since ? Math.max(0, Math.floor((now - new Date(task.waiting_since).getTime()) / 1000)) : 0;
+  const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
-    <section className="flex flex-col gap-2 px-1 py-2">
-      <div className="flex items-baseline gap-3">
-        <h2 className="text-2xl font-semibold tracking-tight">
-          {task.status === "running" && !silent
-            ? `正在处理 ${elapsed(task, endMs)}`
-            : `已处理 ${elapsed(task, endMs)}`}
-        </h2>
-        <span className="min-w-0 truncate text-sm text-foreground/70">
-          {task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务"}
-        </span>
-      </div>
-      <div className="flex flex-wrap items-center gap-2 text-sm text-foreground/70">
-        <span>
-          {statusWord}
-          {task.status === "paused" && "（时长已冻结，恢复后继续计）"}
-          {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
-          {task.waiting && ` · 等待中：${task.waiting}`}
-        </span>
-        {silent && (
-          <span className="rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">
-            超过 1 分钟没动静，可能卡住了
+    <section className={cn("flex flex-col gap-1.5 px-1 py-1.5", !compact && "min-h-0 flex-1")}>
+      {(task.status === "waiting" || task.status === "stalled") && (
+        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-3.5 py-2.5 text-sm text-warn">
+          <div className="font-semibold">
+            {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
+            <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
+          </div>
+          <p className="mt-0.5">{task.waiting_reason || "被安全检查拦住，等你确认继续处理这个仓库"}</p>
+          <p className="mt-0.5 text-xs opacity-90">
+            {autoInSec !== null
+              ? "已授权项目自动继续已开启，倒计时结束自动放行并记录日志；删除/公开/凭据类不会自动放行。"
+              : "点头方式：回聊天说「确认继续」，或点下方「确认继续」按钮。时长已冻结，这不是假运行，也不是停滞。"}
+          </p>
+        </div>
+      )}
+      {task.status === "running" && task.auto_note && (
+        <p className="shrink-0 rounded-md bg-ok/10 px-2.5 py-1.5 text-xs text-ok">{task.auto_note}</p>
+      )}
+      {collapsed ? (
+        <button
+          onClick={toggleCollapsed}
+          title="展开计划"
+          className="flex shrink-0 flex-col gap-2 rounded-2xl border bg-card px-3 py-2 text-left shadow-card hover:bg-muted/40"
+        >
+          <span className="flex w-full items-center gap-2.5">
+            <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold">
+                {currentStep?.title ?? (finished ? statusWord : task.doing || projectName)}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {projectName} · {statusWord}
+              </span>
+            </span>
+            {task.plan.length > 0 && (
+              <span className="shrink-0 rounded-full bg-background px-2 py-0.5 text-xs font-medium tabular-nums">
+                {doneCount}/{task.plan.length} 步
+              </span>
+            )}
+            <span className="mb-plan-elapsed shrink-0 text-xs text-muted-foreground tabular-nums">{elapsedWord}</span>
+            <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
           </span>
-        )}
-      </div>
-
-      {task.plan.length > 0 && (
-        <div className="rounded-xl border bg-muted/40 px-3.5 py-3">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-semibold">计划</span>
-            <span className="text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步完成</span>
+          {task.plan.length > 0 && (
+            <span className="flex w-full gap-1">
+              {task.plan.map((step, i) => (
+                <span key={i} className={cn("h-1 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
+              ))}
+            </span>
+          )}
+        </button>
+      ) : (
+        <div className="flex shrink-0 flex-col gap-1.5 rounded-2xl border bg-card px-3 py-1.5 shadow-card">
+          <div className="flex items-center gap-2">
+            <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
+            <span className="shrink-0 text-sm font-semibold tabular-nums">{elapsedWord}</span>
+            <span className="min-w-0 flex-1 truncate text-[13px] text-foreground/70">{projectName}</span>
+            <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+              {statusWord}
+              {task.status === "running" && ` · 最后活动 ${timeAgo(task.last_activity_at)}`}
+              {task.waiting && ` · 等待中：${task.waiting}`}
+            </span>
+            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{doneCount}/{task.plan.length} 步</span>}
+            <button onClick={toggleCollapsed} title="折叠计划" className="shrink-0 rounded-md p-0.5 text-muted-foreground hover:bg-muted">
+              <ChevronUpIcon className="size-4" />
+            </button>
           </div>
-          <div className="mb-2.5 flex gap-1">
-            {task.plan.map((step, i) => (
-              <span key={i} className={cn("h-1.5 flex-1 rounded-full", step.status === "done" ? "bg-ok" : step.status === "in_progress" ? "bg-primary" : "bg-muted-foreground/25")} />
-            ))}
-          </div>
-          <ol className="flex flex-col gap-1">
-            {task.plan.map((step, i) => (
-              <li key={i} className={cn("flex items-center gap-2 rounded-md px-2 py-1 text-sm", step.status === "in_progress" && "bg-primary/10 font-semibold")}>
-                {step.status === "done" ? (
-                  <CheckIcon className="size-4 shrink-0 text-ok" />
-                ) : step.status === "in_progress" ? (
-                  <LoaderIcon className={cn("size-4 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
-                ) : (
-                  <CircleIcon className="size-4 shrink-0 text-muted-foreground/40" />
-                )}
-                <span className={cn(step.status === "done" && "text-muted-foreground line-through")}>{step.title}</span>
-                {step.status === "in_progress" && <span className="ml-auto text-xs text-primary">当前步</span>}
-              </li>
-            ))}
-          </ol>
+          {silent && (
+            <span className="w-fit rounded-full bg-warn-bg px-2 py-0.5 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
+          )}
+          {progress}
+          {(task.directives?.length ?? 0) > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{task.directives![task.directives!.length-1].text}</p>}
+          {task.plan.length > 0 && (
+            <ol className="flex flex-col">
+              {doneSteps.length > 0 && !showDone && (
+                <li>
+                  <button onClick={() => setShowDone(true)} className="flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[13px] leading-5 text-muted-foreground hover:bg-muted/60">
+                    <CheckIcon className="size-3.5 shrink-0 text-ok" /> 已完成 {doneSteps.length} 步
+                    <ChevronRightIcon className="size-3.5" />
+                  </button>
+                </li>
+              )}
+              {showDone && doneSteps.map(stepRow)}
+              {showDone && doneSteps.length > 0 && (
+                <li>
+                  <button onClick={() => setShowDone(false)} className="px-1.5 py-0.5 text-xs text-muted-foreground hover:underline">收起已完成</button>
+                </li>
+              )}
+              {restSteps.map(stepRow)}
+            </ol>
+          )}
         </div>
       )}
 
-      {task.warning && <p className="rounded-md bg-warn-bg/60 px-2 py-1 text-xs">{task.warning}</p>}
+      {task.warning && <p className="shrink-0 rounded-md bg-warn-bg/60 px-2 py-1 text-xs">{task.warning}</p>}
 
       {compact ? (
         <p className="truncate text-sm">
@@ -490,6 +738,7 @@ export function TaskCard({
         </p>
       ) : (
         <>
+          <div ref={streamRef} onScroll={onStreamScroll} className="relative min-h-0 flex-1 overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
             {stream.length === 0 && (
               <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
@@ -512,7 +761,7 @@ export function TaskCard({
                 case "blocked":
                   return (
                     <p key={item.key} className="rounded-md bg-bad-bg/60 px-2 py-1 text-[13px]">
-                      {blockedText(item.e)}
+                      {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
                 case "group":
@@ -523,6 +772,8 @@ export function TaskCard({
 
 
           <Changes task={task} />
+          {showJump && <button onClick={jumpBottom} className="sticky bottom-2 float-right rounded-full border bg-background px-3 py-1 text-xs shadow">回到底部 ↓</button>}
+          </div>
           <ControlBar task={task} />
         </>
       )}

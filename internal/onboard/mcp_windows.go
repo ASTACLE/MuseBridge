@@ -86,7 +86,7 @@ func startBundledMCP(workspace string) bool {
 	}
 	cmd := exec.Command(node, cli, "serve", "--host", "127.0.0.1", "--port", "3050")
 	cmd.Dir = bundle
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000200}
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000200 | 0x08000000} // new process group + CREATE_NO_WINDOW
 	if err := cmd.Start(); err != nil {
 		return false
 	}
