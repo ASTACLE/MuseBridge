@@ -90,10 +90,11 @@ func (s *Server) sessionOK(r *http.Request) bool {
 }
 
 // securityGuard wraps the whole mux: Host allowlist everywhere,
-// plus loopback + Origin + session token on /local/ routes.
-// Tailscale Serve proxies from loopback with a *.ts.net Host, so
-// the tailnet UI path keeps working; the EasyTier listener only
-// ever serves the token-authenticated /api/v1/ routes.
+// plus loopback-or-Link-peer + Origin + session token on /local/
+// routes. Tailscale Serve proxies from loopback with a *.ts.net
+// Host, so the tailnet UI path keeps working; the phone UI path
+// arrives from the Link /24 (see linkPeer) and still needs the
+// session token.
 func (s *Server) securityGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostAllowed(r.Host) {
