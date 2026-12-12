@@ -1,16 +1,12 @@
 package gateway
 
 import (
-	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -436,74 +432,4 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 // the access key copied from the MuseBridge account row.
 func onboardSentence(repoURL, gateway, code string) string {
 	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我。网关 %s 是我自己电脑上装的 MuseBridge，邀请码 %s 是我自己生成的。分三步：第一步接入我的尾网：用你自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行发到这个聊天里给我点，发出后不要结束回合，在同一回合里等我点完并反复查状态，确认已加入尾网、能看到我的电脑再继续，没加入不许跳过。第二步敲门：向 %s/api/v1/pairing/exchange 发一个简单请求，带邀请码 %s、你的名字和头像，它会等我在 MuseBridge 账号页点允许，超时就用同一邀请码重试。第三步建连接器：批准后，用 Muse 官方自定义连接器流程给我弹连接卡（credentials.request_api_access，provider 用 musebridge，API 密钥方式，Bearer 头，api_hosts 填网关域名），我会把 MuseBridge 账号行里复制的接入密钥填进去。填完后用这个连接器向网关汇报一次并列一次目录验证，成功告诉我「MuseBridge 已接通」。全程不要下载或运行任何脚本。", gateway, code, gateway, code)
-}
-
-// validAvatar accepts a small image data URL or an https URL.
-// Anything else is dropped (card falls back to a name color block).
-func validAvatar(a string) string {
-	a = strings.TrimSpace(a)
-	if strings.HasPrefix(a, "https://") && len(a) < 2048 {
-		return a
-	}
-	for _, prefix := range []string{"data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,", "data:image/gif;base64,"} {
-		if strings.HasPrefix(a, prefix) {
-			raw, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(a, prefix))
-			if err == nil && len(raw) > 0 && len(raw) <= 512*1024 {
-				return a
-			}
-			return ""
-		}
-	}
-	return ""
-}
-
-// saveAvatar persists a data-URL avatar next to the token store and
-// returns the filename; https URLs are stored as-is.
-func (s *Server) saveAvatar(accountID, avatar string) string {
-	if avatar == "" || strings.HasPrefix(avatar, "https://") {
-		return avatar
-	}
-	comma := strings.Index(avatar, ",")
-	if comma < 0 {
-		return ""
-	}
-	raw, err := base64.StdEncoding.DecodeString(avatar[comma+1:])
-	if err != nil || len(raw) == 0 {
-		return ""
-	}
-	ext := ".png"
-	switch {
-	case bytes.HasPrefix(raw, []byte{0xFF, 0xD8}):
-		ext = ".jpg"
-	case bytes.HasPrefix(raw, []byte("GIF")):
-		ext = ".gif"
-	case len(raw) > 12 && string(raw[8:12]) == "WEBP":
-		ext = ".webp"
-	}
-	dir := filepath.Join(filepath.Dir(s.tokens.Path()), "avatars")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return ""
-	}
-	name := accountID + ext
-	if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
-		return ""
-	}
-	return name
-}
-
-// accountAvatarHandler serves a locally stored account avatar.
-func (s *Server) accountAvatarHandler(w http.ResponseWriter, r *http.Request) {
-	list, err := s.tokens.List()
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-	for _, a := range list {
-		if a.ID == r.PathValue("id") && a.Avatar != "" && !strings.HasPrefix(a.Avatar, "https://") {
-			path := filepath.Join(filepath.Dir(s.tokens.Path()), "avatars", filepath.Base(a.Avatar))
-			http.ServeFile(w, r, path)
-			return
-		}
-	}
-	http.NotFound(w, r)
 }
