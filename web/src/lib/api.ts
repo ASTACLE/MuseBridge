@@ -396,6 +396,7 @@ export interface ConnectionInfo {
     tools?: number;
     error?: string;
   };
+  easytier?: { addr: string; listening: boolean; paused: boolean };
 }
 
 export async function getConnection(): Promise<ConnectionInfo> {

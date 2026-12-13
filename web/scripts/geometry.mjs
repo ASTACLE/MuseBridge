@@ -39,7 +39,7 @@ const mocks = {
     gateway_addr: "127.0.0.1:18080", version: "v0.0.0-visual",
     api_version: "1", data_dir: "D:\\Workspace\\Demo\\data",
     roots: ["D:\\Workspace\\Demo"],
-    mcp: { endpoint: "http://127.0.0.1:3050", reachable: true, tools: 42 },
+    mcp: { endpoint: "http://127.0.0.1:3050", reachable: true, tools: 42 }, easytier: { addr: "10.0.0.1:18080", listening: true, paused: false },
   },
   "/local/v1/activity": {
     mode: "standard", report_ttl_min: 30, version: 1, bytes_last_min: 2048,
@@ -359,7 +359,7 @@ const navState = await evalJson(`(() => {
     streamHasCodexHeader: document.body.textContent.includes("进行中") && !document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
-    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>b.querySelector(".mb-bottom-label")?.textContent.trim()); })(),
+    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>!b.querySelector(".mb-bottom-label")); })(),
     bottomNavH: document.querySelector(".mb-bottom-nav")?.getBoundingClientRect().height || 999,
     bottomItemH: document.querySelector(".mb-bottom-nav button")?.getBoundingClientRect().height || 0,
     statusBarHidden: (() => { const f = document.querySelector(".mb-statusbar"); return !f || getComputedStyle(f).display === "none"; })(),
@@ -605,6 +605,30 @@ const jumpGone = await evalJson(`!document.querySelector("[data-mb-jump-bottom]"
 if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.anchorW !== 44 || jump.anchorH !== 44 || jump.gapAboveAnchor !== 12 || jump.overlapsPill || jump.spacerH < jump.clearNeeded + 16 || !jumpGone) {
   failures++; console.log(`geometry FAIL jump-bottom: ${JSON.stringify({ jump, jumpGone })}`);
 } else console.log(`geometry OK jump-bottom (44px arrow circle = anchor size, 12px gap, no text, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
+// ---------- top conn indicators + icon-only bottom nav, no status bar ----------
+await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await page("Page.navigate", { url: `${origin}/?v=topconn#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const narrowChrome = await evalJson(`(() => {
+  const nav = document.querySelector(".mb-bottom-nav");
+  const header = document.querySelector(".mb-titlebar");
+  if (!nav || !header) return null;
+  const items = [...nav.querySelectorAll("button")];
+  const labels = [...header.querySelectorAll(".mb-conn-label")];
+  return { hasStatusBar: !!document.querySelector(".mb-statusbar"),
+    connBtns: [...header.querySelectorAll("button")].filter((b) => /1MCP|EasyTier/.test(b.getAttribute("aria-label") || "")).length,
+    connLabelsVisible: labels.filter((l) => getComputedStyle(l).display !== "none").length,
+    itemTexts: items.map((b) => b.textContent.trim()),
+    iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
+    pillW: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().width || 0),
+    pillH: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().height || 0) };
+})()`);
+await shot("tasks-narrow-topconn-nav.png");
+if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 ||
+    narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
+    narrowChrome.iconW !== 24 || narrowChrome.pillH !== 32) {
+  failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label, bottom nav icon-only 24px pill ${narrowChrome.pillW}x32)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.
@@ -613,11 +637,12 @@ await page("Page.navigate", { url: `${origin}/?v=sidebar#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const sideWide = await evalJson(`(() => {
   const aside = document.querySelector(".mb-sidebar");
-  const bar = document.querySelector(".mb-statusbar");
-  const btn = bar ? bar.querySelector("button") : null;
+  const header = document.querySelector(".mb-titlebar");
+  const btn = header ? [...header.querySelectorAll("button")].find((b) => /1MCP/.test(b.getAttribute("aria-label") || "")) : null;
+  const bar = header;
   const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(r.height + ex(ps.top) + ex(ps.bottom)); };
   return { asideW: aside ? Math.round(aside.getBoundingClientRect().width) : 0,
-    barShown: !!bar && getComputedStyle(bar).display !== "none", barBtnHit: hit(btn) };
+    barShown: !!btn && !document.querySelector(".mb-statusbar"), barBtnHit: hit(btn) };
 })()`);
 await evalJson(`localStorage.setItem("mb-sidebar-collapsed", "1")`);
 await page("Page.navigate", { url: `${origin}/?v=sidebar-pref#tasks` });
@@ -626,7 +651,7 @@ const sidePref = await evalJson(`Math.round(document.querySelector(".mb-sidebar"
 await evalJson(`localStorage.removeItem("mb-sidebar-collapsed")`);
 if (!sideWide || sideWide.asideW !== 208 || !sideWide.barShown || sideWide.barBtnHit < 44 || sidePref !== 64) {
   failures++; console.log(`geometry FAIL sidebar-default: ${JSON.stringify({ sideWide, sidePref })}`);
-} else console.log("geometry OK sidebar-default (wide expanded 208, stored pref folds to 64, status bar shown with 44 hit)");
+} else console.log("geometry OK sidebar-default (wide expanded 208, stored pref folds to 64, top conn indicators, no status bar, 44 hit)");
 ws.close();
 proc.kill();
 server.close();

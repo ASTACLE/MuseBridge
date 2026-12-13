@@ -27,7 +27,7 @@ export function StatusDot({
 }: {
   status?: TaskInfo["status"];
   tone?: StatusTone;
-  size?: "sm" | "md";
+  size?: "xs" | "sm" | "md";
   ring?: boolean;
   pulse?: boolean;
   className?: string;
@@ -36,6 +36,7 @@ export function StatusDot({
   return (
     <span
       aria-hidden="true"
+      style={size === "xs" ? { width: 7, height: 7 } : undefined}
       className={cn(
         "block shrink-0 rounded-full",
         size === "md" ? "size-2.5" : "size-2",

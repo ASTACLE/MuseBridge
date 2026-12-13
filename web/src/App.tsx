@@ -157,46 +157,39 @@ function NavButton({
   );
 }
 
-function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
-  const { connection, activity, stale, connectionError } = useStatus();
-  const report = activity?.reports[0];
-  const runningTasks = (activity?.tasks ?? []).filter((t) => t.status === "running");
+/* Top connection indicators (2026-12-13 Xiaowen final): 1MCP +
+ * EasyTier in the title bar, narrow and wide; no bottom status
+ * bar. Normal = weak text, abnormal = red/yellow. Narrow hides
+ * the words, leaving dots with title/aria detail. */
+function TopConnIndicators({ onNavigate }: { onNavigate: (p: Page) => void }) {
+  const { connection, stale, connectionError } = useStatus();
   const mcp = connection?.mcp;
+  const et = connection?.easytier;
+  const mcpBad = !!connection && !mcp?.reachable;
+  const etBad = !!connection && (!et || et.paused || !et.listening);
+  const item = "mb-hit mb-hit-y8 app-no-drag flex h-7 shrink-0 items-center gap-1 px-1";
   return (
-    <footer className="mb-statusbar flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-      <span className="flex items-center gap-2">
-<StatusDot tone={!connection ? "muted" : stale ? "warn" : "ok"} />
-        {!connection ? (connectionError ? "状态读取失败" : "连接中…") : stale ? "状态可能已过期" : "已连接"}
-      </span>
-      <button
-        className="mb-hit mb-hit-status flex items-center gap-2 self-stretch transition-colors hover:text-foreground"
-        onClick={() => onNavigate("tools")}
-      >
-        <StatusDot tone={!mcp ? "muted" : mcp.reachable ? "ok" : "bad"} />
-        {!mcp
-          ? connectionError ? "1MCP 状态读取失败" : "1MCP 检查中…"
-          : mcp.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
+    <div className="flex items-center gap-2" style={{ fontSize: 12 }}>
+      <button className={item} onClick={() => onNavigate("tools")}
+        title={!mcp ? "1MCP 检查中" : mcp.reachable ? `1MCP 已连接，${mcp.tools ?? 0} 个工具` : "1MCP 未连接，文件和工具暂时不可用"}
+        aria-label={!mcp ? "1MCP 检查中" : mcp.reachable ? `1MCP 已连接，${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}>
+        <StatusDot size="xs" pulse={false} tone={!connection ? "warn" : mcpBad ? "bad" : stale ? "warn" : "ok"} />
+        <span className={cn("mb-conn-label whitespace-nowrap", mcpBad ? "font-medium text-bad-foreground" : "text-muted-foreground")}>
+          {mcpBad ? "1MCP 未连" : `1MCP${mcp?.tools ? ` ${mcp.tools}` : ""}`}
+        </span>
       </button>
-      <button
-        className="mb-hit mb-hit-status hidden min-w-0 items-center gap-2 self-stretch transition-colors hover:text-foreground sm:flex"
-        onClick={() => onNavigate("tasks")}
-      >
-        <StatusDot tone={report ? "primary" : "muted"} />
-        {runningTasks.length > 0 ? (
-          <span className="max-w-72 truncate">
-            {runningTasks.length} 个任务进行中 · {runningTasks[0].doing}
-          </span>
-        ) : report ? (
-          <span className="max-w-72 truncate">
-            {report.project ? `${report.project} · ` : ""}
-            {report.doing}
-          </span>
-        ) : (
-          "Muse 还没汇报"
-        )}
+      <button className={item} onClick={() => onNavigate("access")}
+        title={!connection ? "EasyTier 检查中" : etBad ? (et?.paused ? "EasyTier 已暂停" : "EasyTier 未监听") : `EasyTier 已连接 ${et?.addr ?? ""}`}
+        aria-label={!connection ? "EasyTier 检查中" : etBad ? "EasyTier 异常" : "EasyTier 已连接"}>
+        <StatusDot size="xs" pulse={false} tone={!connection ? "warn" : etBad ? "bad" : "ok"} />
+        <span className={cn("mb-conn-label whitespace-nowrap", etBad ? "font-medium text-bad-foreground" : "text-muted-foreground")}>
+          {etBad ? "EasyTier 未连" : "EasyTier"}
+        </span>
       </button>
-      <span className="ml-auto">{connection?.version ?? ""}</span>
-    </footer>
+      {connectionError && !connection && (
+        <span className="mb-conn-label font-medium whitespace-nowrap text-warn-foreground">状态读取失败</span>
+      )}
+    </div>
   );
 }
 
@@ -263,11 +256,6 @@ function Shell() {
               {!connection ? "状态读取失败" : "状态可能已过期"}
             </span>
           ) : null}
-          {connection && !connection.mcp.reachable && (
-            <span className="rounded-full bg-bad-bg px-2 py-1 text-xs font-medium text-bad-foreground">
-              1MCP 未连接，文件和工具暂时不可用
-            </span>
-          )}
         </div>
         <div className="app-no-drag flex items-center gap-1 pr-2 pl-1">
           <div className="mb-top-actions items-center gap-1">
@@ -281,6 +269,7 @@ function Shell() {
             );
           })}
           </div>
+          <TopConnIndicators onNavigate={goPage} />
           <ThemeToggle />
         </div>
         <WindowControls />
@@ -353,20 +342,18 @@ function Shell() {
           return (
             <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
               <span className="mb-bottom-pill relative">
-                <Icon className="size-5" />
+                <Icon className="size-6" />
                 {badge > 0 && (
                   <span className="absolute -top-2 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
                     {badge > 99 ? "99+" : badge}
                   </span>
                 )}
               </span>
-              <span className="mb-bottom-label">{item.label}</span>
             </button>
           );
         })}
       </nav>
-      <StatusBar onNavigate={goPage} />
-      <Toaster />
+            <Toaster />
     </div>
   );
 }

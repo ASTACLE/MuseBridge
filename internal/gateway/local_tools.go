@@ -123,5 +123,6 @@ func (s *Server) localConnectionHandler(w http.ResponseWriter, r *http.Request) 
 		"data_dir":     s.cfg.DataDir,
 		"roots":        s.roots.Aliases(),
 		"mcp":          mcpInfo,
+		"easytier":     s.extraStatus(),
 	})
 }
