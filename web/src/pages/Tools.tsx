@@ -35,8 +35,8 @@ type Group = {
   id: string; name: string; description: string; icon: string;
   category: string; enabled: boolean; status: string; open_note?: string; removable?: boolean; tools: MarketTool[];
 };
-const TILE = ["bg-tile-1/15 text-tile-1","bg-tile-2/15 text-tile-2","bg-tile-3/15 text-tile-3","bg-tile-4/15 text-tile-4","bg-tile-5/15 text-tile-5","bg-tile-6/15 text-tile-6"];
-const tile = (k:string)=>TILE[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%TILE.length];
+/* Tool tiles are neutral （批5): rainbow category tiles fought
+ * the single bridge-blue accent; identity comes from the icon. */
 type Market = { groups: Group[]; total: number; exposed: number; connected: boolean };
 type OneMCP = { settings: { auto_update: boolean; status: string; message: string; last_check?: string; last_update?: string; versions?: Record<string,string>; managed: boolean; embedded?: boolean; pid?: number }; installer: boolean; runtime: string };
 type GitHubSync = {
@@ -80,7 +80,7 @@ function toolDesc(name: string): string {
     ["Type", "打字输入"], ["Wait", "等待一会儿"],
   ];
   for (const [k, v] of map) if (name.includes(k)) return v;
-  return "暂无中文说明（英文原名在下方小字）";
+  return "暂无中文说明";
 }
 
 
@@ -227,8 +227,8 @@ export default function Tools() {
   };
   const ghMatches = match("GitHub 同步", "把代码自动推到 GitHub 仓库", "开发");
 
-  const appIcon = (Icon: LucideIcon, key: string) => (
-    <span className={cn("relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl", tile(key))}>
+  const appIcon = (Icon: LucideIcon) => (
+    <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-secondary text-secondary-foreground">
       <Icon className="size-6" />
     </span>);
   return (
@@ -236,10 +236,10 @@ export default function Tools() {
       <div className="relative">
           <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新" className="mb-hit mb-hit-6 absolute top-1/2 right-1 z-10 size-8 -translate-y-1/2"><RefreshCwIcon className="size-4"/></Button>
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
-        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-12 pl-12 text-base shadow-none focus-visible:ring-0" />
+        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-12 pl-12 text-base shadow-none" />
       </div>
       <div className="flex flex-wrap gap-2 pt-4 pb-1">
-        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full active:scale-95",cat===c&&"bg-foreground font-semibold text-background hover:bg-foreground/90")}>{c}</Button>))}
+        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} aria-pressed={cat===c} onClick={()=>setCat(c)} className="shrink-0 rounded-full active:scale-95">{c}</Button>))}
         {cats.length>6 && <Button variant="secondary" onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full">{catOpen?"收起":"更多 ⌄"}</Button>}
       </div>
       <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
@@ -255,7 +255,7 @@ export default function Tools() {
             {gh && ghMatches && (
               <div className="flex min-w-0 items-center gap-3 py-3">
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {appIcon(GitBranchIcon, "github-sync")}
+                  {appIcon(GitBranchIcon)}
                   <span className="min-w-0"><span className="block truncate font-semibold">GitHub 同步</span><span className="block truncate text-sm text-muted-foreground">把代码自动推到你的 GitHub 仓库{gh.last_sync_at?` · 上次同步 ${gh.last_sync_at.replace("T"," ")} ${gh.last_sync_result}`:""}</span></span>
                 </div>
                 {gh.logged_in ? <span className="flex shrink-0 gap-1"><Button size="sm" variant="outline" disabled={gh.phase==="waiting"} onClick={ghSyncNow}>立即同步</Button><Button size="sm" variant="destructive" onClick={ghDisconnect}>断开</Button></span>
@@ -264,16 +264,16 @@ export default function Tools() {
             {groups.map((g) => { const Icon = ICONS[g.icon] ?? PuzzleIcon; return (
               <div key={g.id} className={cn("flex min-w-0 items-center gap-3 py-3", !g.enabled && "opacity-60")}>
                 <button onClick={()=>setDetail(g)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                  {appIcon(Icon, g.id)}
+                  {appIcon(Icon)}
                   <span className="min-w-0"><span className="block truncate font-semibold">{g.name}</span><span title={g.description} className="block truncate text-sm text-muted-foreground">{g.description}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{g.category} · {g.tools.length} 个工具 · {g.status}{g.open_note?` · ${g.open_note}`:""}</span></span>
+                  <span className="block truncate text-xs text-muted-foreground">{g.category} · {g.tools.length} 个工具 · {g.status === "ok" ? "已连接" : g.enabled ? "未连接" : "已停用"}{g.open_note?` · ${g.open_note}`:""}</span></span>
                 </button>
                 <Switch checked={g.enabled} onCheckedChange={(v)=>switchGroup(g,v)} aria-label={`${g.name}开关`} />
               </div>); })}
           </div></section>
           {groups.length === 0 && <p className="pt-3 text-sm text-muted-foreground">没找到匹配的工具，换个词试试。</p>}
       {onemcp && <section className="pt-6">
-        <div className="rounded-xl border px-4 py-3">
+        <div className="rounded-xl border p-4">
           <Button type="button" variant="ghost" aria-expanded={onemcpOpen} onClick={() => setOnemcpOpen(!onemcpOpen)}
             className="h-auto w-full justify-start px-0 text-left text-sm whitespace-normal">
             <span className="min-w-0 flex-1">
@@ -304,12 +304,11 @@ export default function Tools() {
             {detailGroup?.tools.map((t) => (
               <div key={t.name} className="flex items-start gap-3 border-b py-3 last:border-0">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium" title={t.name}>
                     {toolDesc(t.name)}
                     {t.danger && <Badge variant="destructive">{t.danger}</Badge>}
                     {t.restricted && <Badge variant="secondary">连接器白名单拦，Muse 调不了</Badge>}
                   </div>
-                  <div className="font-mono text-xs text-muted-foreground">{t.name}</div>
                 </div>
                 {t.restricted ? (
                   <span className="max-w-44 text-right text-xs text-muted-foreground">开关不可用：连接器白名单拦着，打开了 Muse 也调不了</span>

@@ -15,7 +15,8 @@
 - 主操作：`primary`（桥蓝，唯一强调色；停止/确认等主按钮一律走它）
 - 状态三件套：`ok`/`ok-bg`/`ok-foreground`、`warn`/`warn-bg`/`warn-foreground`、`bad`/`bad-bg`/`bad-foreground`、`destructive`/`destructive-foreground`。实心状态色只许圆点/边框，文字一律用配对的 `-foreground`（浅色黄绿实心字只有 2.6–3.1、深色警告前景曾抄浅色值只有 1.15）；徽章/横幅统一浅底 `*-bg` + `*-foreground` 字，不许实心底压字。所有文字/底面配对在 `check:design` 里按 WCAG 4.5:1 验算，明暗两套都查，改 token 破对比度构建直接失败
 - 终端：`terminal` / `terminal-foreground`
-- 工具彩砖：`tile-1`…`tile-6`（分类色，只许工具图标砖用）
+- 账号头像色：`tile-1`…`tile-6`（只许账号头像身份色用；工具图标砖
+  已改中性 `secondary`，彩砖不再和桥蓝抢强调，批5）
 - 窗口关闭钮悬停：`window-close`/`window-close-foreground`（Windows 惯例红，只许这一处）
 - 线/框：`border` `input` `ring`
 
@@ -31,47 +32,84 @@
 禁止半档（`gap-1.5`、`px-2.5`、`py-0.5`）。开关圆点定位
 （`top-0.5`、`left-[22px]`）是几何不是间距，不在此列。
 
-## 圆角：五档
+## 圆角：药丸定版（批5）
 
-`rounded-sm` 6（小芯片/复选框）/ `rounded-md` 8（按钮/输入/菜单项）/
-`rounded-lg` 12（卡片内块/菜单）/ `rounded-xl` 16（卡片/对话框/面板）/
-`rounded-full`（胶囊/圆钮/头像）。禁止裸 `rounded`、`rounded-2xl`。
-明暗主题圆角一致，不随主题变形。
+按钮全圆角药丸是定版，实现先行、规范跟上：`rounded-full` 是
+按钮/输入框/下拉触发/徽章/菜单项/列表行/分段控件/胶囊/圆钮/
+头像的唯一圆角，输入框下拉与药丸同形贴合（高 36、左右内边距 16）。
+其余只剩三档：`rounded-sm` 6（复选框）/ `rounded-lg` 12（卡片内
+代码块、logo 图）/ `rounded-xl` 16（卡片/对话框/菜单容器/面板）。
+`rounded-md` 已退役，`check:design` 直接拦截；药丸原语组件
+（button/input/select/badge/dropdown/list-row/tooltip）必须自带
+`rounded-full`，检查脚本逐个断言。禁止裸 `rounded`、`rounded-2xl`。
+明暗主题圆角一致，不随主题变形。主题钮与顶栏图标钮统一
+`size-8 rounded-full`。
 
-## 阴影：三档
+## 阴影：四档，各归其位
 
-`shadow-sm`（按钮/小控件）/ `shadow-card`（卡片）/
-`shadow-panel`（面板/对话框/浮层）/ `shadow-float`（悬浮在滚动
-内容之上的胶囊，四周阴影）。禁止 `shadow-md/lg/xl/xs`
-和任意值阴影。
+`shadow-sm`（按钮/输入等小控件）/ `shadow-card`（卡片本体）/
+`shadow-panel`（一切浮层：对话框/下拉/菜单/tooltip/任务菜单）/
+`shadow-float`（悬浮胶囊与回到底部钮）。胶囊形变外壳要裁内容，
+用 `drop-shadow-float`（跟随裁剪后药丸轮廓投影，box-shadow 会被
+裁掉）。禁止 `shadow-md/lg/xl/xs` 和任意值阴影；浮层不许借
+`shadow-card`。
 
 ## 动效：两档时长，一条曲线
 
 150ms（悬停/菜单/小状态）/ 200ms（面板/主题/布局），
 曲线 `--ease-standard` cubic-bezier(0.2,0,0,1)。
 `transition-*` 默认已是 150ms 标准曲线；需要 200 写 `duration-200`。
-禁止其它 duration 和自创曲线。入场动画用 `pop-in`。
+禁止其它 duration 和自创曲线。菜单/浮层入场一律 `animate-pop-in`
+淡入（下拉、胶囊菜单、任务 +N 菜单、工作区子菜单同此）。
+脉冲 `animate-pulse` 只留真运行/真加载（运行中状态点、运行中
+工具图标、骨架屏），等你确认/已暂停是停住的状态不许脉冲，
+`check:design` 白名单外直接拦截。
 
 ## 布局与响应式
 
-- 页面容器 `mb-page`，卡片内边距以 16 为主（`p-4`），
-  区块间距 16/24。
+- 页面容器 `mb-page`，区块间距 16/24。卡片内边距定死一种：
+  内容卡 `p-4`、列表卡 `p-2`（行自带药丸内边距），由 Card
+  组件 `variant` 决定，调用处不许再叠 `pt-4/py-1/px-2`；
+  横幅 `px-4 py-3`。
 - 窄框（≤768px）规则只许写在 index.css 那一块合并的
   `@media (max-width:768px)` 里，不许再追加新块、不许 `!important`
   （无层样式天然压过 Tailwind 工具层）。单列、触控目标 ≥44px、
   底部 5 图标导航、任务胶囊单行横滚。
-- 底部任务控件是 Cursor 式小药丸：状态+停止常驻，其余收溢出菜单。
+- 底部任务胶囊 B 型（批5 小文选定）：图标型高 36 与顶部任务标签
+  同高，状态点+时长、暂停/恢复裸图标无底、停止是桥蓝实心圆钮
+  白方块、三点图标，无文字按钮。三点是唯一锚点元素：折叠时是
+  右下小圆钮，点开胶囊从锚点向左长开、最终整体居中，三点折叠
+  前后同一物理位置不动，展开/折叠底边同线、阴影保留；折叠点
+  三点=展开，展开点三点=更多菜单（自动审批/工作区），收起靠点
+  别处/滚动。几何测试断言三点中心一致、展开居中、底边对齐、
+  热区 44。
+- 反馈流跟随：贴底才跟随新事件（瞬时贴底不平滑拽），在看历史
+  时新事件不拽回底部，只在回到底部钮上计数提示。
 
 ## 组件
 
 优先用 `web/src/components/ui/` 的 shadcn 式组件（Button/Badge/
 Input/Dialog…）和 cva 变体；className 只管布局，不覆盖组件的
 颜色字号。原生 `<button>` 只许图标钮/列表行这类无对应变体的场合。
+共享件（批5 抽出，不许各页手搓）：状态点/状态角标
+`components/status-dot.tsx`（StatusDot/StatusChip，尺寸与脉冲
+规则只在这里）、列表行 `components/ui/list-row.tsx`
+（ListRow/ListRowButton 药丸行）。工具页分类选中只用桥蓝主色，
+英文原名只进 title 不占一行。
+焦点环全站一种：全局 `:focus-visible` 2px ring 描边 offset 2，
+组件不许再叠 `ring-[3px]`（检查脚本拦截）。
+
+## 文案词表（一个东西一个叫法）
+
+任务状态只用 `TASK_STATUS_LABEL`：进行中/已暂停/等你确认/
+已完成/已停止/已停滞/可关闭，不发明「运行中/正在处理/等待确认」
+同义词（命令运行状态「运行中」是另一回事）。自动放行只叫
+「自动审批」，不叫「自动继续」。工作区/全部项目照旧。
 
 ## 例外（检查脚本放行，新增要在这里登记）
 
 - `components/ui/sonner.tsx` 的 `!` 前缀类：压第三方 toast 样式。
-- `focus-visible:ring-[3px]`：shadcn 焦点环原样。
+- （已删）`focus-visible:ring-[3px]` 焦点环例外：批5 统一全局描边。
 - 窗口按钮 `w-[46px]`、开关圆点定位：系统几何尺寸。
 - 遮罩走 `scrim` token（`bg-scrim/50`），不用 `bg-black`；
   彩色底上的白字走 `text-primary-foreground`，不用 `text-white`。

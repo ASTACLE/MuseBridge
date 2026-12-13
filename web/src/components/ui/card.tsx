@@ -1,12 +1,23 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-function Card({ className, ...props }: React.ComponentProps<"div">) {
+/* One card padding （批5): content cards p-4, list cards p-2
+ * (rows carry their own pill padding). Callers must not stack
+ * pt-4/py-1/px-2 overrides on top — that drift is what made
+ * every card a different inset. Sections inside carry no
+ * padding of their own. */
+function Card({
+  className,
+  variant = "default",
+  ...props
+}: React.ComponentProps<"div"> & { variant?: "default" | "list" }) {
   return (
     <div
       data-slot="card"
+      data-variant={variant}
       className={cn(
-        "flex flex-col gap-4 rounded-xl bg-card py-4 text-card-foreground shadow-card",
+        "flex flex-col gap-4 rounded-xl bg-card text-card-foreground shadow-card",
+        variant === "list" ? "p-2" : "p-4",
         className,
       )}
       {...props}
@@ -16,7 +27,7 @@ function Card({ className, ...props }: React.ComponentProps<"div">) {
 
 function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="card-header" className={cn("grid gap-1 px-4", className)} {...props} />
+    <div data-slot="card-header" className={cn("grid gap-1", className)} {...props} />
   );
 }
 
@@ -37,12 +48,12 @@ function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card-content" className={cn("px-4", className)} {...props} />;
+  return <div data-slot="card-content" className={cn("", className)} {...props} />;
 }
 
 function CardFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div data-slot="card-footer" className={cn("flex items-center px-4", className)} {...props} />
+    <div data-slot="card-footer" className={cn("flex items-center", className)} {...props} />
   );
 }
 

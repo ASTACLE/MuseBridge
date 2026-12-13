@@ -1,22 +1,33 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
-  PauseIcon, PlayIcon, PlusIcon, SquareIcon,
+  PauseIcon, PlayIcon, PlusIcon, SquareIcon, TimerIcon,
 } from "lucide-react";
 import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 import { elapsedMs, useNow } from "@/components/task-stream";
-import { TASK_STATUS_DOT } from "@/lib/task-status";
+import { TASK_STATUS_LABEL } from "@/lib/task-status";
+import { StatusDot } from "@/components/status-dot";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
-/* Bottom control pill: one frosted floating pill holding status
- * dot + word + clock, pause as a quiet segment, stop as the accent
- * button. The overflow menu (restored 2026-12-13 from the pre-
- * layout-rework pill, commit cad99bd) manages auto-approve and the
- * task account's workspace, applying immediately. */
-
+/* Bottom control capsule, B design （批5, user-selected):
+ * icon-only h-9 pill (same height as the top task tab) holding
+ * status dot + elapsed clock, pause/play as a bare icon, stop
+ * as a solid bridge-blue round button with a white square, and
+ * the three-dot anchor. The anchor is ONE element that never
+ * moves between folded and expanded: folded it is the round
+ * button at the bottom right of the expanded capsule's footprint;
+ * tapping grows the capsule leftward from the anchor until the
+ * whole capsule is centered, the anchor staying at the same
+ * physical spot, bottom edges on one line. Folded tap = expand;
+ * expanded tap = overflow menu (auto-approve / workspace,
+ * restored 2026-12-13); folding is tap-elsewhere / scroll
+ * (batch 2 timing, in task-card). Root cause of the old jump:
+ * folded and expanded three-dots were two different elements in
+ * two different places, and the expanded row sat 4px above the
+ * folded button's bottom line. */
 function clockElapsed(task: TaskInfo, toMs: number): string {
   const sec = Math.floor(elapsedMs(task, toMs) / 1000);
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
@@ -24,15 +35,14 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
   return `${h > 0 ? h + ":" : ""}${mm}:${String(ss).padStart(2, "0")}`;
 }
 
-export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }: { task: TaskInfo; collapsed?: boolean; maxWidth?: number; onNaturalWidth?: (w: number) => void }) {
-  // Morph measurement: the pill row animates its width between
-  // the 36px round button and its natural width. Size/shape
-  // match the top task tab (h-9, rounded-full, bg-secondary,
-  // text-sm) plus the floating shadow. The expanded capsule
-  // sits centered; the folded round button stays at the
-  // bottom right, overlapping the expanded capsule's bottom
-  // line (2026-12-13 Xiaowen correction). The parent positions
-  // the shell from the natural width reported here.
+export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { task: TaskInfo; collapsed?: boolean; areaW?: number; onExpand?: () => void }) {
+  // Morph measurement: the shell animates its width between the
+  // 36px round button and its natural width, right edge fixed
+  // at the expanded capsule's right edge, so growth is purely
+  // leftward from the anchor. Expanded width is capped to the
+  // area minus 12px margins and centered; the anchor center is
+  // derived from that centered geometry and is identical in
+  // both states by construction.
   const contentRef = useRef<HTMLDivElement>(null);
   const [naturalW, setNaturalW] = useState(0);
   const lastW = useRef(0);
@@ -41,24 +51,22 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   // content does (pause->resume swaps one button for two) and RO
   // never fires — the shell kept the stale width and clipped
   // buttons (independent review). Summing children is cheap.
+  // Measure after every render (clock/status swaps change width);
+  // guarded by lastW so it cannot loop.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-    const measure = () => {
-      // 自然宽逐个子元素实测求和：封顶时状态文字会截断，容器
-      // offsetWidth/scrollWidth 都不再是自然宽；文字按 scrollWidth
-      // （完整文本宽）算，按钮按实际宽算，再加间距和左右内边距。
-      const kids = [...el.children] as HTMLElement[];
-      const gap = 8; // gap-2
-      const w = kids.reduce((sum, k) => sum + Math.max(k.offsetWidth, k.scrollWidth), 0)
-        + gap * Math.max(0, kids.length - 1) + 12 + 8; // pl-3 + pr-2
-      if (w !== lastW.current) {
-        lastW.current = w;
-        setNaturalW(w);
-        onNaturalWidth?.(w);
-      }
-    };
-    measure();
+    // The content row is w-max and right-anchored inside the
+    // clipping shell, so its offsetWidth IS the natural width,
+    // independent of the shell's animated width. (Summing
+    // children of a flex-1 row fed back into itself and drifted
+    // the anchor 4px per fold cycle — geometry caught it.)
+    const w = el.offsetWidth;
+    if (w && w !== lastW.current) {
+      lastW.current = w;
+      setNaturalW(w);
+    }
   });
   const confirm = useConfirm();
   const now = useNow(1000);
@@ -112,7 +120,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   const toggleAuto = async () => {
     if (auto === null) return;
     const next = !auto;
-    try { await postJson("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
+    try { await postJson("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等你确认都要你点头"); }
     catch (e) { flash((e as Error).message); }
   };
   const setWorkspace = async (rel: string) => {
@@ -145,30 +153,36 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   const menuOpen = menu && !collapsed;
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
-  const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
-  const dot = TASK_STATUS_DOT[task.status].replace(" animate-pulse", "");
-  const accentBtn = "mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
-  // Stop is downgraded to outline/light-red （批3）: it must not
-  // compete with the primary action, but stays visible in every
-  // non-finished state including waiting/paused.
-  const stopBtn = "mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-bad/40 bg-bad-bg/60 px-3 text-sm text-bad-foreground transition hover:bg-bad-bg active:scale-95 disabled:opacity-50";
+  const statusWord = TASK_STATUS_LABEL[task.status];
+  const clock = clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
+  // Anchor geometry: expanded capsule centered in the area; its
+  // right edge and the anchor center are the same folded or
+  // expanded, so the three dots never jump.
+  const expandedW = Math.min(naturalW || 36, Math.max(36, areaW - 24));
+  const expandedLeft = areaW > 0 ? (areaW - expandedW) / 2 : 0;
+  const shellRight = areaW > 0 ? areaW - (expandedLeft + expandedW) : 12;
+  const anchorLeft = areaW > 0 ? expandedLeft + expandedW - 36 : undefined;
+  const centerX = expandedLeft + expandedW / 2;
+  const menuLeft = areaW > 0 ? Math.max(8, Math.min(centerX - 128, areaW - 264)) : 8;
+  const iconBtn = "mb-hit inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
   const stopButton = (
-    <button type="button" disabled={busy} className={stopBtn}
+    <button type="button" disabled={busy} aria-label="停止" title="停止"
+      className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
       onClick={async () => {
         if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝，正在跑的命令会被取消。任务记录保留。", confirmLabel: "停止", destructive: true })) void act("stop");
       }}>
-      <SquareIcon className="size-3 fill-current" />停止
+      <SquareIcon className="size-3 fill-current" />
     </button>
   );
-  const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
+  const menuItem = "h-auto w-full justify-start gap-2 rounded-full px-3 py-2 text-left font-normal";
   return (
-    <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
+    <div className="pointer-events-none relative h-11 w-full">
       {menuOpen && (
         <>
-          <div data-mb-pill-menu-overlay="" className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
-          <div data-mb-pill-menu="" className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
+          <div data-mb-pill-menu-overlay="" className="pointer-events-auto fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
+          <div data-mb-pill-menu="" style={{ left: menuLeft }} className="animate-pop-in pointer-events-auto absolute bottom-full z-50 mb-2 w-64 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
             <div className="flex items-center gap-2 px-3 py-2"
-              title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
+              title="已授权工作区的等你确认自动放行；删除/公开/凭据类仍要人工">
               <span className={cn("flex-1 text-sm", auto && "font-medium text-primary")}>
                 自动审批：{auto === null ? (loadError ? "读取失败" : "加载中…") : auto ? "开" : "关"}
               </span>
@@ -181,7 +195,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
               <ChevronDownIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", wsOpen && "rotate-180")} />
             </Button>
             {wsOpen && (
-              <div className="max-h-56 overflow-auto border-t bg-muted/30 py-1">
+              <div className="animate-pop-in max-h-56 overflow-auto border-t bg-muted/30 py-1">
                 <Button type="button" variant="ghost" className={menuItem} onClick={() => void setWorkspace("")}>
                   <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="flex-1">全部项目</span>
                   {rootLabel === "全部项目" && <CheckIcon className="size-4 text-primary" />}
@@ -199,7 +213,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
                   </Button>
                 ))}
                 <Button type="button" variant="ghost" className={menuItem} onClick={() => void pickFolder()}>
-                  <PlusIcon className="size-4 shrink-0" />添加工作区（只对这个账号生效）…
+                  <PlusIcon className="size-4 shrink-0" /><span className="min-w-0 flex-1 truncate" title="添加工作区（只对这个账号生效）">添加工作区…</span>
                 </Button>
               </div>
             )}
@@ -215,62 +229,76 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       )}
       <div
         data-mb-pill-shell=""
-        style={{ width: collapsed ? 36 : Math.min(naturalW || 36, maxWidth || naturalW || 36) }}
-        className="flex h-11 items-center overflow-hidden transition-all duration-200 motion-reduce:transition-none"
+        style={{ width: collapsed ? 36 : expandedW, right: shellRight }}
+        className="drop-shadow-float pointer-events-auto absolute bottom-0 h-11 overflow-hidden transition-[width] duration-200 motion-reduce:transition-none"
       >
+        <div data-mb-pill-row="" className="absolute right-0 bottom-0 h-9 w-full rounded-full bg-secondary" />
         <div
-          data-mb-pill-row=""
           ref={contentRef}
           aria-hidden={collapsed || undefined}
           inert={collapsed}
+          style={{ paddingRight: 40 }}
           className={cn(
-            "flex h-9 w-full min-w-0 items-center gap-2 rounded-full bg-secondary pr-2 pl-3 shadow-float transition-all duration-200 motion-reduce:transition-none",
-            collapsed ? "pointer-events-none scale-95 opacity-0" : "scale-100 opacity-100",
+            "absolute right-0 bottom-0 flex h-9 w-max items-center gap-1 pl-3 transition-opacity duration-200 motion-reduce:transition-none",
+            collapsed ? "pointer-events-none opacity-0" : "opacity-100",
           )}
         >
-        <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium whitespace-nowrap tabular-nums">
-          {statusWord} {clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now)}
-        </span>
-        {waiting && !task.waiting_auto_at ? (
-          <>
-            <button type="button" disabled={busy} onClick={() => void act("approve-waiting")} className={accentBtn}>
-              <PlayIcon className="size-3.5" />确认继续
+          <span className="flex items-center gap-2" title={`${statusWord} ${clock}`} aria-label={`${statusWord}，已用时 ${clock}`}>
+            <StatusDot status={task.status} />
+            <span className="text-sm font-medium whitespace-nowrap tabular-nums">{clock}</span>
+          </span>
+          {waiting && !task.waiting_auto_at ? (
+            <button type="button" disabled={busy} onClick={() => void act("approve-waiting")}
+              aria-label="确认继续" title="确认继续" className={cn(iconBtn, "text-primary hover:text-primary")}>
+              <PlayIcon className="size-4 fill-current" />
             </button>
-            {stopButton}
-          </>
-        ) : paused ? (
-          <>
-            <button type="button" disabled={busy} onClick={() => void act("resume")} className={accentBtn}>
-              <PlayIcon className="size-3.5" />恢复
+          ) : paused ? (
+            <button type="button" disabled={busy} onClick={() => void act("resume")}
+              aria-label="恢复" title="恢复" className={cn(iconBtn, "text-primary hover:text-primary")}>
+              <PlayIcon className="size-4 fill-current" />
             </button>
-            {stopButton}
-          </>
-        ) : waiting ? (
-          <>
-            <span className="px-2 text-sm text-muted-foreground">自动继续倒计时中</span>
-            {stopButton}
-          </>
-        ) : (
-          <>
-            <button type="button" disabled={busy} onClick={() => void act("pause")} title="暂停任务"
-              className="mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
-              <PauseIcon className="size-3.5" />暂停
+          ) : waiting ? (
+            <span className="inline-flex size-9 shrink-0 items-center justify-center text-muted-foreground"
+              title="自动审批已开，倒计时结束自动继续" aria-label="自动审批倒计时中">
+              <TimerIcon className="size-4" />
+            </span>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => void act("pause")}
+              aria-label="暂停" title="暂停" className={iconBtn}>
+              <PauseIcon className="size-4" />
             </button>
-            {stopButton}
-          </>
-        )}
-        <Button ref={menuBtnRef} type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
-          aria-expanded={menuOpen}
-          onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); }}
-          className={cn("mb-hit mb-hit-6 size-8 shrink-0 rounded-full", menuOpen && "bg-muted text-foreground")}>
-          <MoreHorizontalIcon className="size-5" />
-        </Button>
+          )}
+          {stopButton}
         </div>
       </div>
-      {!menuOpen && msg && <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>}
+      <Button
+        ref={menuBtnRef}
+        type="button"
+        variant="ghost"
+        data-mb-pill-anchor=""
+        aria-label={collapsed ? "展开控制胶囊" : "自动审批和工作区"}
+        title={collapsed ? "展开控制胶囊" : "自动审批 / 工作区"}
+        aria-expanded={collapsed ? false : menuOpen}
+        aria-haspopup={collapsed ? undefined : "menu"}
+        onClick={() => {
+          if (collapsed) { onExpand?.(); return; }
+          setMenu(!menu); if (menu) setWsOpen(false);
+        }}
+        style={anchorLeft !== undefined ? { left: anchorLeft } : { right: 12 }}
+        className={cn(
+          "mb-hit pointer-events-auto absolute bottom-0 z-30 size-9 shrink-0 rounded-full p-0 transition-colors active:scale-95",
+          menuOpen && "bg-muted text-foreground",
+        )}
+      >
+        <MoreHorizontalIcon className="size-5" />
+        <StatusDot status={task.status} ring pulse={false}
+          className={cn("absolute top-0 right-0 transition-opacity duration-200", collapsed ? "opacity-100" : "opacity-0")} />
+      </Button>
+      {!menuOpen && msg && (
+        <p style={{ left: centerX }} className="absolute bottom-full mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>
+      )}
       {(task.directives?.filter((d) => d.source !== "stall-feedback").length ?? 0) > 0 && (
-        <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn-foreground">
+        <p style={{ left: centerX }} className="absolute bottom-full mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn-foreground">
           有 {task.directives!.filter((d) => d.source !== "stall-feedback").length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
         </p>
       )}

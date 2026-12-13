@@ -356,7 +356,7 @@ const navState = await evalJson(`(() => {
     ballTitles: balls.map((b) => b.title),
     current: nav.querySelector('[aria-current="true"]')?.textContent.trim() || "",
     streamHasToolDetail: document.body.textContent.includes("已读取 DESIGN.md") && document.body.textContent.includes("已编辑 web/src/index.css") && document.body.textContent.includes("已运行 npm run build"),
-    streamHasCodexHeader: document.body.textContent.includes("正在处理") && !document.body.textContent.includes("已处理"),
+    streamHasCodexHeader: document.body.textContent.includes("进行中") && !document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
     bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>b.querySelector(".mb-bottom-label")?.textContent.trim()); })(),
@@ -418,40 +418,45 @@ await new Promise((r) => setTimeout(r, 1200));
 const pillState = () => evalJson(`(() => {
   const pill = document.querySelector("[data-mb-control-pill]");
   if (!pill) return null;
-  const cs = getComputedStyle(pill);
-  const rect = pill.getBoundingClientRect();
   const shell = pill.querySelector("[data-mb-pill-shell]");
   const row = pill.querySelector("[data-mb-pill-row]");
+  const anchor = pill.querySelector("[data-mb-pill-anchor]");
   const parent = pill.parentElement.getBoundingClientRect();
   const tab = document.querySelector("#mb-task-tabs > div");
   const tabRect = tab ? tab.getBoundingClientRect() : null;
+  const sr = shell.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  const rr = row.getBoundingClientRect();
+  const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); };
+    return Math.round(Math.min(r.width + ex(ps.left) + ex(ps.right), r.height + ex(ps.top) + ex(ps.bottom))); };
+  const byLabel = (label) => pill.querySelector('[aria-label="' + label + '"]');
+  const stop = byLabel("停止");
   return {
     state: pill.getAttribute("data-mb-control-pill"),
-    center: Math.round(rect.left + rect.width / 2),
+    shellCenter: Math.round(sr.left + sr.width / 2),
     parentCenter: Math.round(parent.left + parent.width / 2),
-    left: Math.round(rect.left), right: Math.round(rect.right),
-    parentRight: Math.round(parent.right),
-    shadow: row ? getComputedStyle(row).boxShadow : "",
-    shellH: shell ? Math.round(shell.getBoundingClientRect().height) : 0,
-    rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
-    kids: [...pill.children].map((c) => c.tagName + ":" + Math.round(c.getBoundingClientRect().height)),
-    bottom: Math.round(rect.bottom),
-    height: Math.round(rect.height), width: Math.round(rect.width),
-    radius: row ? getComputedStyle(row).borderTopLeftRadius : "",
-    bg: row ? getComputedStyle(row).backgroundColor : "",
+    shellLeft: Math.round(sr.left), shellRight: Math.round(sr.right),
+    shellWidth: Math.round(sr.width), shellH: Math.round(sr.height),
+    shellBottom: Math.round(sr.bottom), rowBottom: Math.round(rr.bottom),
+    rowH: Math.round(rr.height),
+    anchorCenterX: Math.round(ar.left + ar.width / 2),
+    anchorCenterY: Math.round(ar.top + ar.height / 2),
+    anchorBottom: Math.round(ar.bottom), anchorW: Math.round(ar.width),
+    anchorHit: hit(anchor), pauseHit: hit(byLabel("暂停")), stopHit: hit(stop),
+    stopBg: stop ? getComputedStyle(stop).backgroundColor : "",
+    primaryBg: (() => { const d = document.createElement("div"); d.style.background = "var(--primary)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
+    shadow: getComputedStyle(shell).filter,
+    radius: getComputedStyle(row).borderTopLeftRadius,
+    bg: getComputedStyle(row).backgroundColor,
     tabHeight: tabRect ? Math.round(tabRect.height) : 0,
     tabRadius: tab ? getComputedStyle(tab).borderTopLeftRadius : "",
     tabBg: tab ? getComputedStyle(tab).backgroundColor : "",
-    transition: shell ? getComputedStyle(shell).transitionProperty : "",
-    pauseHit: (() => { const b = [...pill.querySelectorAll("button")].find((x) => x.textContent.includes("暂停")); if (!b) return 0; const r = b.getBoundingClientRect(); const ps = getComputedStyle(b, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(r.height + ex(ps.top) + ex(ps.bottom)); })(),
-    opacity: cs.opacity, pointerEvents: cs.pointerEvents,
-    position: cs.position,
+    transition: getComputedStyle(shell).transitionProperty,
     text: pill.textContent.trim().slice(0, 24),
   };
 })()`);
 const pill0 = await pillState();
 await shot("tasks-narrow-pill-round.png");
-await evalJson(`(() => { document.querySelector("[data-mb-control-pill]")?.click(); })()`);
+await evalJson(`(() => { document.querySelector("[data-mb-pill-anchor]")?.click(); })()`);
 await new Promise((r) => setTimeout(r, 500));
 // Make the stream scrollable, then scroll down -> pill out.
 await evalJson(`(() => {
@@ -483,37 +488,47 @@ await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill
 await new Promise((r) => setTimeout(r, 600));
 const pill4 = await pillState();
 // Re-expand, then a scroll gesture (down + travel) folds it.
-await evalJson(`(() => { document.querySelector("[data-mb-control-pill]")?.click(); })()`);
+await evalJson(`(() => { document.querySelector("[data-mb-pill-anchor]")?.click(); })()`);
 await new Promise((r) => setTimeout(r, 500));
 await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div");
   s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 400 }));
   s.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 100, clientY: 360 })); })()`);
 await new Promise((r) => setTimeout(r, 600));
 const pillScroll = await pillState();
-if (!pill0 || pill0.state !== "round" || pill0.opacity !== "1" ||
-    !pill1 || pill1.state !== "visible" || pill1.opacity !== "1" ||
-    pill1.position !== "absolute" ||
-    Math.abs(pill0.parentRight - pill0.right - 12) > 1 ||
-    Math.abs(pill1.center - pill1.parentCenter) > 1 ||
+if (!pill0 || pill0.state !== "round" ||
+    !pill1 || pill1.state !== "visible" ||
+    // B anchor: three-dot center identical folded vs expanded,
+    // expanded capsule centered, bottom edges on one line.
+    pill0.anchorCenterX !== pill1.anchorCenterX ||
+    pill0.anchorCenterY !== pill1.anchorCenterY ||
+    Math.abs(pill1.shellCenter - pill1.parentCenter) > 1 ||
+    pill0.anchorBottom !== pill1.anchorBottom ||
+    pill0.rowBottom !== pill1.rowBottom ||
+    pill1.anchorBottom !== pill1.rowBottom ||
+    pill0.shellRight !== pill1.shellRight ||
+    pill0.anchorHit < 44 || pill1.anchorHit < 44 ||
+    pill1.pauseHit < 44 || pill1.stopHit < 44 ||
     pill0.shadow === "none" || pill0.shadow === "" ||
     pill1.shadow === "none" || pill1.shadow === "" ||
-    pill1.rowH !== pill1.tabHeight || pill1.radius !== pill1.tabRadius ||
-    pill1.bg !== pill1.tabBg ||
+    pill1.rowH !== 36 || pill1.rowH !== pill1.tabHeight ||
+    pill1.radius !== pill1.tabRadius || pill1.bg !== pill1.tabBg ||
+    pill1.stopBg !== pill1.primaryBg ||
+    /暂停|停止|运行中/.test(pill1.text) ||
     !pill2 || pill2.state !== "visible" ||
     !pill3 || pill3.state !== "visible" ||
     !pillDown || pillDown.state !== "visible" ||
     !pill4 || pill4.state !== "round" ||
+    pill4.anchorCenterX !== pill1.anchorCenterX ||
     !pillScroll || pillScroll.state !== "round" ||
-    pill1.pauseHit < 44 ||
-    Math.abs(pill4.parentRight - pill4.right - 12) > 1 ||
-    pill0.bottom !== pill1.bottom || pill0.left > pill1.right + 12 ||
-    pill0.shellH !== 44 || pill1.shellH !== 44 || pill1.height !== 44 || pill1.rowH !== 36 || 
-    pill0.width !== 36 || pill1.width <= 36 ||
+    pillScroll.anchorCenterX !== pill1.anchorCenterX ||
+    pill0.shellH !== 44 || pill1.shellH !== 44 ||
+    pill0.shellWidth !== 36 || pill1.shellWidth <= 36 ||
+    pill0.anchorW !== 36 ||
     !(pill1.transition.includes("width") || pill1.transition === "all")) {
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pillDown, pill4, pillScroll })}`);
 } else {
-  console.log(`geometry OK tasks-pill (narrow: expanded capsule centered, folded round at bottom right overlapping expanded bottom line, shadow present, same size/shape as top task tab, click elsewhere folds; ${pill1.text})`);
+  console.log(`geometry OK tasks-pill (B anchor: three-dot center fixed at ${pill1.anchorCenterX},${pill1.anchorCenterY} folded=expanded, capsule centered, bottoms aligned, hit>=44, icon-only ${pill1.text})`);
 }
 // Wide screens keep the pill resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -521,7 +536,7 @@ await page("Page.navigate", { url: `${origin}/?v=pill-wide#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const pillWide = await pillState();
 await shot("tasks-wide-pill-visible.png");
-if (!pillWide || pillWide.state !== "visible" || pillWide.opacity !== "1") {
+if (!pillWide || pillWide.state !== "visible" || Math.abs(pillWide.shellCenter - pillWide.parentCenter) > 1) {
   failures++;
   console.log(`geometry FAIL tasks-pill-wide: ${JSON.stringify(pillWide)}`);
 } else {

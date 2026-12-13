@@ -4,6 +4,7 @@ import { getLogs, type AuditEntry } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ListRowButton } from "@/components/ui/list-row";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -119,8 +120,8 @@ export default function Logs() {
       {logsLoad.status === "stale" && (
         <StaleBanner error={logsLoad.error} onRetry={load} />
       )}
-      <Card className="py-1">
-        <CardContent className="flex flex-col px-2 py-1">
+      <Card variant="list">
+        <CardContent className="flex flex-col">
           {entries === null ? (
             logsLoad.status === "error" ? (
               <div className="p-2">
@@ -144,11 +145,7 @@ export default function Logs() {
             </div>
           ) : (
             filtered.map((e, i) => (
-              <button
-                key={`${e.time}-${i}`}
-                onClick={() => setPeek(e)}
-                className="flex items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
-              >
+              <ListRowButton key={`${e.time}-${i}`} onClick={() => setPeek(e)}>
                 <span title={new Date(e.time).toLocaleString("zh-CN", { hour12: false })}
                   className="shrink-0 text-xs text-muted-foreground tabular-nums">
                   {new Date(e.time).toLocaleString("zh-CN", {
@@ -165,7 +162,7 @@ export default function Logs() {
                 <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                   {resultLabel(e.result)}
                 </span>
-              </button>
+              </ListRowButton>
             ))
           )}
         </CardContent>

@@ -193,7 +193,7 @@ function EventDetail({ e, hideObject = false }: { e: ActivityEvent; hideObject?:
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
       {e.output && (
-        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+        <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-lg bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
           {e.output}
         </pre>
       )}
@@ -216,7 +216,7 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
   return (
     <div>
       <button
-        className="flex w-full items-start gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted/50"
+        className="flex w-full items-start gap-2 rounded-full px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
@@ -252,7 +252,7 @@ const BLOCKED_WHY: Record<string, string> = {
   wrong_token: "任务编号不是它的",
   stopped: "任务已被你停止",
   paused: "任务已被你暂停",
-  waiting: "在等你确认",
+  waiting: "等你确认",
   waiting_auto: "在等自动放行倒计时",
   finished: "任务已经结束",
   plan_done_no_finish: "计划打满了但没报完成",
@@ -347,7 +347,7 @@ export function Changes({ task }: { task: TaskInfo }) {
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <button
-          className="inline-flex items-center gap-2 rounded-md px-1 py-1 text-sm text-muted-foreground hover:bg-muted/50"
+          className="inline-flex items-center gap-2 rounded-full px-2 py-1 text-sm text-muted-foreground hover:bg-muted/50"
           onClick={() => { setOpen((v) => !v); if (!open) void load(); }}
         >
           <FilePenIcon className="size-3.5" />
@@ -415,7 +415,7 @@ export function Changes({ task }: { task: TaskInfo }) {
                   </span>
                 </button>
                 {openFile === c.path && fileDiff && (
-                  <pre className="max-h-80 overflow-auto rounded-md bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
+                  <pre className="max-h-80 overflow-auto rounded-lg bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
                     {fileDiff.body}
                   </pre>
                 )}

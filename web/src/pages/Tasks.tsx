@@ -3,13 +3,13 @@ import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
 import { TaskCard, useNow } from "@/components/task-card";
-import { cn } from "@/lib/utils";
 import { toast } from "@/lib/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
-import { TASK_STATUS_DOT as STATUS_DOT, TASK_STATUS_LABEL as STATUS_LABEL } from "@/lib/task-status";
+import { TASK_STATUS_LABEL as STATUS_LABEL } from "@/lib/task-status";
+import { StatusDot } from "@/components/status-dot";
 
 /* Feedback-stream task page: pick a task, read its narrative
  * ledger, pause/stop it from the bottom bar. The switcher labels each
@@ -195,7 +195,7 @@ export default function Tasks() {
               <button onClick={() => setSelected(current.id)} aria-current="true"
                 title={`${taskLabel(current)} · ${STATUS_LABEL[current.status]}`}
                 className="mb-hit mb-hit-y4 flex h-full min-w-0 items-center gap-2 px-3 text-left text-sm">
-                <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[current.status])} />
+                <StatusDot status={current.status} />
                 <span ref={pillLabelRef} className="truncate font-medium">{taskLabel(current)}</span>
                 </button>
               {deletable(current) && (
@@ -213,8 +213,8 @@ export default function Tasks() {
               className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold transition-colors hover:bg-secondary">
               {/* 任务球加首字：光靠颜色分不清是哪个任务 */}
               <span aria-hidden>{[...taskLabel(t)][0] ?? "任"}</span>
-              <span className={cn("absolute right-0 bottom-0 block size-2.5 rounded-full ring-2 ring-background", STATUS_DOT[t.status])} />
-              {unread(t) && <span className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background" />}
+              <StatusDot status={t.status} size="md" ring className="absolute right-0 bottom-0" />
+              {unread(t) && <StatusDot tone="primary" ring className="absolute top-0 right-0" />}
             </button>
           ))}
           {hiddenOthers.length > 0 && (
@@ -224,7 +224,7 @@ export default function Tasks() {
               title={`还有 ${hiddenOthers.length} 个任务`}
               className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90">
               +{hiddenOthers.length}
-              {hiddenOthers.some(unread) && <span className="absolute top-0 right-0 size-2 rounded-full bg-warn ring-2 ring-background" />}
+              {hiddenOthers.some(unread) && <StatusDot tone="warn" ring className="absolute top-0 right-0" />}
             </button>
           )}
           {finished.length > 0 && (
@@ -243,14 +243,14 @@ export default function Tasks() {
           )}
           {moreOpen && hiddenOthers.length > 0 && (
             <div role="menu" aria-label="收起的任务"
-              className="absolute top-full right-0 left-0 z-20 mt-2 max-h-80 overflow-y-auto rounded-xl bg-popover p-2 text-popover-foreground shadow-panel">
+              className="animate-pop-in absolute top-full right-0 left-0 z-20 mt-2 max-h-80 overflow-y-auto rounded-xl bg-popover p-2 text-popover-foreground shadow-panel">
               {hiddenOthers.map((t) => (
-                <div key={t.id} className="flex items-center gap-1 rounded-lg hover:bg-muted">
+                <div key={t.id} className="flex items-center gap-1 rounded-full hover:bg-muted">
                   <button role="menuitem" onClick={() => { setSelected(t.id); setMoreOpen(false); }}
                     className="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left text-sm">
-                    <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[t.status])} />
+                    <StatusDot status={t.status} />
                     <span className="min-w-0 flex-1 truncate font-medium">{taskLabel(t)}</span>
-                    {unread(t) && <span className="size-2 shrink-0 rounded-full bg-primary" />}
+                    {unread(t) && <StatusDot tone="primary" />}
                     <span className="shrink-0 text-xs text-muted-foreground">{STATUS_LABEL[t.status]}</span>
                   </button>
                   {deletable(t) && (

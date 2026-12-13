@@ -1,10 +1,6 @@
 {
  "arbitraryAllow": [
   {
-   "reason": "shadcn focus ring, verbatim",
-   "token": "ring-[3px]"
-  },
-  {
    "reason": "Windows title-bar button geometry",
    "token": "w-[46px]"
   },
@@ -80,7 +76,7 @@
  "comment": "Design guard baseline (DESIGN.md). Every entry needs a reason. Counts may only shrink; adding an entry is a design decision, record it in DESIGN.md too.",
  "nativeButton": {
   "App.tsx": {
-   "count": 10,
+   "count": 9,
    "reason": "window controls / nav rows / icon buttons, no ui Button variant"
   },
   "components/ui/button.tsx": {
@@ -96,11 +92,11 @@
    "reason": "workspace folder list row + account row expand button (list-row click target, keyboard reachable)"
   },
   "pages/Dashboard.tsx": {
-   "count": 2,
+   "count": 1,
    "reason": "stat card and list row click targets"
   },
   "pages/Logs.tsx": {
-   "count": 1,
+   "count": 0,
    "reason": "log list row"
   },
   "pages/Tasks.tsx": {
@@ -120,8 +116,12 @@
    "reason": "stream group/changes expand rows"
   },
   "components/task-controls.tsx": {
-   "count": 11,
+   "count": 4,
    "reason": "pill menu items, switch row, pill controls"
+  },
+  "components/ui/list-row.tsx": {
+   "count": 2,
+   "reason": "the shared ListRowButton primitive itself (+1 in its doc comment)"
   }
  },
  "spacingExempt": [

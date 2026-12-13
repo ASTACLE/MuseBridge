@@ -188,6 +188,10 @@
   --shadow-float: 0 2px 6px rgba(60, 50, 30, 0.10),
     0 16px 40px -8px rgba(60, 50, 30, 0.28),
     0 4px 16px rgba(60, 50, 30, 0.12);
+  /* Capsule morph shell clips its content (overflow-hidden),
+   * which would clip a box-shadow; drop-shadow follows the
+   * clipped pill silhouette and casts outside it. */
+  --drop-shadow-float: 0 4px 14px rgba(60, 50, 30, 0.24);
   --text-xs: 0.75rem;
   --text-xs--line-height: 1.45;
   --text-sm: 0.875rem;
@@ -352,8 +356,10 @@
 }
 @media (max-width:480px){.mb-plan-elapsed{display:none}}
 
-/* Accessibility (2026-12-13): visible keyboard focus everywhere
- * (native buttons included), honor reduced-motion. */
+/* Accessibility: ONE focus ring everywhere （批5) — 2px ring
+ * outline, offset 2. Components must not stack their own
+ * ring-[3px] on top (check:design bans it); native buttons and
+ * ui primitives share this exact indicator. */
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:0.01ms !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}

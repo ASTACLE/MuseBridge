@@ -17,6 +17,7 @@ import { useStatus } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { StatusDot } from "@/components/status-dot";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { cn } from "@/lib/utils";
@@ -158,9 +159,9 @@ export default function Access() {
         <StaleBanner error={connLoad.error} onRetry={loadConn} />
       )}
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 text-sm">
           <div className="flex flex-wrap items-center gap-2">
-            <span className={verdict.ok ? "size-2.5 rounded-full bg-ok" : "size-2.5 rounded-full bg-bad"} />
+            <StatusDot tone={verdict.ok ? "ok" : "bad"} size="md" />
             <span className="text-base font-semibold">{verdict.title}</span>
           </div>
           <div className="text-muted-foreground">{verdict.desc}</div>
@@ -172,7 +173,7 @@ export default function Access() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-3 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium">EasyTier 主通道</span>
             <span className={etConnected ? "font-medium text-ok-foreground" : "font-medium text-muted-foreground"}>
@@ -199,7 +200,7 @@ export default function Access() {
             <details className="text-muted-foreground">
               <summary className="cursor-pointer text-sm">技术详情</summary>
               <div className="flex flex-wrap items-center gap-2 pt-2">
-                <code title={etUrl} className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{etUrl}</code>
+                <code title={etUrl} className="min-w-0 flex-1 truncate rounded-full border bg-muted/40 px-4 py-2 font-mono text-sm">{etUrl}</code>
                 <Button variant="outline" size="sm" onClick={() => copyAddr(etUrl)}>复制</Button>
               </div>
               <div className="pt-2">连接方式：EasyTier（Link 内网，不暴露公网）· 网关监听 {et?.addr}</div>
@@ -209,7 +210,7 @@ export default function Access() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-3 text-sm">
           <div className="font-medium">1MCP 接入</div>
           <div className="text-muted-foreground">
             {connUnknown
@@ -237,7 +238,7 @@ export default function Access() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-3 text-sm">
           <div className="font-medium">提权助手</div>
           <div className="text-muted-foreground">需要管理员权限的操作（防火墙、服务）先在这里批准，批准后 Windows 会弹 UAC，再点一次「是」才执行。</div>
           {elevLoad.status === "loading" && <LoadSkeleton />}
@@ -249,7 +250,7 @@ export default function Access() {
           )}
           {elevLoad.data !== null && elev.length === 0 && <div className="text-muted-foreground">暂无提权请求</div>}
           {elev.slice().reverse().map((r) => (
-            <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
+            <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl border px-4 py-3">
               <div className="min-w-56 flex-1">
                 <div className="font-medium">{r.action} · {r.name}{r.port ? ` · ${r.protocol}/${r.port}` : ""}</div>
                 <div className="text-muted-foreground">{r.purpose} · 状态 {r.status}{r.result ? ` · ${r.result}` : ""}</div>
@@ -267,7 +268,7 @@ export default function Access() {
       </Card>
 
       <Card>
-        <CardContent className="flex flex-wrap items-center gap-3 pt-4">
+        <CardContent className="flex flex-wrap items-center gap-3">
           <div className="min-w-48 flex-1">
             <div className="font-medium">审批强度</div>
             <div className="text-sm text-muted-foreground">
@@ -332,19 +333,16 @@ function ToolGroup({
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-sm font-semibold">{title}</h2>
-      <Card className="py-1">
-        <CardContent className="flex flex-col px-2 py-1">
+      <Card variant="list">
+        <CardContent className="flex flex-col">
           {tools.map((t) => (
             <div
               key={t.name}
-              className="flex flex-wrap items-center gap-3 rounded-lg px-2 py-3 transition-colors hover:bg-accent/40"
+              className="flex flex-wrap items-center gap-3 rounded-full px-3 py-3 transition-colors hover:bg-accent/40"
             >
               <div className="min-w-56 flex-1">
                 <div className="flex items-center gap-2 font-medium">
-                  {TOOL_LABEL[t.name] ?? t.name}
-                  <span className="font-mono text-xs text-muted-foreground">
-                    {t.name}
-                  </span>
+                  <span title={t.name}>{TOOL_LABEL[t.name] ?? t.name}</span>
                   {t.locked && <Badge variant="secondary">必须开启</Badge>}
                 </div>
                 <div className="text-sm text-muted-foreground">
@@ -385,14 +383,14 @@ function Segmented({
   disabled?: boolean;
 }) {
   return (
-    <div className={cn("flex rounded-lg border bg-muted/50 p-1", disabled && "opacity-50")}>
+    <div className={cn("flex rounded-full border bg-muted/50 p-1", disabled && "opacity-50")}>
       {options.map((o) => (
         <button
           key={o.value}
           disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            "rounded-md px-3 py-1 text-sm transition-colors",
+            "rounded-full px-3 py-1 text-sm transition-colors",
             value === o.value
               ? "bg-background font-medium shadow-sm"
               : "text-muted-foreground hover:text-foreground",

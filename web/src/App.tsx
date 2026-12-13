@@ -28,6 +28,7 @@ const Access = lazy(() => import("./pages/Access"));
 import { ThemeProvider, ThemeToggle } from "./theme";
 import { StatusProvider, useStatus } from "@/lib/status";
 import { Button } from "@/components/ui/button";
+import { StatusDot } from "@/components/status-dot";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/sonner";
@@ -60,7 +61,7 @@ const NAV_TOP: { id: Page; label: string; icon: LucideIcon }[] = [
 ];
 
 function Logo() {
-  return <img src={logoUrl} alt="" className="size-6 shrink-0 rounded-md" draggable={false} />;
+  return <img src={logoUrl} alt="" className="size-6 shrink-0 rounded-lg" draggable={false} />;
 }
 
 type MyGoWindow = {
@@ -164,19 +165,14 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
   return (
     <footer className="mb-statusbar flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
       <span className="flex items-center gap-2">
-        <span
-          className={cn(
-            "size-2 rounded-full",
-            !connection ? "bg-muted-foreground/40" : stale ? "bg-warn" : "bg-ok",
-          )}
-        />
+<StatusDot tone={!connection ? "muted" : stale ? "warn" : "ok"} />
         {!connection ? (connectionError ? "状态读取失败" : "连接中…") : stale ? "状态可能已过期" : "已连接"}
       </span>
       <button
         className="mb-hit mb-hit-status flex items-center gap-2 self-stretch transition-colors hover:text-foreground"
         onClick={() => onNavigate("tools")}
       >
-        <span className={cn("size-2 rounded-full", !mcp ? "bg-muted-foreground/40" : mcp.reachable ? "bg-ok" : "bg-bad")} />
+        <StatusDot tone={!mcp ? "muted" : mcp.reachable ? "ok" : "bad"} />
         {!mcp
           ? connectionError ? "1MCP 状态读取失败" : "1MCP 检查中…"
           : mcp.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
@@ -185,7 +181,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
         className="mb-hit mb-hit-status hidden min-w-0 items-center gap-2 self-stretch transition-colors hover:text-foreground sm:flex"
         onClick={() => onNavigate("tasks")}
       >
-        <span className={cn("size-2 shrink-0 rounded-full", report ? "bg-primary" : "bg-muted-foreground/40")} />
+        <StatusDot tone={report ? "primary" : "muted"} />
         {runningTasks.length > 0 ? (
           <span className="max-w-72 truncate">
             {runningTasks.length} 个任务进行中 · {runningTasks[0].doing}
@@ -255,7 +251,7 @@ function Shell() {
             title={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed}
-            className="mb-drawer-btn mb-hit mb-hit-6 app-no-drag flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="mb-drawer-btn mb-hit mb-hit-6 app-no-drag flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <PanelLeftIcon className="size-4" />
           </button>
@@ -263,12 +259,12 @@ function Shell() {
         {history.length>0 && <div className="flex items-center"><Button variant="ghost" size="icon-sm" onClick={goBack} title="返回" aria-label="返回" className="mb-hit mb-hit-6 app-no-drag text-muted-foreground"><ArrowLeftIcon className="size-4" /></Button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
           {(!connection && connectionError) || (connection && stale) ? (
-            <span className="mb-narrow-alert rounded-md bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
+            <span className="mb-narrow-alert rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
               {!connection ? "状态读取失败" : "状态可能已过期"}
             </span>
           ) : null}
           {connection && !connection.mcp.reachable && (
-            <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad-foreground">
+            <span className="rounded-full bg-bad-bg px-2 py-1 text-xs font-medium text-bad-foreground">
               1MCP 未连接，文件和工具暂时不可用
             </span>
           )}
@@ -279,7 +275,7 @@ function Shell() {
             const Icon = item.icon;
             const active = page === item.id;
             return (
-              <button key={item.id} onClick={() => goPage(item.id)} title={item.label} aria-label={item.label} aria-current={active ? "page" : undefined} className={cn("mb-hit mb-hit-6 flex size-8 shrink-0 items-center justify-center rounded-md transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+              <button key={item.id} onClick={() => goPage(item.id)} title={item.label} aria-label={item.label} aria-current={active ? "page" : undefined} className={cn("mb-hit mb-hit-6 flex size-8 shrink-0 items-center justify-center rounded-full transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
                 <Icon className="size-4" />
               </button>
             );

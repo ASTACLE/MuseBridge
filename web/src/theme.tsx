@@ -105,7 +105,7 @@ export function ThemeToggle() {
             size="icon"
             aria-label="切换主题"
             title="切换主题"
-            className="mb-hit mb-hit-6 size-8 shrink-0 rounded-lg text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-95"
+            className="mb-hit mb-hit-6 size-8 shrink-0 rounded-full text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-95"
           />
         }
       >

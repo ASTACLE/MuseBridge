@@ -95,7 +95,7 @@ export default function Settings() {
       )}
       <h2 className="text-sm font-semibold">常规</h2>
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-3 text-sm">
           <div className="flex items-center justify-between gap-4">
             <div><div>开机自动启动</div><p className="text-muted-foreground">登录电脑后自动启动 MuseBridge。</p></div>
             <Switch checked={autostart} disabled={!autostartLoad.ready} aria-label="开机自动启动"
@@ -122,7 +122,7 @@ export default function Settings() {
 
       <h2 className="text-sm font-semibold">接入</h2>
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 text-sm">
           <label htmlFor="mb-setting-port" className="font-medium">网关端口{port.trim() !== "" && <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>}</label>
           <p className="text-muted-foreground">
             现在用的是 {connection?.gateway_addr ?? (connectionError ? "（读取失败）" : "（加载中）")}。端口被别的程序占了可以改一个，保存后重启生效；启动时端口被占也会自动往后找空闲的。
@@ -146,7 +146,7 @@ export default function Settings() {
 
 
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 text-sm">
           <label htmlFor="mb-setting-repo" className="font-medium">接入说明仓库{repoEdit !== null && repoEdit !== (settingsLoad.data?.repo_url ?? "") && <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>}</label>
           <p className="text-muted-foreground">
             项目仓库发布后把地址填这里，添加账号时只给 Muse 一句话，让它读仓库里的
@@ -162,7 +162,7 @@ export default function Settings() {
 
 
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 text-sm">
           <label htmlFor="mb-setting-osaka" className="font-medium">大阪网关入口{osakaEdit !== null && osakaEdit !== (settingsLoad.data?.osaka_gateway_url ?? "") && <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>}</label>
           <p className="text-muted-foreground">
             大阪网关公网入口上线后把 https 地址填这里，添加账号时复制的提示词就只带这个入口和邀请码，
@@ -180,25 +180,25 @@ export default function Settings() {
 
       <h2 className="text-sm font-semibold">审批</h2>
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 text-sm">
           <div className="flex items-center justify-between gap-4">
-            <div className="font-medium">已授权项目自动继续</div>
+            <div className="font-medium">自动审批（已授权项目）</div>
             <Switch
               checked={autoContinue}
               disabled={!settingsReady}
-              aria-label="已授权项目自动继续"
+              aria-label="自动审批"
               onCheckedChange={async (next) => {
                 if (!settingsReady) return;
                 try {
                   const saved = await postJson<SettingsData>("/local/v1/settings", { auto_continue: next });
                   settingsLoad.setData(saved);
-                  toast.success(next ? "已开启：已授权工作区的等待确认会自动放行" : "已关闭：等待确认都要你点头");
+                  toast.success(next ? "自动审批已开：已授权工作区的等你确认会自动放行" : "自动审批已关：等你确认都要你点头");
                 } catch { toast.error("保存失败"); }
               }}
             />
           </div>
           <p className="text-muted-foreground">
-            开启后，Muse 在已授权工作区里被安全检查拦住等确认时，任务页横幅倒计时 5 秒自动放行并记录日志，不用你点头。
+            开启后，Muse 在已授权工作区里被安全检查拦住、等你确认时，任务页横幅倒计时 5 秒自动放行并记录日志，不用你点头。
             删除、公开、凭据、付款类永远要人工确认。默认关。
           </p>
         </CardContent>
@@ -206,7 +206,7 @@ export default function Settings() {
 
 
       <Card>
-        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+        <CardContent className="flex flex-col gap-2 text-sm">
           <div className="font-medium">关于</div>
           {rows.map(([k, v]) => (
             <div

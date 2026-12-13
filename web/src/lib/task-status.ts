@@ -1,6 +1,7 @@
 import type { TaskInfo } from "./api";
 
-/* Shared task-status mapping (批3): Tasks balls, task card header
+/* Shared task-status mapping (批3, 批5 pulse only when truly
+ * running — waiting/paused are stopped states, pulsing lied): Tasks balls, task card header
  * and control pill used to each carry their own dot/label table
  * and drifted. One source here; components only render. */
 export const TASK_STATUS_LABEL: Record<TaskInfo["status"], string> = {
@@ -20,7 +21,7 @@ export const TASK_STATUS_DOT: Record<TaskInfo["status"], string> = {
   stopped: "bg-muted-foreground/50",
   stalled: "bg-warn",
   closeable: "bg-muted-foreground/50",
-  waiting: "bg-warn animate-pulse",
+  waiting: "bg-warn",
 };
 
 /* Silence three-state (user定版 2026-12-13), mirrors backend

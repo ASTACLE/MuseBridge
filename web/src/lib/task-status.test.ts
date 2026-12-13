@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { silenceState } from "./task-status";
+import { silenceState, TASK_STATUS_DOT, TASK_STATUS_LABEL } from "./task-status";
 import type { TaskInfo } from "./api";
 
 const base = {
@@ -24,5 +24,19 @@ describe("silence three-state", () => {
   it("waiting/paused never silent", () => {
     expect(silenceState({ ...base, status: "waiting" }, at(3600)).state).toBe("normal");
     expect(silenceState({ ...base, status: "paused" }, at(3600)).state).toBe("normal");
+  });
+});
+
+describe("vocabulary + pulse （批5)", () => {
+  it("one label per status, no synonyms", () => {
+    expect(TASK_STATUS_LABEL.running).toBe("进行中");
+    expect(TASK_STATUS_LABEL.waiting).toBe("等你确认");
+    expect(Object.values(TASK_STATUS_LABEL)).not.toContain("运行中");
+    expect(Object.values(TASK_STATUS_LABEL)).not.toContain("正在处理");
+  });
+  it("pulse only when truly running", () => {
+    expect(TASK_STATUS_DOT.running).toContain("animate-pulse");
+    for (const st of ["waiting", "paused", "done", "stopped", "stalled", "closeable"] as const)
+      expect(TASK_STATUS_DOT[st]).not.toContain("animate-pulse");
   });
 });

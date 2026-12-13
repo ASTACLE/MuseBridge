@@ -3,6 +3,7 @@ import { useStatus } from "@/lib/status";
 import { TOOL_LABEL, formatRate } from "@/lib/format";
 import { TaskCard, useNow } from "@/components/task-card";
 import { Button } from "@/components/ui/button";
+import { StatusDot } from "@/components/status-dot";
 import { cn } from "@/lib/utils";
 import { LoadError, StaleBanner } from "@/components/async-state";
 
@@ -25,7 +26,7 @@ export default function Mini() {
   return (
     <div className="flex h-full flex-col gap-3 bg-background p-4 text-foreground">
       <div className="flex items-center gap-2">
-        <span className="flex size-6 items-center justify-center rounded-md border bg-card">
+        <span className="flex size-6 items-center justify-center rounded-lg border bg-card">
           <svg width="15" height="15" viewBox="0 0 100 100" aria-hidden>
             <path
               d="M22 74a28 28 0 0 1 56 0"
@@ -39,16 +40,7 @@ export default function Mini() {
           </svg>
         </span>
         <span className="font-semibold">MuseBridge</span>
-        <span
-          className={cn(
-            "size-2 rounded-full",
-            !connection
-              ? "bg-muted-foreground/40"
-              : stale || !connection.mcp.reachable
-                ? "bg-warn"
-                : "bg-ok",
-          )}
-        />
+<StatusDot tone={!connection ? "muted" : stale || !connection.mcp.reachable ? "warn" : "ok"} />
         <span className="text-xs text-muted-foreground">
           {!connection
             ? connectionError ? "状态读取失败" : "连接中…"
@@ -118,20 +110,11 @@ export default function Mini() {
               <div
                 key={e.id}
                 className={cn(
-                  "flex items-center gap-2 rounded-md px-2 py-1 text-sm",
+                  "flex items-center gap-2 rounded-full px-3 py-1 text-sm",
                   e.highlight && "bg-warn-bg/60",
                 )}
               >
-                <span
-                  className={cn(
-                    "size-1.5 shrink-0 rounded-full",
-                    e.status === "ok"
-                      ? "bg-ok"
-                      : e.status === "blocked"
-                        ? "bg-bad"
-                        : "bg-warn",
-                  )}
-                />
+<StatusDot tone={e.status === "ok" ? "ok" : e.status === "blocked" ? "bad" : "warn"} />
                 <span className="shrink-0">{TOOL_LABEL[e.tool] ?? e.tool}</span>
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
                   {e.target}

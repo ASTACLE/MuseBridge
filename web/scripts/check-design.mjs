@@ -25,8 +25,12 @@ const rules = [
   // Spacing scale: 0/1/2/3/4/6/8 only (0/4/8/12/16/24/32px)
   [/\b(?:gap-x|gap-y|gap|px|py|pt|pb|pl|pr|p|mx|my|mt|mb|ml|mr|m|space-x|space-y)-(?:0\.5|1\.5|2\.5|3\.5|4\.5|5|7|9|10|11|12|14|16|20|24|28|32|36|40|48|56|64|72|80|96)\b/g, "spacing off scale, use 0/1/2/3/4/6/8 (see baseline for indent/clearance)"],
   // Radius / shadow
-  [/\brounded-(?:2xl|3xl|4xl|none)\b/g, "radius off scale, use rounded-sm/md/lg/xl/full"],
-  [/\brounded(?=[\s"])/g, "bare rounded off scale, use rounded-md"],
+  // Pill system （批5): buttons/inputs/selects/badges/menu items/
+  // list rows are rounded-full; rounded-md is retired entirely
+  // so the old 8px rectangle cannot creep back.
+  [/\brounded-(?:2xl|3xl|4xl|none|md)\b/g, "radius off scale, use rounded-sm(checkbox)/lg(inner block)/xl(card)/full(pill)"],
+  [/\brounded(?=[\s"])/g, "bare rounded off scale, use rounded-full"],
+  [/focus-visible:ring-\[3px\]/g, "stacked focus ring, the one global :focus-visible outline is the indicator (DESIGN.md)"],
   [/\bshadow-(?:xs|md|lg|xl|2xl|inner)\b/g, "shadow off scale, use shadow-sm/card/panel (shadow-none allowed)"],
   [/\bshadow-\[/g, "arbitrary shadow, use shadow-sm/card/panel"],
   // Motion
@@ -190,5 +194,35 @@ function walkText(dir) {
 }
 walkText(src);
 
+// Pill primitives must stay pill: the shared button/input/select/
+// badge/menu/list-row components carry rounded-full themselves, so
+// no caller can reintroduce a rectangular control by omission.
+for (const f of ["components/ui/button.tsx", "components/ui/input.tsx",
+  "components/ui/select.tsx", "components/ui/badge.tsx",
+  "components/ui/dropdown-menu.tsx", "components/ui/list-row.tsx",
+  "components/ui/tooltip.tsx"]) {
+  const text = readFileSync(join(src, f), "utf8");
+  if (!text.includes("rounded-full")) {
+    console.log(`${f}: pill primitive lost rounded-full (DESIGN.md 药丸定版）`); bad++;
+  }
+}
+// Pulse only for truly running/loading: waiting/paused are stopped
+// states and must not pulse. Allowlist is the three places that
+// encode a live state; anywhere else animate-pulse fails.
+const PULSE_ALLOW = new Set(["lib/task-status.ts", "components/status-dot.tsx", "components/task-stream.tsx", "components/ui/skeleton.tsx"]);
+function walkPulse(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walkPulse(p);
+    else if (/\.(tsx|ts)$/.test(name) && !name.endsWith(".test.ts") && !name.endsWith(".test.tsx")) {
+      const rel = relative(src, p).split("\\").join("/");
+      if (PULSE_ALLOW.has(rel)) continue;
+      if (readFileSync(p, "utf8").includes("animate-pulse")) {
+        console.log(`${rel}: animate-pulse outside live-state allowlist (DESIGN.md 脉冲只留真运行）`); bad++;
+      }
+    }
+  }
+}
+walkPulse(src);
 if (bad) { console.error(`check:design FAILED, ${bad} violation(s)`); process.exit(1); }
 console.log("check:design OK");

@@ -15,6 +15,8 @@ import type { Page } from "@/App";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { StatusDot } from "@/components/status-dot";
+import { ListRowButton } from "@/components/ui/list-row";
 import {
   Sheet,
   SheetContent,
@@ -95,7 +97,7 @@ export default function Dashboard({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label="网关"
-          value={connection ? "运行中" : connectionError ? "读取失败" : "连接中"}
+          value={connection ? "已连接" : connectionError ? "读取失败" : "连接中"}
           sub={connection?.gateway_addr ?? (connectionError ? "点重试或去设置页看" : "")}
           state={!connection ? (connectionError ? "bad" : "unknown") : "ok"}
           onClick={() => onNavigate("settings")}
@@ -157,14 +159,14 @@ export default function Dashboard({
           activityError ? null : <LoadSkeleton />
         ) : events.length === 0 ? (
           <Card>
-            <CardContent className="flex items-center gap-3 pt-4 text-sm text-muted-foreground">
+            <CardContent className="flex items-center gap-3 text-sm text-muted-foreground">
               <CheckCheckIcon className="size-4" />
               还没有工具调用。Muse 汇报后开始干活，调用会出现在这里。
             </CardContent>
           </Card>
         ) : (
-          <Card className="py-1">
-            <CardContent className="flex flex-col px-2 py-1">
+          <Card variant="list">
+            <CardContent className="flex flex-col">
               <AnimatePresence initial={false}>
                 {events.slice(0, showAllEvents ? 10 : 3).map((e) => (
                   <motion.div
@@ -173,20 +175,11 @@ export default function Dashboard({
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={cn(
-                      "flex items-center gap-3 rounded-lg px-2 py-2 text-sm",
+                      "flex items-center gap-3 rounded-full px-3 py-2 text-sm",
                       e.highlight && "bg-warn-bg/60",
                     )}
                   >
-                    <span
-                      className={cn(
-                        "size-2 shrink-0 rounded-full",
-                        e.status === "ok"
-                          ? "bg-ok"
-                          : e.status === "blocked"
-                            ? "bg-bad"
-                            : "bg-warn",
-                      )}
-                    />
+<StatusDot tone={e.status === "ok" ? "ok" : e.status === "blocked" ? "bad" : "warn"} />
                     <span className="shrink-0 font-medium">
                       {TOOL_LABEL[e.tool] ?? e.tool}
                     </span>
@@ -234,29 +227,16 @@ export default function Dashboard({
           )
         ) : jobs.length === 0 ? (
           <Card>
-            <CardContent className="pt-4 text-sm text-muted-foreground">
+            <CardContent className="text-sm text-muted-foreground">
               还没有运行记录。Muse 账号跑的命令会出现在这里。
             </CardContent>
           </Card>
         ) : (
-          <Card className="py-1">
-            <CardContent className="flex flex-col px-2 py-1">
+          <Card variant="list">
+            <CardContent className="flex flex-col">
               {jobs.map((j) => (
-                <button
-                  key={j.job_id}
-                  onClick={() => setPeek(j)}
-                  className="flex items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
-                >
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      j.status === "done"
-                        ? "bg-ok"
-                        : j.status === "failed" || j.status === "timeout"
-                          ? "bg-bad"
-                          : "bg-warn",
-                    )}
-                  />
+                <ListRowButton key={j.job_id} onClick={() => setPeek(j)}>
+                  <StatusDot tone={j.status === "done" ? "ok" : j.status === "failed" || j.status === "timeout" ? "bad" : "warn"} />
                   <span title={jobCommand(j)} className="min-w-0 flex-1 truncate font-mono text-sm">
                     {jobCommand(j)}
                   </span>
@@ -267,7 +247,7 @@ export default function Dashboard({
                   <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                     {timeAgo(j.created_at)}
                   </span>
-                </button>
+                </ListRowButton>
               ))}
             </CardContent>
           </Card>
@@ -323,11 +303,9 @@ function StatCard({
   return (
     <button onClick={onClick} className="text-left">
       <Card className="h-full transition-colors hover:bg-accent/40">
-        <CardContent className="flex flex-col gap-1 pt-4">
+        <CardContent className="flex flex-col gap-1">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span
-              className={cn("size-2 rounded-full", state === "ok" ? "bg-ok" : state === "unknown" ? "bg-warn" : "bg-bad")}
-            />
+<StatusDot tone={state === "ok" ? "ok" : state === "unknown" ? "warn" : "bad"} />
             {label}
           </span>
           <span className="text-xl font-semibold tabular-nums">{value}</span>

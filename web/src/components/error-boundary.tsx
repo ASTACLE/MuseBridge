@@ -21,7 +21,7 @@ export class ErrorBoundary extends Component<
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="flex flex-col items-start gap-3 rounded-xl border bg-card p-6 shadow-card">
+      <div className="flex flex-col items-start gap-3 rounded-xl border bg-card p-4 shadow-card">
         <h2 className="text-base font-semibold">这个页面出错了</h2>
         <p className="text-sm break-all text-muted-foreground">
           {this.state.error.message || "未知错误"}

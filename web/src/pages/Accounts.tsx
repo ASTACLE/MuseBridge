@@ -8,6 +8,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { getJson, postJson } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
+import { StatusDot } from "@/components/status-dot";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -457,8 +458,8 @@ export default function Accounts() {
 
           {accounts.map((a) => {
             const open = openId === a.id;
-            const dot = a.state === "online" ? "bg-ok"
-              : a.state === "disabled" ? "bg-bad" : "bg-muted-foreground/40";
+            const dotTone = a.state === "online" ? "ok" as const
+              : a.state === "disabled" ? "bad" as const : "muted" as const;
             const stateText = a.state === "online" ? "在线"
               : a.state === "disabled" ? "已停用" : "离线";
             return (
@@ -477,7 +478,7 @@ export default function Accounts() {
                     }}>
                   <span className="relative shrink-0">
                     <Avatar name={a.name} url={a.avatar_url} dim={a.state === "disabled"} />
-                    <span className={`absolute right-0 bottom-0 size-3 rounded-full border-2 border-background ${dot}`} />
+                    <StatusDot tone={dotTone} size="md" className="absolute right-0 bottom-0 size-3 border-2 border-background" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 font-medium">
