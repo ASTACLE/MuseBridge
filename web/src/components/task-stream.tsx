@@ -13,6 +13,21 @@ import { useConfirm } from "@/components/confirm-dialog";
  * N 条命令 / N 个文件已更改 +a -b), plan as a quiet checklist
  * section, and a steering bar at the bottom （纠偏 / 暂停 / 停止）. */
 
+/* The same checkpoint-failure explanation on every task card
+ * spams the stream (2026-12-13: the missing-directory note
+ * repeated task after task). Report each distinct reason in
+ * full once per session; later cards keep only the short fact. */
+const checkpointNoteOwner = new Map<string, string>();
+export function checkpointNoteOnce(note: string, taskId: string): string {
+  const owner = checkpointNoteOwner.get(note);
+  if (owner === undefined) checkpointNoteOwner.set(note, taskId);
+  // The owning card keeps the full reason across re-renders;
+  // every other card with the same reason shows only the fact.
+  return owner === undefined || owner === taskId
+    ? note
+    : "未留存档点，改动不可撤销。";
+}
+
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -498,7 +513,7 @@ export function Changes({ task }: { task: TaskInfo }) {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <p className="text-xs text-muted-foreground"
           title="现在补留的话，存档点是此刻的状态，之后撤销只退回补留这一刻，退不回任务开始前。">
-          {task.checkpoint?.note ?? "未留存档点，改动不可撤销。"}
+          {checkpointNoteOnce(task.checkpoint?.note ?? "未留存档点，改动不可撤销。", task.id)}
         </p>
         <Button
           variant="ghost"

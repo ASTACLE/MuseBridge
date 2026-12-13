@@ -286,3 +286,48 @@ func gitStatus(t *testing.T, dir string) string {
 	}
 	return strings.TrimSpace(string(out))
 }
+
+// Reported workspace is the cloud project name, absent on the PC,
+// while a same-named source repo sits beside it: the save-point
+// must map sideways instead of repeating "directory not found".
+// A deployment sibling with the same tokens must not win over
+// the "-repo" source checkout, and an unrelated name stays lost.
+func TestCheckpointMapsMissingWorkspaceToSiblingRepo(t *testing.T) {
+	parent := t.TempDir()
+	repo := initRepo(t)
+	if err := os.Rename(repo, filepath.Join(parent, "MuseBridge-repo")); err != nil {
+		t.Fatal(err)
+	}
+	deploy := initRepo(t)
+	if err := os.Rename(deploy, filepath.Join(parent, "MuseBridge-v03")); err != nil {
+		t.Fatal(err)
+	}
+	info := Take(context.Background(), filepath.Join(parent, "muse-pc-bridge"))
+	if !info.Undoable {
+		t.Fatalf("sibling mapping failed: %+v", info)
+	}
+	got, err := os.Stat(info.RepoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Stat(filepath.Join(parent, "MuseBridge-repo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(got, want) {
+		t.Fatalf("repo root = %s, want MuseBridge-repo", info.RepoRoot)
+	}
+	if !strings.Contains(info.Note, "已映射到同级仓库「MuseBridge-repo」") {
+		t.Fatalf("mapping must be disclosed in note: %q", info.Note)
+	}
+	// 2 of 4 tokens is not a strict majority: an android sibling
+	// task must not land on the desktop source repo.
+	info = Take(context.Background(), filepath.Join(parent, "muse-pc-bridge-android"))
+	if info.Undoable {
+		t.Fatalf("2/4 token match must not map: %+v", info)
+	}
+	info = Take(context.Background(), filepath.Join(parent, "totally-unrelated-thing"))
+	if info.Undoable || !strings.Contains(info.Note, "不存在或读不了") {
+		t.Fatalf("unrelated missing dir must stay unguessed: %+v", info)
+	}
+}

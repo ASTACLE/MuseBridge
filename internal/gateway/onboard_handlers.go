@@ -59,6 +59,13 @@ func (s *Server) localEasyTierStartHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.startExtra(); err != nil {
+		// Interface not ready yet: keep retrying in the
+		// background instead of staying down until the next
+		// manual click.
+		s.extraMu.Lock()
+		s.extraOff = false
+		s.extraMu.Unlock()
+		go s.retryExtra()
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}

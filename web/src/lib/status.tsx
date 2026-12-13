@@ -13,6 +13,7 @@ import {
   type ActivitySnapshot,
   type ConnectionInfo,
 } from "./api";
+import { EASYTIER_TOAST_ID, toast } from "./toast";
 
 /* Global live status: connection info and the activity snapshot
  * (progress reports + event feed), pushed over SSE
@@ -71,6 +72,11 @@ export function StatusProvider({ children }: { children: ReactNode }) {
         if (conn.status === "fulfilled") {
           setConnection(conn.value);
           setConnectionError(null);
+          // The live status is the one judgement source: a
+          // healthy channel reading retires any earlier
+          // "not listening" state toast instead of leaving a
+          // stale false alarm next to the green top-bar dot.
+          if (conn.value.easytier?.listening) toast.dismiss(EASYTIER_TOAST_ID);
         } else setConnectionError(msg(conn.reason));
         if (act.status === "fulfilled") {
           setActivity(act.value);

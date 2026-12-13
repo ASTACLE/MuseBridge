@@ -82,7 +82,7 @@ func Take(ctx context.Context, dir string) Info {
 		if attempt == 1 {
 			// The lock lives in the resolved repo, which may be a
 			// child of dir (parent-of-repo workspace).
-			if repoDir, _ := resolveRepoDir(ctx, dir); repoDir != "" {
+			if repoDir, _, _ := resolveRepoDir(ctx, dir); repoDir != "" {
 				clearStaleIndexLock(ctx, repoDir)
 			}
 		}
@@ -128,16 +128,130 @@ func displayDir(dir string) string {
 	return parent + "/" + base
 }
 
-func resolveRepoDir(ctx context.Context, dir string) (string, string) {
+// nameTokens splits a folder name into lowercase word tokens on
+// separators and camel-case boundaries: "MuseBridge-repo" ->
+// [muse bridge repo], "muse-pc-bridge" -> [muse pc bridge].
+func nameTokens(name string) []string {
+	var toks []string
+	var cur []rune
+	flush := func() {
+		if len(cur) > 0 {
+			toks = append(toks, strings.ToLower(string(cur)))
+			cur = nil
+		}
+	}
+	prevLower := false
+	for _, r := range name {
+		isUpper := r >= 'A' && r <= 'Z'
+		isLower := r >= 'a' && r <= 'z'
+		isDigit := r >= '0' && r <= '9'
+		switch {
+		case isUpper && prevLower:
+			flush()
+			cur = append(cur, r)
+		case isUpper || isLower || isDigit:
+			cur = append(cur, r)
+		default:
+			flush()
+		}
+		prevLower = isLower
+	}
+	flush()
+	return toks
+}
+
+// siblingRepo maps a nonexistent reported workspace to a sibling
+// git repo with a clearly matching name, or "" when no sibling is
+// an unambiguous match. Matching needs at least two distinct
+// shared tokens covering a strict majority of the reported name
+// (2 of 3 passes, 2 of 4 does not), so a stray "muse"
+// folder never captures an unrelated task's save-point.
+func siblingRepo(dir string) string {
+	parent := filepath.Dir(dir)
+	seen := map[string]bool{}
+	var want []string
+	for _, tok := range nameTokens(filepath.Base(dir)) {
+		if !seen[tok] {
+			seen[tok] = true
+			want = append(want, tok)
+		}
+	}
+	if len(want) == 0 {
+		return ""
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return ""
+	}
+	bestScore := 0
+	var best []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(parent, e.Name(), ".git")); err != nil {
+			continue
+		}
+		have := map[string]bool{}
+		for _, tok := range nameTokens(e.Name()) {
+			have[tok] = true
+		}
+		score := 0
+		for _, tok := range want {
+			if have[tok] {
+				score++
+			}
+		}
+		if score < 2 || score*2 <= len(want) {
+			continue
+		}
+		switch {
+		case score > bestScore:
+			bestScore, best = score, []string{e.Name()}
+		case score == bestScore:
+			best = append(best, e.Name())
+		}
+	}
+	if len(best) == 1 {
+		return filepath.Join(parent, best[0])
+	}
+	// Tie: a "-repo" source checkout is the truth a save-point
+	// belongs on; a same-named deployment folder is not.
+	var repos []string
+	for _, name := range best {
+		for _, tok := range nameTokens(name) {
+			if tok == "repo" {
+				repos = append(repos, name)
+			}
+		}
+	}
+	if len(repos) == 1 {
+		return filepath.Join(parent, repos[0])
+	}
+	return ""
+}
+
+func resolveRepoDir(ctx context.Context, dir string) (string, string, string) {
 	if _, err := git(ctx, dir, "rev-parse", "--show-toplevel"); err == nil {
-		return dir, ""
+		return dir, "", ""
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
+		// The reported workspace is often the cloud-side project
+		// name while the PC folder carries a different name (e.g.
+		// reported "muse-pc-bridge", PC has "MuseBridge-repo").
+		// The child-repo search below never runs for a nonexistent
+		// dir, so map sideways first: sibling repos whose name
+		// shares most name tokens with the reported one. A unique
+		// best match wins; a tie prefers a "-repo" source checkout
+		// over a deployment folder; anything else stays unguessed.
+		if sib := siblingRepo(dir); sib != "" {
+			return sib, "", filepath.Base(sib)
+		}
 		// Nonexistent/unreadable is a different problem from
 		// "not a repo", and the note must say which directory was
 		// searched or the misreport cannot be located at all.
-		return "", "查找的目录「" + displayDir(dir) + "」不存在或读不了，没法留存档点，改动不可撤销；报计划时确认 workspace 写的是电脑上真实存在的项目目录"
+		return "", "查找的目录「" + displayDir(dir) + "」不存在或读不了，没法留存档点，改动不可撤销；报计划时确认 workspace 写的是电脑上真实存在的项目目录", ""
 	}
 	var repos []string
 	for _, e := range entries {
@@ -150,16 +264,27 @@ func resolveRepoDir(ctx context.Context, dir string) (string, string) {
 	}
 	switch len(repos) {
 	case 1:
-		return filepath.Join(dir, repos[0]), ""
+		return filepath.Join(dir, repos[0]), "", ""
 	case 0:
-		return "", "在「" + displayDir(dir) + "」和它的一层子目录里没找到 git 仓库，改动不可撤销；报计划时把 workspace 写到具体仓库目录"
+		return "", "在「" + displayDir(dir) + "」和它的一层子目录里没找到 git 仓库，改动不可撤销；报计划时把 workspace 写到具体仓库目录", ""
 	default:
-		return "", "「" + displayDir(dir) + "」下有多个 git 仓库（" + strings.Join(repos, "、") + "），无法确定存档哪一个，改动不可撤销；报计划时把 workspace 写到具体仓库目录"
+		return "", "「" + displayDir(dir) + "」下有多个 git 仓库（" + strings.Join(repos, "、") + "），无法确定存档哪一个，改动不可撤销；报计划时把 workspace 写到具体仓库目录", ""
 	}
 }
 
 func takeOnce(ctx context.Context, dir string) Info {
-	repoDir, note := resolveRepoDir(ctx, dir)
+	info := takeOnceInner(ctx, dir)
+	// A sideways mapping must be disclosed: the save-point landed
+	// on a differently-named repo than the one reported, and a
+	// silent wrong-repo checkpoint is worse than none.
+	if _, _, mapped := resolveRepoDir(ctx, dir); mapped != "" && info.Note != "" {
+		info.Note = "报的目录不存在，已映射到同级仓库「" + mapped + "」留存档点；" + info.Note
+	}
+	return info
+}
+
+func takeOnceInner(ctx context.Context, dir string) Info {
+	repoDir, note, _ := resolveRepoDir(ctx, dir)
 	if repoDir == "" {
 		return Info{Kind: "none", Undoable: false, Note: note}
 	}

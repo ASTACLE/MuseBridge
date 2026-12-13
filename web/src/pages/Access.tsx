@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { toast } from "@/lib/toast";
+import { EASYTIER_TOAST_ID, toast } from "@/lib/toast";
 import {
   errorMessage,
   getJson,
@@ -89,8 +89,10 @@ export default function Access() {
       const fresh = await getOnboardStatus();
       connLoad.setData(fresh);
       setProbedAt(new Date().toLocaleTimeString());
-      if (fresh.easytier?.listening) toast.success("EasyTier 主通道正常");
-      else toast.error("EasyTier 主通道未监听，Muse 现在连不上这台电脑");
+      if (fresh.easytier?.listening) {
+        toast.dismiss(EASYTIER_TOAST_ID);
+        toast.success("EasyTier 主通道正常");
+      } else toast.stateError(EASYTIER_TOAST_ID, "EasyTier 主通道未监听，Muse 现在连不上这台电脑");
     } catch (e) {
       toast.error(`测试失败，没读到连接状态：${(e as Error).message}`);
     }

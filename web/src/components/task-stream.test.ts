@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedText, buildStream, finishSummary, groupLabel } from "./task-stream";
+import { blockedText, buildStream, checkpointNoteOnce, finishSummary, groupLabel } from "./task-stream";
 import type { ActivityEvent } from "@/lib/api";
 
 const ev = (partial: Partial<ActivityEvent>): ActivityEvent => ({
@@ -158,5 +158,16 @@ describe("action categories and finish summary (质感整改）", () => {
       ev({ id: 2, tool: "finish", category: "finish", target: "全部做完了", summary: { conclusion: "反馈流质感整改完成", evidence: [], files: [] } }),
     ]);
     expect(items.map((i) => i.kind)).toEqual(["narration", "finish"]);
+  });
+});
+
+describe("checkpoint note dedupe", () => {
+  it("reports the same failure reason in full once, then short", () => {
+    const note = "查找的目录「Muse/x」不存在或读不了，没法留存档点，改动不可撤销";
+    expect(checkpointNoteOnce(note, "t-a")).toBe(note);
+    // Same card re-rendering keeps the full reason (no flash).
+    expect(checkpointNoteOnce(note, "t-a")).toBe(note);
+    expect(checkpointNoteOnce(note, "t-b")).toBe("未留存档点，改动不可撤销。");
+    expect(checkpointNoteOnce("另一个原因", "t-b")).toBe("另一个原因");
   });
 });

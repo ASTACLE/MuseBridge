@@ -7,6 +7,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -91,7 +92,13 @@ func (s *Server) Start() error {
 	s.ln = ln
 	if s.cfg.ExtraAddr != "" {
 		if err := s.startExtra(); err != nil {
-			log.Printf("musebridge: extra listener (EasyTier) failed: %v", err)
+			// The EasyTier interface may not be up yet at boot
+			// (virtual IP not assigned): retry until it binds
+			// instead of leaving the only remote channel down
+			// until a manual restart. A user pause stops the
+			// retry; Shutdown ends it with the process.
+			log.Printf("musebridge: extra listener (EasyTier) failed: %v (retrying)", err)
+			go s.retryExtra()
 		}
 	}
 	close(s.ready)
@@ -119,12 +126,25 @@ func (s *Server) Start() error {
 	return nil
 }
 
-// startExtra (re)opens the EasyTier listener.
-func (s *Server) startExtra() error {
+var errExtraPaused = errors.New("easytier listener paused")
+
+// startExtra (re)opens the EasyTier listener (boot and manual
+// resume: clears any pause).
+func (s *Server) startExtra() error { return s.startExtraMode(false) }
+
+// startExtraMode binds the listener under extraMu. With
+// respectPause the paused check happens inside the same lock as
+// the bind, so a user pause landing mid-retry can never be
+// silently overridden by the retry loop (the pause is the remote
+// channel's kill switch).
+func (s *Server) startExtraMode(respectPause bool) error {
 	s.extraMu.Lock()
 	defer s.extraMu.Unlock()
 	if s.extraLn != nil {
 		return nil
+	}
+	if respectPause && s.extraOff {
+		return errExtraPaused
 	}
 	ln, err := net.Listen("tcp", s.cfg.ExtraAddr)
 	if err != nil {
@@ -134,6 +154,28 @@ func (s *Server) startExtra() error {
 	s.extraOff = false
 	go func() { _ = s.http.Serve(ln) }()
 	return nil
+}
+
+// retryExtra re-attempts the EasyTier listener every few seconds
+// while it is down and not user-paused.
+func (s *Server) retryExtra() {
+	for {
+		time.Sleep(5 * time.Second)
+		s.extraMu.Lock()
+		down := s.extraLn == nil && !s.extraOff
+		s.extraMu.Unlock()
+		if !down {
+			return
+		}
+		err := s.startExtraMode(true)
+		if errors.Is(err, errExtraPaused) {
+			return
+		}
+		if err == nil {
+			log.Printf("musebridge: extra listener (EasyTier) up on %s", s.cfg.ExtraAddr)
+			return
+		}
+	}
 }
 
 // stopExtra pauses the EasyTier listener (main channel off;
@@ -174,6 +216,9 @@ func (s *Server) Shutdown() {
 	// The embedded 1MCP is MuseBridge's child: quitting the app
 	// stops it too (the Job Object also kills it if the app is
 	// force-killed).
+	s.extraMu.Lock()
+	s.extraOff = true // stop any listener retry
+	s.extraMu.Unlock()
 	if s.stallStop != nil {
 		close(s.stallStop)
 		s.stallStop = nil
