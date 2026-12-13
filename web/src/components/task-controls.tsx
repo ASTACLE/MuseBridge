@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
-  MessageSquarePlusIcon, PauseIcon, PlayIcon, PlusIcon, SendIcon, SquareIcon, TimerIcon,
+  ArrowUpIcon, PauseIcon, PlayIcon, PlusIcon, SquareIcon, TimerIcon,
 } from "lucide-react";
 import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -81,6 +81,7 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState(false);
   const [draft, setDraft] = useState("");
+  const [correctFocus, setCorrectFocus] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [auto, setAuto] = useState<boolean | null>(null);
   const [roots, setRoots] = useState<string[] | null>(null);
@@ -183,8 +184,8 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   // text (~14px/char), capped so the whole capsule fits the
   // area (other capsule parts ~196px); overflow scrolls inside
   // the input. Send button adds its slot when text exists.
-  const correctMax = Math.max(76, Math.min(260, areaW > 0 ? areaW - 24 - 196 : 260));
-  const correctW = Math.min(correctMax, 76 + draft.length * 14 + (draft.trim() ? 32 : 0));
+  const correctMax = Math.max(64, Math.min(280, areaW > 0 ? areaW - 24 - 192 : 280));
+  const correctW = Math.min(correctMax, Math.max(correctFocus || draft ? 120 : 64, 64 + draft.length * 14 + (draft.trim() ? 36 : 0)));
   const shellRight = 12;
   const centerX = areaW > 0 ? areaW - 12 - expandedW / 2 : 0;
   const menuLeft = areaW > 0 ? Math.max(8, areaW - 12 - 256) : 8;
@@ -254,7 +255,7 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
       <div
         data-mb-pill-shell=""
         style={{ width: collapsed ? 44 : expandedW, right: shellRight }}
-        className="drop-shadow-float pointer-events-auto absolute bottom-0 h-11 overflow-hidden transition-[width] duration-200 motion-reduce:transition-none"
+        className="drop-shadow-float pointer-events-auto absolute bottom-0 h-11 overflow-hidden rounded-full transition-[width] duration-200 focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none"
       >
         <div data-mb-pill-row="" className="absolute right-0 bottom-0 h-11 w-full rounded-full bg-secondary" />
         <div
@@ -271,23 +272,26 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
             <StatusDot status={task.status} />
             <span className="text-sm font-medium whitespace-nowrap tabular-nums">{clock}</span>
           </span>
-          {/* Inline correction field (user-finalized): shrunk to
-              icon+纠偏 between clock and pause; typing widens it
-              and the capsule grows leftward, anchor fixed. Send
-              appears only with text; draft survives folding. */}
-          <span data-mb-correct-field="" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-background/70 pr-1 pl-3"
+          {/* Inline correction field (community-style, user-finalized):
+              filled light-grey pill, no inner border/icon, just 纠偏;
+              focus ring wraps the whole capsule (shell focus-within);
+              typing widens it, capsule grows leftward, anchor fixed;
+              up-arrow send appears only with text. */}
+          <span data-mb-correct-field="" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-card pr-1 pl-3"
             style={{ width: correctW }}>
-            <MessageSquarePlusIcon className="size-4 shrink-0 text-muted-foreground" />
             <input data-mb-correct-input="" value={draft} disabled={busy}
               onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") void sendCorrection(); }}
+              onFocus={() => setCorrectFocus(true)} onBlur={() => setCorrectFocus(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) void sendCorrection();
+              }}
               placeholder="纠偏" aria-label="纠偏指令" title="纠偏：给它发一条指令，发送后进反馈流"
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+              className={cn("min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground focus-visible:outline-none", draft ? "text-left" : "text-center")} />
             {draft.trim() && (
               <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCorrection()}
                 aria-label="发送纠偏" title="发送纠偏"
                 className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary p-0 text-primary-foreground transition hover:bg-primary/90 hover:text-primary-foreground active:scale-95 disabled:opacity-50">
-                <SendIcon className="size-3.5" />
+                <ArrowUpIcon className="size-4" />
               </Button>
             )}
           </span>
