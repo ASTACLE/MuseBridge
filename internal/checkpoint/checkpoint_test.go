@@ -108,7 +108,18 @@ func TestCheckpointFindsSingleChildRepo(t *testing.T) {
 	if !info.Undoable || info.Kind != "commit" {
 		t.Fatalf("parent-of-repo checkpoint wrong: %+v", info)
 	}
-	if filepath.Clean(info.RepoRoot) != filepath.Clean(child) {
+	// Same directory, not same string: on Windows git reports
+	// forward slashes and the long user name while TempDir may
+	// carry backslashes and an 8.3 short name (RUNNER~1).
+	gotInfo, err := os.Stat(info.RepoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantInfo, err := os.Stat(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(gotInfo, wantInfo) {
 		t.Fatalf("repo root = %s, want child %s", info.RepoRoot, child)
 	}
 	// A second child repo makes it ambiguous: plainly not undoable.
