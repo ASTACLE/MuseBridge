@@ -622,14 +622,15 @@ const narrowChrome = await evalJson(`(() => {
     itemTexts: items.map((b) => b.textContent.trim()),
     iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
     pillW: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().width || 0),
-    pillH: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().height || 0) };
+    pillH: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().height || 0),
+    pillBg: getComputedStyle(items[0]?.querySelector(".mb-bottom-pill")).backgroundColor };
 })()`);
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    narrowChrome.iconW !== 24 || narrowChrome.pillH !== 32) {
+    narrowChrome.iconW !== 20 || narrowChrome.pillH !== 28 || narrowChrome.pillW !== 48 || /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "")) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav icon-only 24px pill ${narrowChrome.pillW}x32)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav icon-only 20px pill ${narrowChrome.pillW}x28 faded)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.

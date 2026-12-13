@@ -196,7 +196,7 @@ export function TaskCard({
   return (
     <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
-        <div role="alert" className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn-foreground">
+        <div role="alert" className="shrink-0 rounded-lg bg-warn-bg/50 px-3 py-2 text-xs text-warn-foreground">
           <div className="font-semibold">
             {autoInSec !== null ? `等你确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
             <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
@@ -212,7 +212,7 @@ export function TaskCard({
         </div>
       )}
       {task.status === "stalled" && (
-        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn-foreground">
+        <div className="shrink-0 rounded-lg bg-warn-bg/50 px-3 py-2 text-xs text-warn-foreground">
           <div className="font-semibold">已停滞，它超过 5 分钟没心跳了</div>
           <p className="mt-1 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
         </div>
@@ -234,7 +234,7 @@ export function TaskCard({
               : <span className="shrink-0 text-sm font-semibold">{statusWord}</span>}
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
             {silence !== "normal" && (
-              <span className="shrink-0 rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
+              <span className="shrink-0 rounded-full bg-warn-bg/50 px-2 py-1 text-xs font-medium text-warn-foreground">
                 {silence === "feedback" ? `卡住？${stallFeedbackText(task.stall_feedback_count)}` : `已静默 ${silentWord(silentSec)}`}
               </span>
             )}
@@ -273,7 +273,7 @@ export function TaskCard({
             </span>
           )}
           {!reconnecting && silence === "feedback" && (
-            <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
+            <span className="w-fit rounded-full bg-warn-bg/50 px-2 py-1 text-xs font-medium text-warn-foreground">
               超过 3 分钟没动静，{stallFeedbackText(task.stall_feedback_count)} · 最后动作：{lastAction}
             </span>
           )}
@@ -287,7 +287,7 @@ export function TaskCard({
             const latest = userDirs[userDirs.length - 1];
             const inStream = latest && stream.some((i) => i.kind === "directive" && i.text === latest.text);
             return latest && !inStream && (
-              <p title={latest.text} className="mb-plan-directive truncate rounded-full bg-warn-bg px-3 py-1 text-xs text-warn-foreground">
+              <p title={latest.text} className="mb-plan-directive truncate rounded-full bg-warn-bg/50 px-3 py-1 text-xs text-warn-foreground">
                 纠偏变更：{latest.text}
               </p>
             );
@@ -316,7 +316,7 @@ export function TaskCard({
         </div>
       )}
 
-      {task.warning && <p className="shrink-0 rounded-xl bg-warn-bg/60 px-4 py-3 text-xs">{task.warning}</p>}
+      {task.warning && <p className="shrink-0 rounded-lg bg-warn-bg/40 px-3 py-2 text-xs text-warn-foreground">{task.warning}</p>}
 
       {compact ? (
         <p className="truncate text-sm">
@@ -382,8 +382,8 @@ export function TaskCard({
                   );
                 case "directive":
                   return (
-                    <div key={item.key} className="my-1 rounded-r-lg border-l-2 border-warn bg-warn-bg/40 px-3 py-2 text-sm">
-                      <span className="mr-2 text-xs font-semibold text-warn-foreground">你的指令</span>
+                    <div key={item.key} className="my-2 ml-auto w-fit max-w-md rounded-xl bg-secondary px-4 py-2 text-sm leading-relaxed">
+                      <span className="mr-2 text-xs font-semibold text-muted-foreground">你的指令</span>
                       {item.text}
                     </div>
                   );
