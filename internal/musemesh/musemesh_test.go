@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -33,13 +34,17 @@ func TestIdentityRoundTripAndTamper(t *testing.T) {
 	if strings.Contains(string(raw), "test-access-key") || strings.Contains(string(raw), "test-link-secret") {
 		t.Fatal("secrets must not appear in ciphertext file")
 	}
-	for _, f := range []string{"identity.enc", "identity.key"} {
-		info, err := os.Stat(filepath.Join(home, f))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if info.Mode().Perm() != 0o600 {
-			t.Fatalf("%s perm %o, want 600", f, info.Mode().Perm())
+	// Unix perm bits do not exist on Windows (Stat reports 0666);
+	// the node tool runs on Linux cloud VMs, so assert 0600 there.
+	if runtime.GOOS != "windows" {
+		for _, f := range []string{"identity.enc", "identity.key"} {
+			info, err := os.Stat(filepath.Join(home, f))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm() != 0o600 {
+				t.Fatalf("%s perm %o, want 600", f, info.Mode().Perm())
+			}
 		}
 	}
 	got, err := store.Load()
@@ -324,9 +329,11 @@ func TestExtractCore(t *testing.T) {
 	if err != nil || got != dest {
 		t.Fatalf("extract: %s %v", got, err)
 	}
-	info, _ := os.Stat(dest)
-	if info.Mode().Perm() != 0o755 {
-		t.Fatalf("core perm %o want 755", info.Mode().Perm())
+	if runtime.GOOS != "windows" {
+		info, _ := os.Stat(dest)
+		if info.Mode().Perm() != 0o755 {
+			t.Fatalf("core perm %o want 755", info.Mode().Perm())
+		}
 	}
 	if _, err := extractCore([]byte("fake-core-v2"), dest); err != nil {
 		t.Fatal(err)

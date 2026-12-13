@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.86
+
+- 修 Windows full gate CI 红项根因（v0.4.82 起每个 tag 都红、Linux 全绿）：mesh 网关测试没关 audit.log 句柄，Windows 删不掉打开的文件导致 TempDir 清理失败，meshServer 加 t.Cleanup 关句柄；musemesh 两个测试在 Windows 上断言 Unix 权限位 0600/0755（Windows Stat 恒报 0666），改为仅非 Windows 断言，节点工具本就跑 Linux 云端。PC 上串行全量实测定位 6 个红测试，修后复测。
+
 ## v0.4.85
 
 - MuseMesh 第二段独立复验返工（4 高危全修）：执行白名单改 argv 精确匹配+拒绝 shell 元字符，拼接命令不再免批；账号接口补 mesh 字段，总控页开关不再是假的、不会清掉已有权限与白名单；share_dir 为符号链接/相对路径时删除授权根被拒；自动更新状态持久化（已应用/冷却跨重启）、拒绝降级重放、替换后主动退出由服务层重启、新版首启自检失败自动回滚。另修：领任务/批准时复查当前开关与账号状态、停用清任务；文件上传权限与配额预检在写盘前、任务队列上限与过期清理、running 超时重派、启动清孤儿暂存；领任务限量防截断丢任务；审计窗口加深且轮询不再刷 auth 审计；远程文件夹截断内容禁止编辑保存、未读先写拦截；发送文件限 share_dir；systemd unit 可写路径含 share/watch/exe 目录且路径加引号；邀请提示词改 MuseMesh 短版；文档口径与代码对齐。

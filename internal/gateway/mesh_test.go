@@ -34,6 +34,10 @@ func meshServer(t *testing.T) (s *Server, aID, aPlain, bID, bPlain string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Windows cannot remove the temp dir while audit.log is open;
+	// without this the four mesh tests fail only in the Windows
+	// full gate (Linux unlinks open files happily).
+	t.Cleanup(func() { _ = aud.Close() })
 	s = &Server{
 		cfg: config.Config{DataDir: dir}, tokens: tokens,
 		act: activity.NewStore(dir), audit: aud, roots: files.DefaultRoots(), pair: newPairStore(),
