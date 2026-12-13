@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
 import { controlTask, getTaskChanges, retryCheckpoint, undoTask, type ActivityEvent, type TaskChange, type TaskInfo } from "@/lib/api";
 import { formatBytes, timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -70,31 +70,141 @@ function eventLabel(e: ActivityEvent): string {
  * command text or paths in the summary — details/diff appear
  * only after expanding. Segments in fixed order so the line
  * reads the same every time: commands, writes, reads, searches. */
+/* Reported actions arrive flattened to "动词 对象：结果" text
+ * (category "action"). The verb is the real category — counting
+ * them as "N 个动作" threw it away and read as filler. Classify
+ * by verb into the same buckets as tool events so a run reads
+ * one concrete line （已运行 2 条命令 · 已改 3 个文件 · 已验证
+ * 2 项）; an unrecognized verb keeps its own word, never a
+ * vague bucket. */
+const ACTION_KINDS: [RegExp, string][] = [
+  [/^已?(运行|跑|执行)/, "command"],
+  [/^已?(修改|改|写入|写|编辑|更新|修复|重构|新增|删除|移除|补齐|接入)/, "write"],
+  [/^已?(读取|读|查看|查阅|探索|核查|检查|确认|对照|定位|摸清|查)/, "read"],
+  [/^已?(搜索|查找|搜)/, "search"],
+  [/^已?(验证|测试|复验|实测|验收)/, "verify"],
+  [/^已?(审查|评审)/, "review"],
+  [/^已?(部署|发布|上线)/, "deploy"],
+  [/^已?(提交)/, "commit"],
+  [/^已?(推送|同步)/, "push"],
+  [/^已?(构建|编译|打包)/, "build"],
+  [/^已?(截图)/, "shot"],
+  [/^已?(汇报)/, "report"],
+  [/^已?(创建|新建|建)/, "create"],
+  [/^已?(安装)/, "install"],
+];
+
+export function actionKind(e: ActivityEvent): { kind: string; verb: string; object: string } {
+  const text = (e.target || "").trim();
+  const verb = text.split(/[\s：:]/)[0] || "已处理";
+  const object = text.slice(verb.length).trim().split(/[：:]/)[0].trim();
+  for (const [re, kind] of ACTION_KINDS) if (re.test(text)) return { kind, verb, object };
+  return { kind: `verb:${verb}`, verb, object };
+}
+
 export function groupLabel(_category: string, events: ActivityEvent[]): string {
   const by = (c: string) => events.filter((e) => (e.category ?? "other") === c);
   const uniq = (list: ActivityEvent[]) => new Set(list.map(shortObject)).size;
+  const actions = by("action").map(actionKind);
+  const actCount = (kind: string) => actions.filter((a) => a.kind === kind).length;
+  const actUniq = (kind: string) => new Set(actions.filter((a) => a.kind === kind).map((a) => a.object)).size;
   const segments: string[] = [];
   const cmds = by("command");
   const runningCmds = cmds.filter((e) => e.status === "running").length;
   if (runningCmds) segments.push(`正在运行 ${runningCmds} 条命令`);
-  if (cmds.length - runningCmds) segments.push(`已运行 ${cmds.length - runningCmds} 条命令`);
+  const ranCmds = cmds.length - runningCmds + actCount("command");
+  if (ranCmds) segments.push(`已运行 ${ranCmds} 条命令`);
   const writes = by("write").filter((e) => e.tool !== "mkdir");
-  if (writes.length) segments.push(`已改 ${uniq(writes)} 个文件`);
+  const writeCount = uniq(writes) + actUniq("write");
+  if (writeCount) segments.push(`已改 ${writeCount} 个文件`);
   const mkdirs = by("write").filter((e) => e.tool === "mkdir");
   if (mkdirs.length) segments.push(`已建 ${mkdirs.length} 个目录`);
   const reads = by("read").filter((e) => e.tool !== "list");
-  if (reads.length) segments.push(`已探索 ${uniq(reads)} 个文件`);
+  const readCount = uniq(reads) + actUniq("read");
+  if (readCount) segments.push(`已探索 ${readCount} 个文件`);
   const lists = by("read").filter((e) => e.tool === "list");
   if (lists.length) segments.push(`已列 ${lists.length} 个目录`);
-  const searches = by("search");
-  if (searches.length) segments.push(`已搜索 ${searches.length} 次`);
-  const actions = by("action");
-  if (actions.length) segments.push(`${actions.length} 个动作`);
-  const rest = events.length - cmds.length - by("write").length - by("read").length - searches.length - actions.length;
+  const searches = by("search").length + actCount("search");
+  if (searches) segments.push(`已搜索 ${searches} 次`);
+  const verify = actCount("verify");
+  if (verify) segments.push(`已验证 ${verify} 项`);
+  const review = actCount("review");
+  if (review) segments.push(`已审查 ${review} 项`);
+  const build = actCount("build");
+  if (build) segments.push(`已构建 ${build} 次`);
+  const shot = actCount("shot");
+  if (shot) segments.push(`已截图 ${shot} 张`);
+  const create = actCount("create");
+  if (create) segments.push(`已新建 ${create} 个`);
+  const install = actCount("install");
+  if (install) segments.push(`已安装 ${install} 个`);
+  for (const [kind, word] of [["deploy", "已部署"], ["commit", "已提交"], ["push", "已推送"]] as const) {
+    const n = actCount(kind);
+    if (n === 1) segments.push(word);
+    else if (n > 1) segments.push(`${word} ${n} 次`);
+  }
+  const reports = actCount("report");
+  if (reports) segments.push(`已汇报 ${reports} 次`);
+  // Unknown verbs keep their own word with a count.
+  const seen = new Set<string>();
+  for (const a of actions) {
+    if (!a.kind.startsWith("verb:") || seen.has(a.kind)) continue;
+    seen.add(a.kind);
+    segments.push(`${a.verb} ${actCount(a.kind)} 次`);
+  }
+  const rest = events.length - cmds.length - by("write").length - by("read").length - by("search").length - by("action").length;
   if (rest > 0) segments.push(`已调用 ${rest} 个工具`);
   const failed = events.filter((e) => e.status === "error").length;
   if (failed) segments.push(`${failed} 个失败`);
   return segments.join(" · ");
+}
+
+/* Finish aggregation (2026-12-13质感整改）: evidence/files/hash
+ * detail folds into one grey summary line; the full list only
+ * appears after expanding. The line only claims what the
+ * summary actually says （验证通过 needs evidence, test count
+ * and 已部署 are extracted, never invented). */
+export function finishSummary(e: ActivityEvent): { conclusion: string; line: string; details: string[] } {
+  const sum = e.summary;
+  const conclusion = sum?.conclusion || e.target || "已完成";
+  const evidence = sum?.evidence ?? [];
+  const files = sum?.files ?? [];
+  const hay = `${conclusion} ${evidence.join(" ")}`;
+  const segments: string[] = [];
+  if (evidence.length) segments.push("验证通过");
+  const testMatch = hay.match(/(\d+)\s*(?:个|项)?\s*(?:测试|用例)/) || hay.match(/(?:测试|用例)[^\d]{0,8}(\d+)/);
+  if (testMatch) segments.push(`${testMatch[1]} 个测试`);
+  if (/已部署|部署(成功|完成|通过)|health ok/i.test(hay)) segments.push("已部署");
+  if (files.length) segments.push(`改动 ${files.length} 个文件`);
+  const details = [
+    ...evidence.map((ev) => `验证：${ev}`),
+    ...(files.length ? [`改动文件：${files.join("、")}`] : []),
+  ];
+  return { conclusion, line: segments.join(" · "), details };
+}
+
+function normalizeText(s: string): string {
+  return s.replace(/[\s，。：:；;、·\-_/（）()【】「」]/g, "").toLowerCase();
+}
+
+/* Same-saying-twice check: containment or high bigram overlap.
+ * Used so the finish line does not restate the narration that
+ * immediately preceded it (the backend records both). */
+export function saysSame(a: string, b: string): boolean {
+  const na = normalizeText(a);
+  const nb = normalizeText(b);
+  if (!na || !nb) return false;
+  // Containment only counts when lengths are comparable: a
+  // short conclusion inside a long narration must not delete
+  // the narration's extra information.
+  if ((na.includes(nb) || nb.includes(na)) && Math.min(na.length, nb.length) / Math.max(na.length, nb.length) > 0.5) return true;
+  const grams = (s: string) => new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2)));
+  const ga = grams(na);
+  const gb = grams(nb);
+  if (!ga.size || !gb.size) return false;
+  let hit = 0;
+  for (const g of ga) if (gb.has(g)) hit++;
+  return hit / Math.min(ga.size, gb.size) > 0.72;
 }
 
 function durationWord(ms: number): string {
@@ -138,6 +248,19 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
   const items: StreamItem[] = [];
   for (const e of chronological) {
     if (e.category === "finish" || e.tool === "finish") {
+      // The finish report is recorded twice upstream: once as
+      // narration, once as finish. The finish line keeps only
+      // the conclusion, so drop the narration that already said
+      // the same thing (search back past the action group).
+      const { conclusion } = finishSummary(e);
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === "group") continue;
+        if (it.kind === "narration" && (saysSame(it.text, e.target) || saysSame(it.text, conclusion))) {
+          items.splice(i, 1);
+        }
+        break;
+      }
       items.push({ kind: "finish", key: String(e.id), e, at: e.at });
       continue;
     }
@@ -236,7 +359,7 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
   return (
     <div>
       <button
-        className="flex w-full items-start gap-2 rounded-full px-2 py-1 text-left text-xs text-muted-foreground hover:bg-muted/50"
+        className="flex w-full items-start gap-2 rounded-full px-2 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
@@ -256,6 +379,42 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
             <EventDetail key={e.id} e={e} />
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/* Finish reads like Codex/Claude: one conclusion sentence in
+ * the narrative flow (no big card), then one grey summary line
+ * （验证通过 · N 个测试 · 已部署 · 改动 N 个文件） that expands
+ * to the evidence/file detail on click. */
+export function FinishLine({ e }: { e: ActivityEvent }) {
+  const [open, setOpen] = useState(false);
+  const { conclusion, line, details } = finishSummary(e);
+  return (
+    <div className="mt-2 border-t pt-3">
+      <p className="flex items-start gap-2 text-sm leading-relaxed">
+        <CheckIcon className="mt-1 size-4 shrink-0 text-ok-foreground" />
+        <span className="min-w-0 flex-1">{conclusion}</span>
+      </p>
+      {line && (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-1 h-7 gap-1 px-2 text-xs font-normal text-muted-foreground"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+        >
+          {line}
+          {details.length > 0 && <ChevronRightIcon className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")} />}
+        </Button>
+      )}
+      {open && details.length > 0 && (
+        <ul className="mt-1 ml-2 flex flex-col gap-1 border-l pl-3">
+          {details.map((d) => (
+            <li key={d} className="text-xs leading-relaxed break-all text-muted-foreground">{d}</li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -372,7 +531,7 @@ export function Changes({ task }: { task: TaskInfo }) {
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2">
         <button
-          className="inline-flex items-center gap-2 rounded-full px-2 py-1 text-sm text-muted-foreground hover:bg-muted/50"
+          className="inline-flex items-center gap-2 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted/50"
           onClick={() => { setOpen((v) => !v); if (!open) void load(); }}
         >
           <FilePenIcon className="size-3.5" />

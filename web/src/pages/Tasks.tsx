@@ -222,7 +222,7 @@ export default function Tasks() {
               aria-expanded={moreOpen} aria-haspopup="true"
               aria-label={`还有 ${hiddenOthers.length} 个任务，点开看详情`}
               title={`还有 ${hiddenOthers.length} 个任务`}
-              className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+              className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-secondary text-xs font-medium text-muted-foreground transition-colors hover:bg-muted">
               +{hiddenOthers.length}
               {hiddenOthers.some(unread) && <StatusDot tone="warn" ring className="absolute top-0 right-0" />}
             </button>

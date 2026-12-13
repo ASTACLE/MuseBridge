@@ -4,7 +4,7 @@ import { ArrowDownIcon, CheckIcon, ChevronDownIcon,
 import type { ActivityEvent, TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { blockedText, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
+import { blockedText, buildStream, Changes, elapsed, FinishLine, GroupLine } from "@/components/task-stream";
 import { lastActionText, silenceState, silentWord, stallFeedbackText, TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { useStatus } from "@/lib/status";
@@ -179,7 +179,7 @@ export function TaskCard({
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
   const elapsedWord = elapsed(task, endMs);
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
-    <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-5", step.status === "in_progress" && "font-medium")}>
+    <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-relaxed", step.status === "in_progress" && "font-medium")}>
       {step.status === "done" ? (
         <CheckIcon className="size-3.5 shrink-0 text-ok-foreground" />
       ) : step.status === "in_progress" ? (
@@ -194,7 +194,7 @@ export function TaskCard({
   const waitedSec = task.waiting_since ? Math.max(0, Math.floor((now - new Date(task.waiting_since).getTime()) / 1000)) : 0;
   const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
-    <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
+    <section className={cn("flex flex-col gap-3 px-1 py-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
         <div role="alert" className="shrink-0 rounded-lg bg-warn-bg/50 px-3 py-2 text-xs text-warn-foreground">
           <div className="font-semibold">
@@ -246,7 +246,7 @@ export function TaskCard({
           </span>
         </button>
       ) : (
-        <div className="flex shrink-0 flex-col gap-1 border-b pb-2">
+        <div className="flex shrink-0 flex-col gap-1 border-b pb-3">
           <div className="flex items-center gap-2">
             <StatusDot status={task.status} />
             {finished
@@ -331,7 +331,7 @@ export function TaskCard({
         <div ref={pillAreaRef} className="relative min-h-0 flex-1">
           <div ref={streamRef} onScroll={onStreamScroll}
             className="h-full overflow-y-auto pr-1">
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2">
             {task.instruction && (
               <div className="my-2 ml-auto w-fit max-w-md rounded-xl bg-secondary px-4 py-2 text-sm leading-relaxed">
                 {task.instruction}
@@ -346,35 +346,15 @@ export function TaskCard({
                   const detail = item.detail && item.detail !== item.text && item.detail !== "task started" && !item.text.includes(item.detail)
                     ? item.detail
                     : "";
-                  const hhmm = new Date(item.at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
                   return (
                     <p key={item.key} className="py-1 text-sm leading-relaxed">
-                      <span className="mr-2 text-xs tabular-nums text-muted-foreground">{hhmm}</span>
                       {item.text}
                       {detail && <span className="text-muted-foreground"> {detail}</span>}
                     </p>
                   );
                 }
-                case "finish": {
-                  const sum = item.e.summary;
-                  return (
-                    <div key={item.key} className="my-3 rounded-xl bg-card p-4 shadow-card">
-                      <div className="flex items-center gap-2 text-sm font-semibold">
-                        <CheckIcon className="size-4 shrink-0 text-ok-foreground" />
-                        全部完成
-                      </div>
-                      <p className="mt-1 text-sm leading-relaxed">{sum?.conclusion || item.e.target}</p>
-                      {sum && sum.evidence.length > 0 && (
-                        <ul className="mt-1 flex flex-col gap-1 text-sm text-muted-foreground">
-                          {sum.evidence.map((ev) => <li key={ev}>验证：{ev}</li>)}
-                        </ul>
-                      )}
-                      {sum && sum.files.length > 0 && (
-                        <p className="mt-1 text-xs break-all text-muted-foreground">改动文件：{sum.files.join("、")}</p>
-                      )}
-                    </div>
-                  );
-                }
+                case "finish":
+                  return <FinishLine key={item.key} e={item.e} />;
                 case "system":
                   return (
                     <p key={item.key} className="px-1 py-1 text-xs text-muted-foreground">
@@ -389,7 +369,7 @@ export function TaskCard({
                   );
                 case "blocked":
                   return (
-                    <p key={item.key} className="rounded-xl bg-bad-bg/60 px-4 py-3 text-sm">
+                    <p key={item.key} className="rounded-xl bg-bad-bg/60 px-3 py-2 text-sm leading-relaxed">
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );

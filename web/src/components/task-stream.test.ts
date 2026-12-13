@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blockedText, buildStream, groupLabel } from "./task-stream";
+import { blockedText, buildStream, finishSummary, groupLabel } from "./task-stream";
 import type { ActivityEvent } from "@/lib/api";
 
 const ev = (partial: Partial<ActivityEvent>): ActivityEvent => ({
@@ -106,5 +106,57 @@ describe("system vs user directive separation", () => {
       ev({ id: 2, tool: "report", category: "report", target: "正在跑几何测试，因为要验证窄框" }),
     ]);
     expect(items).toHaveLength(1);
+  });
+});
+
+describe("action categories and finish summary (质感整改）", () => {
+  it("reported actions count by real verb category, never N个动作", () => {
+    const label = groupLabel("mixed", [
+      ev({ category: "action", tool: "action", target: "已修改 web/src/components/task-stream.tsx：聚合小结" }),
+      ev({ id: 2, category: "action", tool: "action", target: "已读取 DESIGN.md：对照定版" }),
+      ev({ id: 3, category: "action", tool: "action", target: "已运行 npm test：全过" }),
+      ev({ id: 4, category: "action", tool: "action", target: "已验证 窄宽截图：与参考一致" }),
+      ev({ id: 5, category: "action", tool: "action", target: "已部署 MuseBridge v0.4.82：健康检查通过" }),
+    ]);
+    expect(label).toBe("已运行 1 条命令 · 已改 1 个文件 · 已探索 1 个文件 · 已验证 1 项 · 已部署");
+    expect(label).not.toContain("动作");
+  });
+
+  it("unknown action verb keeps its own word with count", () => {
+    const label = groupLabel("mixed", [
+      ev({ category: "action", tool: "action", target: "已唤醒 电脑上的 MuseBridge" }),
+    ]);
+    expect(label).toBe("已唤醒 1 次");
+  });
+
+  it("finish folds evidence into one summary line, detail kept", () => {
+    const sum = finishSummary(ev({
+      tool: "finish", category: "finish", target: "做完了",
+      summary: {
+        conclusion: "反馈流质感整改完成",
+        evidence: ["103 个测试全过", "已部署 v0.4.82，健康检查通过，哈希 abc123"],
+        files: ["a.tsx", "b.tsx"],
+      },
+    }));
+    expect(sum.line).toBe("验证通过 · 103 个测试 · 已部署 · 改动 2 个文件");
+    expect(sum.line).not.toContain("abc123");
+    expect(sum.details.join(" ")).toContain("abc123");
+  });
+
+  it("finish does not restate the preceding narration", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "report", category: "report", target: "我已经把反馈流质感整改做完并部署好了，现在向你汇报结论" }),
+      ev({ id: 2, category: "action", tool: "action", target: "已部署 MuseBridge v0.4.82：健康检查通过" }),
+      ev({ id: 3, tool: "finish", category: "finish", target: "我已经把反馈流质感整改做完并部署好了，现在向你汇报结论", summary: { conclusion: "反馈流质感整改完成", evidence: ["测试全过"], files: [] } }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["group", "finish"]);
+  });
+
+  it("different narration before finish is kept", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "report", category: "report", target: "我正在跑几何测试，因为要验证窄框不破版" }),
+      ev({ id: 2, tool: "finish", category: "finish", target: "全部做完了", summary: { conclusion: "反馈流质感整改完成", evidence: [], files: [] } }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["narration", "finish"]);
   });
 });
