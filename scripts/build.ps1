@@ -76,11 +76,16 @@ if ($LASTEXITCODE -ne 0) { throw "rsrc failed ($LASTEXITCODE)" }
 # the same binary on any machine.
 go build -trimpath -buildvcs=false -o musebridge-launcher.exe ./cmd/launcher
 if ($LASTEXITCODE -ne 0) { throw "go build launcher failed ($LASTEXITCODE)" }
+# The elevated helper must ship beside musebridge.exe: runElevated
+# launches it from the exe's own directory, and it was missing from
+# the package, so approval could never actually run anything.
+go build -trimpath -buildvcs=false -o musebridge-elevated.exe ./cmd/elevated-helper
+if ($LASTEXITCODE -ne 0) { throw "go build elevated helper failed ($LASTEXITCODE)" }
 go build -trimpath -buildvcs=false -ldflags "-H windowsgui -X github.com/ASTACLE/MuseBridge/internal/config.Version=$version" -o musebridge.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build gui failed ($LASTEXITCODE)" }
 go build -trimpath -buildvcs=false -ldflags "-X github.com/ASTACLE/MuseBridge/internal/config.Version=$version" -o musebridge-console.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build console failed ($LASTEXITCODE)" }
-Write-Host "built musebridge-launcher.exe, musebridge.exe, musebridge-console.exe (dev)"
+Write-Host "built musebridge-launcher.exe, musebridge-elevated.exe, musebridge.exe, musebridge-console.exe (dev)"
 
 # Assemble the clean delivery package. Only shippable files go in;
 # the console build and everything else stay in the dev tree.
@@ -89,6 +94,7 @@ if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
 New-Item -ItemType Directory -Path $pkg -Force | Out-Null
 Copy-Item "$root\musebridge.exe" $pkg
 Copy-Item "$root\musebridge-launcher.exe" $pkg
+Copy-Item "$root\musebridge-elevated.exe" $pkg
 Copy-Item "$root\README.md" $pkg
 Copy-Item "$root\LICENSE" $pkg
 Copy-Item "$root\version.txt" $pkg

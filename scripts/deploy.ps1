@@ -109,7 +109,7 @@ foreach ($h in @('127.0.0.1', 'localhost')) {
 }
 $env:NO_PROXY = $noProxy -join ','
 
-$exeNames = @('musebridge.exe', 'musebridge-launcher.exe')
+$exeNames = @('musebridge.exe', 'musebridge-launcher.exe', 'musebridge-elevated.exe')
 Write-Host "version:    $version"
 Write-Host "repo root:  $RepoRoot"
 Write-Host "deploy to:  $DeployRoot"
