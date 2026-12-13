@@ -259,3 +259,18 @@ func TestWhitelistedExpandedMetaChars(t *testing.T) {
 		t.Fatal("legit commands refused")
 	}
 }
+
+// Matrix permissions must default OFF for a fresh account: approval
+// never silently grants file transfer / folder write+delete /
+// cross-account exec. The user turns each switch on explicitly.
+func TestCreateMeshDefaultsOff(t *testing.T) {
+	s := testStore(t)
+	tok, _, err := s.Create("fresh", Scopes{Search: true, Read: true}, []string{`D:\Workspace\Muse\proj`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := tok.Mesh
+	if m.FileTransfer || m.RemoteFolder || m.FolderWrite || m.FolderDelete || m.CrossExec || len(m.ExecWhitelist) != 0 {
+		t.Fatalf("fresh token mesh must be all off: %+v", m)
+	}
+}

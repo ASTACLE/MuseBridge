@@ -20,6 +20,7 @@ let auditEntries: unknown[] = [];
 let auditFails = false;
 let meshPostFails = false;
 let linkSecretSet: boolean | undefined;
+let jobError = "";
 
 beforeEach(() => {
   posts = [];
@@ -31,6 +32,7 @@ beforeEach(() => {
   auditFails = false;
   meshPostFails = false;
   linkSecretSet = undefined;
+  jobError = "";
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
@@ -38,7 +40,8 @@ beforeEach(() => {
       if (url === "/local/v1/mesh/jobs") {
         const job = {
           id: `job_${jobsList.length + 1}`, kind: body.kind,
-          to_id: body.to, status: "done", path: body.path,
+          to_id: body.to, status: jobError ? "failed" : "done", path: body.path,
+          error: jobError || undefined,
           result: body.kind === "folder_read"
             ? JSON.stringify({ content: "文件里的内容" })
             : JSON.stringify({ entries: [
@@ -292,6 +295,29 @@ describe("Accounts MuseMesh node control (step 4)", () => {
     expect(posts[1].body).toMatchObject({
       mesh: { file_transfer: true, remote_folder: true },
     });
+  });
+
+  it("matrix switches default all off for a fresh account", async () => {
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    for (const name of ["传文件", "远程文件夹", "文件夹写入", "文件夹删除", "跨账号执行（实验）"]) {
+      expect(await screen.findByRole("checkbox", { name }))
+        .toHaveAttribute("aria-checked", "false");
+    }
+    // Approve defaults: write/exec scopes off too.
+    expect(screen.getByRole("checkbox", { name: "写" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("checkbox", { name: "执行" })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("remote folder share_dir error is humanized, not raw English", async () => {
+    accountsList = [onlineAccount];
+    nodesList = [node];
+    jobError = "share_dir not configured on this node";
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    await userEvent.click(await screen.findByRole("button", { name: "列目录" }));
+    expect(await screen.findByText(/共享目录还没建好/)).toBeInTheDocument();
+    expect(screen.queryByText(/share_dir not configured/)).not.toBeInTheDocument();
   });
 
   it("pending exec approval is pinned with approve and confirmed reject", async () => {

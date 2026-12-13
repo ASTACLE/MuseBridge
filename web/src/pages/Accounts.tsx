@@ -441,6 +441,20 @@ function joinPath(base: string, name: string): string {
   return base.endsWith(sep) ? base + name : base + sep + name;
 }
 
+/* 节点返回的英文错误翻成人话：说明 + 怎么办，不原样透传。 */
+function humanJobError(raw: string): string {
+  if (raw.includes("share_dir not configured")) {
+    return "这个节点的共享目录还没建好。把节点工具升到最新版并重启守护，它会自动建默认共享目录；还不行就让那个 Muse 检查节点配置里的 share_dir。";
+  }
+  if (raw.includes("path escapes share_dir")) {
+    return "这个路径在共享目录外面，节点拒绝访问。只能浏览共享目录里面的文件。";
+  }
+  if (raw.includes("no such file") || raw.includes("not exist")) {
+    return "节点上没有这个文件或目录，检查一下路径拼写。";
+  }
+  return raw;
+}
+
 /* 远程文件夹浏览：POST mesh job 后轮询 jobs 查结果。
  * result 是 JSON 字符串（列目录含 entries，读文件含 content）。 */
 function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) {
@@ -474,7 +488,7 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
 
   const parseResult = (job: MeshJob): Record<string, unknown> => {
     if (job.status !== "done") {
-      throw new Error(job.error || `操作没成功（状态 ${job.status}）`);
+      throw new Error(job.error ? humanJobError(job.error) : `操作没成功（状态 ${job.status}）`);
     }
     try { return JSON.parse(job.result ?? "{}") as Record<string, unknown>; }
     catch { throw new Error("节点返回的结果解析不了，不当成空结果"); }
