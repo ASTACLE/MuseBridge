@@ -5,11 +5,6 @@ import { ControlBar } from "./task-controls";
 import { ConfirmProvider } from "./confirm-dialog";
 import type { TaskInfo } from "@/lib/api";
 
-const controlTask = vi.fn().mockResolvedValue({});
-vi.mock("@/lib/api", async (orig) => {
-  const actual = await orig<typeof import("@/lib/api")>();
-  return { ...actual, controlTask: (...a: unknown[]) => controlTask(...a) };
-});
 
 const task = {
   id: "t-1", token_id: "tok", project: "p", workspace: "w", plan: [],
@@ -38,17 +33,6 @@ describe("capsule B （批5)", () => {
     expect(screen.queryByText("暂停")).not.toBeInTheDocument();
     expect(screen.queryByText("停止")).not.toBeInTheDocument();
     expect(screen.queryByText(/运行中/)).not.toBeInTheDocument();
-  });
-  it("correction: inline field, send appears with text, sends directive, shrinks back", async () => {
-    renderBar(false);
-    const input = screen.getByLabelText("纠偏指令");
-    expect(screen.queryByRole("button", { name: "发送纠偏" })).not.toBeInTheDocument();
-    await userEvent.type(input, "先停下改方向");
-    await userEvent.click(screen.getByRole("button", { name: "发送纠偏" }));
-    expect(controlTask).toHaveBeenCalledWith("t-1", "directive", "先停下改方向");
-    expect(await screen.findByText(/纠偏已排队/)).toBeInTheDocument();
-    expect(input).toHaveValue("");
-    expect(screen.queryByRole("button", { name: "发送纠偏" })).not.toBeInTheDocument();
   });
   it("folded anchor tap expands; expanded anchor tap opens menu", async () => {
     const onExpand = vi.fn();

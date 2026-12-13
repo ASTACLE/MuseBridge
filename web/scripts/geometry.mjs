@@ -562,63 +562,6 @@ if (!menuText.includes("自动审批") || !menuText.includes("工作区：") ||
 } else {
   console.log("geometry OK tasks-pill-menu (auto-approve + workspace in pill overflow)");
 }
-// ---------- inline correction field in expanded capsule ----------
-await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
-await page("Page.navigate", { url: `${origin}/?v=correct#tasks` });
-await new Promise((r) => setTimeout(r, 1200));
-const correctBefore = await pillState();
-await evalJson(`(() => { document.querySelector("[data-mb-pill-anchor]")?.click(); })()`);
-await new Promise((r) => setTimeout(r, 500));
-const correctShrunk = await evalJson(`(() => {
-  const f = document.querySelector("[data-mb-correct-field]");
-  const shell = document.querySelector("[data-mb-pill-shell]");
-  const anchor = document.querySelector("[data-mb-pill-anchor]");
-  if (!f || !shell || !anchor) return null;
-  const fr = f.getBoundingClientRect(), sr = shell.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
-  return { fieldW: Math.round(fr.width), shellW: Math.round(sr.width), shellLeft: Math.round(sr.left),
-    anchorCenterX: Math.round(ar.left + ar.width / 2), anchorCenterY: Math.round(ar.top + ar.height / 2),
-    sendShown: !![...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "发送纠偏") };
-})()`);
-await shot("tasks-narrow-correction-shrunk.png");
-await evalJson(`(() => { document.querySelector("[data-mb-correct-input]")?.focus(); })()`);
-await new Promise((r) => setTimeout(r, 500));
-const correctFocus = await evalJson(`(() => {
-  const f = document.querySelector("[data-mb-correct-field]");
-  const shell = document.querySelector("[data-mb-pill-shell]");
-  if (!f || !shell) return null;
-  return { fieldW: Math.round(f.getBoundingClientRect().width),
-    shellShadow: getComputedStyle(shell).boxShadow,
-    fieldText: f.textContent.trim(), fieldIcons: f.querySelectorAll("svg").length };
-})()`);
-await shot("tasks-narrow-correction-focus.png");
-await evalJson(`(() => {
-  const input = document.querySelector("[data-mb-correct-input]");
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-  setter.call(input, "先停下改方向不要继续堆功能");
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-})()`);
-await new Promise((r) => setTimeout(r, 500));
-const correctGrown = await evalJson(`(() => {
-  const f = document.querySelector("[data-mb-correct-field]");
-  const shell = document.querySelector("[data-mb-pill-shell]");
-  const anchor = document.querySelector("[data-mb-pill-anchor]");
-  if (!f || !shell || !anchor) return null;
-  const fr = f.getBoundingClientRect(), sr = shell.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
-  return { fieldW: Math.round(fr.width), shellW: Math.round(sr.width), shellLeft: Math.round(sr.left), shellRight: Math.round(sr.right),
-    anchorCenterX: Math.round(ar.left + ar.width / 2), anchorCenterY: Math.round(ar.top + ar.height / 2),
-    sendShown: !![...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "发送纠偏") };
-})()`);
-await shot("tasks-narrow-correction-grown.png");
-if (!correctShrunk || !correctGrown || !correctFocus || correctShrunk.fieldW !== 64 || correctFocus.fieldW < 120 ||
-    correctFocus.shellShadow === "none" || correctFocus.fieldIcons !== 0 ||
-    correctShrunk.sendShown || !correctGrown.sendShown ||
-    correctGrown.fieldW <= correctShrunk.fieldW || correctGrown.shellW <= correctShrunk.shellW ||
-    correctGrown.shellLeft < 12 || correctGrown.shellRight > 390 ||
-    correctShrunk.anchorCenterX !== correctBefore.anchorCenterX ||
-    correctGrown.anchorCenterX !== correctBefore.anchorCenterX ||
-    correctGrown.anchorCenterY !== correctBefore.anchorCenterY) {
-  failures++; console.log(`geometry FAIL correction-field: ${JSON.stringify({ correctBefore, correctShrunk, correctFocus, correctGrown })}`);
-} else console.log(`geometry OK correction-field (shrunk ${correctShrunk.fieldW}px no-icon -> focus ${correctFocus.fieldW}px ring on capsule -> grown ${correctGrown.fieldW}px, shell ${correctShrunk.shellW}->${correctGrown.shellW} leftward, anchor fixed, up-arrow send with text)`);
 // ---------- jump-to-bottom must not cover stream end ----------
 // Narrow, long stream scrolled up: button appears above the
 // pill, and the stream spacer lets the last item scroll clear

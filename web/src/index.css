@@ -365,12 +365,6 @@
  * ring-[3px] on top (check:design bans it); native buttons and
  * ui primitives share this exact indicator. */
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
-/* Correction input exception: its focus indicator is the whole
- * capsule ring (shell focus-within); the global outline on the
- * input itself drew blue vertical lines slicing the capsule
- * (user-reported). Unlayered rule must be overridden here,
- * Tailwind outline-none cannot beat it. */
-[data-mb-correct-input]:focus-visible{outline:none}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:0.01ms !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}
 }

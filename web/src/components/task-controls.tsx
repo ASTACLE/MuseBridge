@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
-  ArrowUpIcon, PauseIcon, PlayIcon, PlusIcon, SquareIcon, TimerIcon,
+  PauseIcon, PlayIcon, PlusIcon, SquareIcon, TimerIcon,
 } from "lucide-react";
 import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -80,8 +80,6 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [correctFocus, setCorrectFocus] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [auto, setAuto] = useState<boolean | null>(null);
   const [roots, setRoots] = useState<string[] | null>(null);
@@ -124,17 +122,6 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
     setBusy(true); setMsg("");
     try { await controlTask(task.id, action, ""); }
     catch (err) { flash(err instanceof Error ? err.message : "操作失败"); }
-    finally { setBusy(false); }
-  };
-  const sendCorrection = async () => {
-    const text = draft.trim();
-    if (!text || busy) return;
-    setBusy(true); setMsg("");
-    try {
-      await controlTask(task.id, "directive", text);
-      setDraft("");
-      flash("纠偏已排队，它下次汇报或调用工具时强制送达");
-    } catch (err) { flash(err instanceof Error ? err.message : "纠偏发送失败，草稿还在"); }
     finally { setBusy(false); }
   };
   const toggleAuto = async () => {
@@ -180,12 +167,6 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   // and never float mid-panel. The menu opens above the
   // capsule, right-aligned to the same corner.
   const expandedW = Math.min(naturalW || 44, Math.max(44, areaW - 24));
-  // Correction field width: shrunk 76 (icon+纠偏), grows with
-  // text (~14px/char), capped so the whole capsule fits the
-  // area (other capsule parts ~196px); overflow scrolls inside
-  // the input. Send button adds its slot when text exists.
-  const correctMax = Math.max(64, Math.min(280, areaW > 0 ? areaW - 24 - 192 : 280));
-  const correctW = Math.min(correctMax, Math.max(correctFocus || draft ? 120 : 64, 64 + draft.length * 14 + (draft.trim() ? 36 : 0)));
   const shellRight = 12;
   const centerX = areaW > 0 ? areaW - 12 - expandedW / 2 : 0;
   const menuLeft = areaW > 0 ? Math.max(8, areaW - 12 - 256) : 8;
@@ -255,7 +236,7 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
       <div
         data-mb-pill-shell=""
         style={{ width: collapsed ? 44 : expandedW, right: shellRight }}
-        className="drop-shadow-float pointer-events-auto absolute bottom-0 h-11 overflow-hidden rounded-full transition-[width] duration-200 focus-within:ring-2 focus-within:ring-ring motion-reduce:transition-none"
+        className="drop-shadow-float pointer-events-auto absolute bottom-0 h-11 overflow-hidden rounded-full transition-[width] duration-200 motion-reduce:transition-none"
       >
         <div data-mb-pill-row="" className="absolute right-0 bottom-0 h-11 w-full rounded-full bg-secondary" />
         <div
@@ -271,29 +252,6 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
           <span className="flex items-center gap-2" title={`${statusWord} ${clock}`} aria-label={`${statusWord}，已用时 ${clock}`}>
             <StatusDot status={task.status} />
             <span className="text-sm font-medium whitespace-nowrap tabular-nums">{clock}</span>
-          </span>
-          {/* Inline correction field (community-style, user-finalized):
-              filled light-grey pill, no inner border/icon, just 纠偏;
-              focus ring wraps the whole capsule (shell focus-within);
-              typing widens it, capsule grows leftward, anchor fixed;
-              up-arrow send appears only with text. */}
-          <span data-mb-correct-field="" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-card pr-1 pl-3"
-            style={{ width: correctW }}>
-            <input data-mb-correct-input="" value={draft} disabled={busy}
-              onChange={(e) => setDraft(e.target.value)}
-              onFocus={() => setCorrectFocus(true)} onBlur={() => setCorrectFocus(false)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) void sendCorrection();
-              }}
-              placeholder="纠偏" aria-label="纠偏指令" title="纠偏：给它发一条指令，发送后进反馈流"
-              className={cn("min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground focus-visible:outline-none", draft ? "text-left" : "text-center")} />
-            {draft.trim() && (
-              <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCorrection()}
-                aria-label="发送纠偏" title="发送纠偏"
-                className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary p-0 text-primary-foreground transition hover:bg-primary/90 hover:text-primary-foreground active:scale-95 disabled:opacity-50">
-                <ArrowUpIcon className="size-4" />
-              </Button>
-            )}
           </span>
           {waiting && !task.waiting_auto_at ? (
             <button type="button" disabled={busy} onClick={() => void act("approve-waiting")}
