@@ -122,11 +122,11 @@ func TestReceiveFileVerifiesAndNeverOverwrites(t *testing.T) {
 }
 
 func TestExecJobRunsAndCaps(t *testing.T) {
-	out, err := runExecJob(context.Background(), MeshJob{Kind: "exec", Command: "echo mesh-ok"})
+	out, err := runExecJob(context.Background(), MeshJob{Kind: "exec", Command: "echo mesh-ok"}, "")
 	if err != nil || !strings.Contains(out, "mesh-ok") {
 		t.Fatalf("exec: %v %q", err, out)
 	}
-	if _, err := runExecJob(context.Background(), MeshJob{Kind: "exec", Command: "exit 3"}); err == nil {
+	if _, err := runExecJob(context.Background(), MeshJob{Kind: "exec", Command: "exit 3"}, ""); err == nil {
 		t.Fatal("non-zero exit must error")
 	}
 }
@@ -193,5 +193,25 @@ func TestInstallServiceFiles(t *testing.T) {
 	watch, err := os.ReadFile(filepath.Join(home, "watchdog.sh"))
 	if err != nil || !strings.Contains(string(watch), "/status") {
 		t.Fatalf("watchdog: %v %s", err, watch)
+	}
+}
+
+func TestDeleteShareRootViaSymlinkRefused(t *testing.T) {
+	real := t.TempDir()
+	if err := os.WriteFile(filepath.Join(real, "keep.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "share-link")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip("symlink unavailable")
+	}
+	d := testDaemon(t, link)
+	for _, path := range []string{".", "/", ""} {
+		if _, err := d.executeJob(context.Background(), MeshJob{Kind: "folder_delete", Path: path}); err == nil {
+			t.Fatalf("delete root via symlink path %q allowed", path)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(real, "keep.txt")); err != nil {
+		t.Fatalf("share root was deleted: %v", err)
 	}
 }

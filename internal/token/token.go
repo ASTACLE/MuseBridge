@@ -160,13 +160,34 @@ type MeshPerms struct {
 	ExecWhitelist []string `json:"exec_whitelist,omitempty"`
 }
 
-// Whitelisted reports whether command starts with an approved prefix.
-// Prefix match on the trimmed command; empty prefixes never match.
+// Whitelisted reports whether command is an exact argv-prefix match
+// of an approved entry AND contains no shell metacharacters. Prefix
+// string matching alone is bypassable by shell concatenation
+// ("echo ok; rm ..."), so both checks are mandatory: any of
+// ; & | $ ` > < ( ) { } * ? ~ # ! or newline disqualifies, and the
+// entry's words must equal the command's leading words exactly.
 func (m MeshPerms) Whitelisted(command string) bool {
-	cmd := strings.TrimSpace(command)
-	for _, prefix := range m.ExecWhitelist {
-		prefix = strings.TrimSpace(prefix)
-		if prefix != "" && strings.HasPrefix(cmd, prefix) {
+	if strings.ContainsAny(command, ";&|$`><(){}*?~#!\n\r") {
+
+		return false
+	}
+	words := strings.Fields(command)
+	if len(words) == 0 {
+		return false
+	}
+	for _, entry := range m.ExecWhitelist {
+		ew := strings.Fields(entry)
+		if len(ew) == 0 || len(ew) > len(words) {
+			continue
+		}
+		match := true
+		for i := range ew {
+			if ew[i] != words[i] {
+				match = false
+				break
+			}
+		}
+		if match {
 			return true
 		}
 	}

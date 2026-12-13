@@ -312,8 +312,8 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
   const [path, setPath] = useState("");
   const [entries, setEntries] = useState<FolderEntry[] | null>(null);
   const [listedPath, setListedPath] = useState("");
-  const [content, setContent] = useState<{ path: string; text: string } | null>(null);
-  const [editing, setEditing] = useState<{ path: string; text: string } | null>(null);
+  const [content, setContent] = useState<{ path: string; text: string; truncated?: boolean } | null>(null);
+  const [editing, setEditing] = useState<{ path: string; text: string; truncated?: boolean } | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
 
@@ -341,7 +341,7 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
       throw new Error(job.error || `操作没成功（状态 ${job.status}）`);
     }
     try { return JSON.parse(job.result ?? "{}") as Record<string, unknown>; }
-    catch { return {}; }
+    catch { throw new Error("节点返回的结果解析不了，不当成空结果"); }
   };
 
   const list = async (p: string) => {
@@ -358,7 +358,7 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
     setBusy(p); setError("");
     try {
       const out = parseResult(await runJob("folder_read", p));
-      setContent({ path: p, text: String(out.content ?? "") });
+      setContent({ path: p, text: String(out.content ?? ""), truncated: out.truncated === true });
     } catch (e) { setError((e as Error).message); }
     setBusy("");
   };
@@ -440,10 +440,17 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
                   {!en.dir && mesh.folder_write && (
                     <Button size="sm" variant="outline" disabled={!!busy}
                       aria-label={`写入文件 ${en.name}`}
-                      onClick={() => setEditing({
-                        path: full,
-                        text: content?.path === full ? content.text : "",
-                      })}>写入</Button>
+                      onClick={() => {
+                        if (content?.path === full && content.truncated) {
+                          setError("这个文件太大，只读到了前一部分，为防把原文件写截断，这里不许编辑保存");
+                          return;
+                        }
+                        if (content?.path !== full) {
+                          setError("先点「查看」读出当前内容再写入，避免把原文件清空");
+                          return;
+                        }
+                        setEditing({ path: full, text: content.text });
+                      }}>写入</Button>
                   )}
                   {mesh.folder_delete && (
                     <Button size="sm" variant="destructive-outline" disabled={!!busy}
@@ -484,16 +491,13 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
 }
 
 const MESH_OP_LABEL: Record<string, string> = {
-  file_transfer: "传文件", folder_list: "列远程目录", folder_read: "读远程文件",
-  folder_write: "写远程文件", folder_delete: "删远程文件", exec: "跨账号执行",
-  task: "派任务", mesh_approve: "批准执行", mesh_reject: "拒绝执行",
-  approve: "批准执行", reject: "拒绝执行",
-  node_online: "节点上线", node_offline: "节点离线", node_register: "节点注册",
-  read: "读文件", write: "写文件", report: "汇报进度",
-  token_disable: "停用账号", token_enable: "启用账号", token_revoke: "移除账号",
+  mesh_file: "传文件", mesh_folder: "远程文件夹", mesh_task: "派任务",
+  mesh_exec: "跨账号执行", mesh_approve: "执行审批", mesh_perms: "改矩阵开关",
+  mesh_revoke: "吊销节点",
 };
 const MESH_RESULT_LABEL: Record<string, string> = {
-  ok: "成功", done: "成功", failed: "失败", refused: "已拒绝",
+  ok: "成功", done: "成功", approved: "已批准", pending: "待处理",
+  pending_approval: "等批准", failed: "失败", refused: "已拒绝",
   rejected: "已拒绝", unauthorized: "未授权", blocked: "已拦截",
 };
 
@@ -555,11 +559,11 @@ function MeshAudit({ accounts, refreshKey }: { accounts: Account[]; refreshKey: 
             <div key={`${e.time}-${i}`}
               className="flex flex-wrap items-baseline gap-2 border-b px-4 py-3 text-sm last:border-b-0">
               <span className="shrink-0 text-xs text-muted-foreground">{fmtTime(e.time)}</span>
-              <span className="shrink-0 font-medium">{nameOf(e.token_id)}</span>
+              <span className="shrink-0 font-medium">{e.token_id === "local" ? "小文" : nameOf(e.token_id)}</span>
               <span className="shrink-0">{MESH_OP_LABEL[e.op] ?? e.op}</span>
               <span className="min-w-0 flex-1 basis-40 break-words text-muted-foreground">{e.detail}</span>
-              <Badge variant={["ok", "done"].includes(e.result) ? "outline" : "warn"}>
-                {MESH_RESULT_LABEL[e.result] ?? e.result}
+              <Badge variant={["ok", "done", "approved"].includes(e.result) ? "outline" : "warn"}>
+                {MESH_RESULT_LABEL[e.result] ?? MESH_RESULT_LABEL[e.result.split(":")[0]] ?? e.result}
               </Badge>
             </div>
           ))}
@@ -729,7 +733,7 @@ export default function Accounts() {
     }))) return;
     try {
       await postJson(`/local/v1/mesh/jobs/${j.id}/${ok ? "approve" : "reject"}`);
-      toast.success(ok ? "已批准，命令开始执行" : "已拒绝，这条命令不会跑");
+      toast.success(ok ? "已批准，节点领走后执行" : "已拒绝，这条命令不会跑");
       jobsLoad.reload(); setAuditKey((k) => k + 1);
     } catch (e) {
       toast.error(`操作失败：${(e as Error).message}`);

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -136,6 +137,7 @@ func (d *Daemon) checkMB(ctx context.Context) {
 // failure is reported in status, not fatal: the local API must stay up
 // so Muse can see and report the honest state.
 func (d *Daemon) Run(ctx context.Context) error {
+	d.selfCheckAfterUpdate()
 	if d.cfg.Network.Enabled {
 		if err := d.net.Start(ctx); err != nil {
 			d.log.Printf("musemesh: network not started: %v", err)
@@ -389,7 +391,23 @@ func (d *Daemon) handleSendFile(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "to and path required"})
 		return
 	}
-	out, err := d.mb.SendMeshFile(r.Context(), req.To, req.Path)
+	// Sending is jailed to share_dir too: the loopback API must not
+	// become a read-any-file exfiltration path for local processes.
+	rel := req.Path
+	if filepath.IsAbs(rel) {
+		r, rerr := filepath.Rel(d.cfg.ShareDir, rel)
+		if rerr != nil {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "send-file path must be inside share_dir"})
+			return
+		}
+		rel = r
+	}
+	jailed, err := jailPath(d.cfg.ShareDir, rel)
+	if err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "send-file path must be inside share_dir: " + err.Error()})
+		return
+	}
+	out, err := d.mb.SendMeshFile(r.Context(), req.To, jailed)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "mb": out})
 		return

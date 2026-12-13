@@ -140,6 +140,7 @@ func (s *Server) tokensSetStatusHandler(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if status == token.StatusDisabled {
+		s.meshRevokeNode(tok.ID) // queued mesh work dies with the disable
 		s.auditLog(tok.ID, audit.OpTokenDisable, "token "+tok.ID+" disabled via local UI", "disabled")
 	} else {
 		s.auditLog(tok.ID, audit.OpTokenEnable, "token "+tok.ID+" enabled via local UI", "active")

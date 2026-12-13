@@ -440,23 +440,16 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// onboardSentence is what the user pastes to a new Muse. Short on
-// purpose. When the Osaka gateway entry is configured, the
-// sentence carries ONLY that entry + the invite code (plus "follow
-// ONBOARDING.md"): the gateway verifies identity and issues the
-// Link config per the account networking switch, so the PC Link
-// address never rides in chat. Until the gateway is actually
-// exposed (entry empty), fall back to invite code + PC Link
-// address + manual EasyTier route -- never invent a gateway entry
-// that does not answer. No secret rides in the sentence either
-// way: Link password and access key only go through secure input.
+// onboardSentence is what the user pastes to a new Muse: the
+// MuseMesh short prompt. It carries only the invite code and where
+// to read; the node tool deployment, knock, secure-input key entry
+// and approval all follow ONBOARDING.md. No secret rides in the
+// sentence: Link password and access key only go through secure
+// input, never chat.
 func onboardSentence(repoURL, gateway, osakaEntry, code string) string {
-	readFirst := "照仓库里的 ONBOARDING.md 做完接入"
+	readFirst := "读仓库介绍页 ONBOARDING.md，按它一条命令部署 MuseMesh 节点工具"
 	if strings.TrimSpace(repoURL) != "" {
-		readFirst = fmt.Sprintf("先读 %s 仓库里的 ONBOARDING.md，照它做完接入", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
+		readFirst = fmt.Sprintf("读 %s 仓库里的 ONBOARDING.md，按它一条命令部署 MuseMesh 节点工具", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
 	}
-	if entry := strings.TrimSuffix(strings.TrimSpace(osakaEntry), "/"); entry != "" {
-		return fmt.Sprintf("把你接入我电脑上的 MuseBridge：大阪网关入口 %s，邀请码 %s，%s，一次性做完不要停下来问我（只有要我点允许时才停），密码和接入密钥只走安全输入，接通后告诉我「MuseBridge 已接通」。", entry, code, readFirst)
-	}
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge：邀请码 %s，我电脑内网地址 %s（大阪网关入口还没上线，照文档手动版组网，不要走尾网），%s，一次性做完不要停下来问我（只有要密码、要我点允许时才停），密码和接入密钥只走安全输入，接通后告诉我「MuseBridge 已接通」。", code, gateway, readFirst)
+	return fmt.Sprintf("接入 MuseMesh：%s。邀请码 %s（敲门时用，30 分钟内有效）。启动后会弹安全对话框，我会填接入密钥，不要在聊天里问我要密钥或组网密码。连上后向 MuseBridge 报计划验证，汇报连接结果；只有要我点允许或填密钥时才停下来找我。", readFirst, code)
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -16,7 +17,17 @@ import (
 // on that machine, so nothing here touches /etc or cron by itself.
 
 // SystemdUnit renders the system-service unit for this node.
-func SystemdUnit(exePath, home, user string) string {
+func SystemdUnit(exePath, home, user string, extraWritable ...string) string {
+	writable := []string{home}
+	for _, p := range extraWritable {
+		if strings.TrimSpace(p) != "" {
+			writable = append(writable, p)
+		}
+	}
+	quoted := make([]string, len(writable))
+	for i, p := range writable {
+		quoted[i] = strconv.Quote(p)
+	}
 	return fmt.Sprintf(`[Unit]
 Description=MuseMesh node tool
 After=network-online.target
@@ -25,7 +36,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=%s
-ExecStart=%s run --home %s
+ExecStart="%s" run --home "%s"
 Restart=always
 RestartSec=5
 # The node holds identity material; keep its filesystem view narrow.
@@ -36,7 +47,7 @@ NoNewPrivileges=true
 
 [Install]
 WantedBy=multi-user.target
-`, user, exePath, home, home)
+`, user, exePath, home, strings.Join(quoted, " "))
 }
 
 // WatchdogScript renders the fallback checker: if the local API does
@@ -67,7 +78,7 @@ func InstallServiceFiles(home string, cfg Config, exePath, user string) (string,
 		user = os.Getenv("USER")
 	}
 	unitPath := filepath.Join(home, "musemesh.service")
-	if err := os.WriteFile(unitPath, []byte(SystemdUnit(exePath, home, user)), 0o600); err != nil {
+	if err := os.WriteFile(unitPath, []byte(SystemdUnit(exePath, home, user, cfg.ShareDir, cfg.WatchDir, filepath.Dir(exePath))), 0o600); err != nil {
 		return "", err
 	}
 	watchPath := filepath.Join(home, "watchdog.sh")

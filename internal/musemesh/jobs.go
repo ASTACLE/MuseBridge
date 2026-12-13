@@ -141,7 +141,14 @@ func (d *Daemon) executeJob(ctx context.Context, job MeshJob) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if target == filepath.Clean(d.cfg.ShareDir) {
+		// Compare against the REAL root: share_dir may be a symlink
+		// or relative path, where Clean(ShareDir) never equals the
+		// resolved target and the root itself could be deleted.
+		realRoot, _ := filepath.Abs(d.cfg.ShareDir)
+		if real, err := filepath.EvalSymlinks(realRoot); err == nil {
+			realRoot = real
+		}
+		if target == realRoot {
 			return "", fmt.Errorf("refusing to delete the share root itself")
 		}
 		if err := os.RemoveAll(target); err != nil {
@@ -153,7 +160,7 @@ func (d *Daemon) executeJob(ctx context.Context, job MeshJob) (string, error) {
 	case "task":
 		return d.storeTask(job)
 	case "exec":
-		return runExecJob(ctx, job)
+		return runExecJob(ctx, job, d.cfg.ShareDir)
 	default:
 		return "", fmt.Errorf("unknown job kind %q", job.Kind)
 	}
@@ -165,8 +172,16 @@ func (d *Daemon) receiveFile(ctx context.Context, job MeshJob) (string, error) {
 	if strings.TrimSpace(d.cfg.ShareDir) == "" {
 		return "", fmt.Errorf("share_dir not configured on this node")
 	}
-	inbox := filepath.Join(d.cfg.ShareDir, "inbox")
+	inbox, err := jailPath(d.cfg.ShareDir, "inbox")
+	if err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(inbox, 0o700); err != nil {
+		return "", err
+	}
+	// Re-jail after creation: a pre-planted inbox symlink must not
+	// redirect received files outside share_dir.
+	if inbox, err = jailPath(d.cfg.ShareDir, "inbox"); err != nil {
 		return "", err
 	}
 	body, err := d.mb.DownloadMeshFile(ctx, job.ID)
@@ -257,7 +272,7 @@ const execOutputCap = 64 << 10
 // runExecJob executes an MB-approved command. Approval happened on the
 // hub (user click or whitelist); the node still enforces timeout and
 // output caps, and runs in share_dir when configured.
-func runExecJob(ctx context.Context, job MeshJob) (string, error) {
+func runExecJob(ctx context.Context, job MeshJob, shareDir string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, execJobTimeout)
 	defer cancel()
 	var cmd *exec.Cmd
@@ -265,6 +280,11 @@ func runExecJob(ctx context.Context, job MeshJob) (string, error) {
 		cmd = exec.CommandContext(ctx, "cmd", "/c", job.Command)
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", "-c", job.Command)
+	}
+	if shareDir != "" {
+		if info, err := os.Stat(shareDir); err == nil && info.IsDir() {
+			cmd.Dir = shareDir
+		}
 	}
 	procwin.Hide(cmd) // no console flash on Windows desktops
 	out, err := cmd.CombinedOutput()

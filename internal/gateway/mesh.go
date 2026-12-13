@@ -88,8 +88,40 @@ func (s *Server) ensureMesh() *meshStore {
 		if s.mesh == nil {
 			s.mesh = &meshStore{jobs: map[string]*meshJob{}}
 		}
+		// Jobs live in memory; any spool file present at startup is
+		// an orphan from a previous run. Remove, never resurrect.
+		if entries, err := os.ReadDir(s.meshSpoolDir()); err == nil {
+			for _, e := range entries {
+				_ = os.Remove(filepath.Join(s.meshSpoolDir(), e.Name()))
+			}
+		}
 	})
 	return s.mesh
+}
+
+// meshJobStillAllowed re-checks current switches and account status
+// at claim/approve time: turning a switch off or disabling an account
+// must kill already-queued work, not just new submissions.
+func (s *Server) meshJobStillAllowed(j *meshJob) bool {
+	to, err := s.tokens.Get(j.ToID)
+	if err != nil || to.Status != token.StatusActive {
+		return false
+	}
+	switch j.Kind {
+	case meshKindFile:
+		from, err := s.tokens.Get(j.FromID)
+		return err == nil && from.Status == token.StatusActive && from.Mesh.FileTransfer && to.Mesh.FileTransfer
+	case meshKindFolderList, meshKindFolderRead:
+		return to.Mesh.RemoteFolder
+	case meshKindFolderWrite:
+		return to.Mesh.RemoteFolder && to.Mesh.FolderWrite
+	case meshKindFolderDelete:
+		return to.Mesh.RemoteFolder && to.Mesh.FolderDelete
+	case meshKindExec:
+		return to.Mesh.CrossExec
+	default:
+		return true
+	}
 }
 
 func newMeshJobID() string {
@@ -155,6 +187,24 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	}
 	store := s.ensureMesh()
 	store.mu.Lock()
+	pending := 0
+	for _, j := range store.jobs {
+		if j.ToID == to.ID && (j.Status == meshPending || j.Status == meshPendingApproval || j.Status == meshRunning) {
+			pending++
+		}
+	}
+	if pending >= 100 {
+		store.mu.Unlock()
+		return nil, http.StatusTooManyRequests, "target node already has 100 queued mesh jobs"
+	}
+	// Prune finished jobs beyond a retention window so the map and
+	// the audit view stay bounded.
+	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	for id, j := range store.jobs {
+		if j.UpdatedAt.Before(cutoff) && j.Status != meshPending && j.Status != meshPendingApproval && j.Status != meshRunning {
+			delete(store.jobs, id)
+		}
+	}
 	store.jobs[job.ID] = job
 	store.mu.Unlock()
 	op := map[string]string{
@@ -170,6 +220,14 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 }
 
 func meshJobSubject(j *meshJob) string {
+	subject := meshJobSubjectRaw(j)
+	if len(subject) > 200 {
+		subject = subject[:200] + "…"
+	}
+	return subject
+}
+
+func meshJobSubjectRaw(j *meshJob) string {
 	switch j.Kind {
 	case meshKindFile:
 		return j.FileName
@@ -211,6 +269,7 @@ func (s *Server) meshList() []meshJob {
 // meshSendFileHandler receives a raw file body into the spool and
 // enqueues delivery to the target node. Query: to, name, sha256.
 func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	s.ensureMesh() // orphan cleanup must run before any spool write
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -224,6 +283,25 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 	name := filepath.Base(strings.TrimSpace(q.Get("name")))
 	if name == "" || name == "." || name == ".." || len(name) > 255 {
 		writeAPIError(w, http.StatusBadRequest, "bad file name")
+		return
+	}
+	// Permission and quota precheck BEFORE spooling a single byte:
+	// a switched-off node must not be able to fill the disk.
+	if !tok.Mesh.FileTransfer || !to.Mesh.FileTransfer || to.Status != token.StatusActive || tok.ID == to.ID {
+		s.auditLog(tok.ID, audit.OpMeshFile, "upload -> "+to.Name, "refused: file transfer switch off or self")
+		writeAPIError(w, http.StatusForbidden, "file transfer switch is off for sender or receiver")
+		return
+	}
+	var spoolTotal int64
+	if entries, err := os.ReadDir(s.meshSpoolDir()); err == nil {
+		for _, e := range entries {
+			if info, err := e.Info(); err == nil {
+				spoolTotal += info.Size()
+			}
+		}
+	}
+	if spoolTotal > 1<<30 {
+		writeAPIError(w, http.StatusInsufficientStorage, "mesh spool quota full, try later")
 		return
 	}
 	wantSHA := strings.ToLower(strings.TrimSpace(q.Get("sha256")))
@@ -360,16 +438,47 @@ func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *t
 		return
 	}
 	store := s.ensureMesh()
+	// Collect candidates, re-check permissions outside the store lock
+	// (token store has its own), then claim at most 10 per poll so a
+	// claim response can never blow the client read cap and silently
+	// strand jobs in running.
 	store.mu.Lock()
-	var out []meshJob
+	var candidates []*meshJob
 	for _, j := range store.jobs {
-		if j.ToID == tok.ID && j.Status == meshPending {
+		if j.ToID != tok.ID {
+			continue
+		}
+		if j.Status == meshRunning && time.Since(j.UpdatedAt) > 5*time.Minute {
+			j.Status = meshPending // node died mid-job: requeue
+		}
+		if j.Status == meshPending {
+			candidates = append(candidates, j)
+		}
+	}
+	store.mu.Unlock()
+	sort.Slice(candidates, func(i, k int) bool { return candidates[i].CreatedAt.Before(candidates[k].CreatedAt) })
+	var out []meshJob
+	for _, j := range candidates {
+		if len(out) >= 10 {
+			break
+		}
+		if !s.meshJobStillAllowed(j) {
+			store.mu.Lock()
+			j.Status = meshRejected
+			j.Error = "permission switched off or account disabled before claim"
+			j.UpdatedAt = time.Now()
+			store.mu.Unlock()
+			s.auditLog(tok.ID, audit.OpMeshApprove, j.ID+" "+j.Kind, "rejected at claim: permission off")
+			continue
+		}
+		store.mu.Lock()
+		if j.Status == meshPending {
 			j.Status = meshRunning
 			j.UpdatedAt = time.Now()
 			out = append(out, *j)
 		}
+		store.mu.Unlock()
 	}
-	store.mu.Unlock()
 	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt.Before(out[k].CreatedAt) })
 	if out == nil {
 		out = []meshJob{}
@@ -409,7 +518,7 @@ func (s *Server) meshResultHandler(w http.ResponseWriter, r *http.Request, tok *
 		writeAPIError(w, http.StatusForbidden, "only the target node may report this job")
 		return
 	}
-	if j.Status != meshRunning && j.Status != meshPending {
+	if j.Status != meshRunning {
 		store.mu.Unlock()
 		writeAPIError(w, http.StatusConflict, "job already finished")
 		return
@@ -529,6 +638,15 @@ func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
 			writeAPIError(w, http.StatusConflict, "job is not waiting for approval")
 			return
 		}
+		if approve && !s.meshJobStillAllowed(j) {
+			j.Status = meshRejected
+			j.Error = "permission switched off before approval"
+			j.UpdatedAt = time.Now()
+			store.mu.Unlock()
+			s.auditLog("local", audit.OpMeshApprove, r.PathValue("id"), "rejected: permission off")
+			writeAPIError(w, http.StatusForbidden, "permission for this job was switched off")
+			return
+		}
 		if approve {
 			j.Status = meshPending
 		} else {
@@ -553,7 +671,7 @@ func (s *Server) localMeshAuditHandler(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	entries, err := s.audit.Tail(1000)
+	entries, err := s.audit.Tail(100000)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -568,6 +686,9 @@ func (s *Server) localMeshAuditHandler(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		out = append(out, e)
+	}
+	if len(out) > 200 {
+		out = out[len(out)-200:]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
 }

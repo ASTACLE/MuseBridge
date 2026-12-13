@@ -308,10 +308,10 @@ describe("Accounts MuseMesh node control (step 4)", () => {
   it("audit entries render; failure shows error with retry, not empty", async () => {
     auditEntries = [{
       time: new Date().toISOString(), token_id: "tok_test",
-      op: "folder_read", detail: "读了 说明.txt", result: "ok",
+      op: "mesh_folder", detail: "读了 说明.txt", result: "ok",
     }];
     setup();
-    expect(await screen.findByText("读远程文件")).toBeInTheDocument();
+    expect(await screen.findByText("远程文件夹")).toBeInTheDocument();
     expect(screen.getByText("读了 说明.txt")).toBeInTheDocument();
     expect(screen.getByText("成功")).toBeInTheDocument();
   });

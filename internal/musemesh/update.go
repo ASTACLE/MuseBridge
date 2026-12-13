@@ -156,8 +156,11 @@ func (d *Daemon) CheckUpdate(ctx context.Context) (*UpdateManifest, error) {
 	if err := VerifyManifest(m, d.cfg.UpdatePubKey); err != nil {
 		return nil, err
 	}
-	if m.Version == Version {
-		return nil, nil
+	if !versionNewer(m.Version, Version) {
+		return nil, nil // same or downgrade replay: refused
+	}
+	if st := d.loadUpdateState(); st.AppliedVersion == m.Version || st.Cooled[m.Version] {
+		return nil, nil // already applied (awaiting restart) or cooled
 	}
 	return &m, nil
 }
@@ -171,7 +174,6 @@ func (d *Daemon) updateLoop(ctx context.Context) {
 	if strings.TrimSpace(d.cfg.UpdateManifestURL) == "" {
 		return
 	}
-	cooldown := map[string]bool{}
 	ticker := time.NewTicker(6 * time.Hour)
 	defer ticker.Stop()
 	for {
@@ -179,17 +181,24 @@ func (d *Daemon) updateLoop(ctx context.Context) {
 		switch {
 		case err != nil:
 			d.log.Printf("musemesh: update check failed: %v", err)
-		case m != nil && !cooldown[m.Version]:
+		case m != nil:
 			exe, err := os.Executable()
 			if err != nil {
 				d.log.Printf("musemesh: update: locate executable: %v", err)
 				break
 			}
 			if err := ApplyUpdate(ctx, *m, d.cfg.UpdatePubKey, exe); err != nil {
-				cooldown[m.Version] = true
+				st := d.loadUpdateState()
+				st.Cooled[m.Version] = true
+				d.saveUpdateState(st)
 				d.log.Printf("musemesh: update to %s failed (cooled down): %v", m.Version, err)
 			} else {
-				d.log.Printf("musemesh: updated binary to %s; restart to apply, previous kept as .old", m.Version)
+				st := d.loadUpdateState()
+				st.AppliedVersion = m.Version
+				st.PendingCheck = true
+				d.saveUpdateState(st)
+				d.log.Printf("musemesh: updated binary to %s, exiting so the service layer restarts it; previous kept as .old", m.Version)
+				os.Exit(0)
 			}
 		}
 		select {
@@ -198,4 +207,105 @@ func (d *Daemon) updateLoop(ctx context.Context) {
 		case <-ticker.C:
 		}
 	}
+}
+
+// updateState persists applied/cooled versions across restarts so a
+// swapped-but-not-restarted binary is never re-applied over .old.
+type updateState struct {
+	AppliedVersion string          `json:"applied_version,omitempty"`
+	PendingCheck   bool            `json:"pending_check,omitempty"`
+	Cooled         map[string]bool `json:"cooled,omitempty"`
+}
+
+func (d *Daemon) updateStatePath() string { return filepath.Join(d.home, "update-state.json") }
+
+func (d *Daemon) loadUpdateState() updateState {
+	var st updateState
+	if data, err := os.ReadFile(d.updateStatePath()); err == nil {
+		_ = json.Unmarshal(data, &st)
+	}
+	if st.Cooled == nil {
+		st.Cooled = map[string]bool{}
+	}
+	return st
+}
+
+func (d *Daemon) saveUpdateState(st updateState) {
+	data, _ := json.Marshal(st)
+	_ = os.WriteFile(d.updateStatePath(), data, 0o600)
+}
+
+// versionNewer compares dotted numeric versions (v prefix optional).
+// An unparseable running version (dev builds) accepts any manifest
+// version except an exact repeat.
+func versionNewer(candidate, current string) bool {
+	parse := func(v string) ([]int, bool) {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		parts := strings.Split(v, ".")
+		if len(parts) == 0 || len(parts) > 4 {
+			return nil, false
+		}
+		out := make([]int, len(parts))
+		for i, p := range parts {
+			n := 0
+			if p == "" {
+				return nil, false
+			}
+			for _, c := range p {
+				if c < '0' || c > '9' {
+					return nil, false
+				}
+				n = n*10 + int(c-'0')
+			}
+			out[i] = n
+		}
+		return out, true
+	}
+	cand, ok1 := parse(candidate)
+	cur, ok2 := parse(current)
+	if !ok1 {
+		return false
+	}
+	if !ok2 {
+		return candidate != current
+	}
+	for i := 0; i < len(cand) || i < len(cur); i++ {
+		var a, b int
+		if i < len(cand) {
+			a = cand[i]
+		}
+		if i < len(cur) {
+			b = cur[i]
+		}
+		if a != b {
+			return a > b
+		}
+	}
+	return false
+}
+
+// selfCheckAfterUpdate runs at daemon start: if the previous run
+// applied an update and this binary cannot load its identity, roll
+// back to .old, cool the bad version, and exit so the service layer
+// restarts the old binary. A healthy start clears the pending flag.
+func (d *Daemon) selfCheckAfterUpdate() {
+	st := d.loadUpdateState()
+	if !st.PendingCheck {
+		return
+	}
+	if _, err := d.store.Load(); err != nil && !os.IsNotExist(err) {
+		exe, _ := os.Executable()
+		d.log.Printf("musemesh: post-update self-check failed (%v), rolling back", err)
+		if rerr := RollbackUpdate(exe); rerr == nil {
+			st.Cooled[st.AppliedVersion] = true
+			st.PendingCheck = false
+			d.saveUpdateState(st)
+			os.Exit(1) // service/watchdog restarts the rolled-back binary
+		}
+		d.log.Printf("musemesh: rollback failed, staying on new binary")
+		return
+	}
+	st.PendingCheck = false
+	d.saveUpdateState(st)
+	d.log.Printf("musemesh: post-update self-check ok, now %s", Version)
 }

@@ -80,9 +80,22 @@ func (s *Server) requireAuth(next func(w http.ResponseWriter, r *http.Request, t
 			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
 			return
 		}
-		s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "ok")
+		// Polling endpoints (node claim/status/whoami) run every few
+		// seconds; auditing each success would bury real mesh audit
+		// entries. Failures above are still audited.
+		if !isPollPath(r.URL.Path) {
+			s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "ok")
+		}
 		next(w, r, tok)
 	}
+}
+
+func isPollPath(path string) bool {
+	switch path {
+	case "/api/v1/node/jobs/claim", "/api/v1/node/status", "/api/v1/whoami", "/api/v1/heartbeat":
+		return true
+	}
+	return false
 }
 
 // requireOp wraps a handler that needs a valid token with op
