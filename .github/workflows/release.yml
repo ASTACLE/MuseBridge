@@ -69,17 +69,25 @@ jobs:
         shell: pwsh
         run: ./scripts/build.ps1
 
-      # NSIS ships on the windows-latest image; install only if
-      # a future image drops it, so the release never silently
-      # falls back to zip-only.
+      # NSIS is not reliably on the windows-latest image and
+      # choco install failed on the v0.4.54 tag run, so fetch
+      # the pinned official portable zip and put it on PATH.
+      # The release must never silently fall back to zip-only.
       - name: ensure NSIS (installer compiler)
         shell: pwsh
         run: |
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
-            choco install nsis --no-progress -y
-            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed ($LASTEXITCODE)" }
+            $url = "https://sourceforge.net/projects/nsis/files/NSIS%203/3.10/nsis-3.10.zip/download"
+            Invoke-WebRequest -Uri $url -OutFile nsis.zip
+            Expand-Archive nsis.zip -DestinationPath nsis-portable -Force
+            $exe = Get-ChildItem nsis-portable -Recurse -Filter makensis.exe |
+              Select-Object -First 1
+            if (-not $exe) { throw "makensis.exe not found in NSIS portable zip" }
+            Add-Content $env:GITHUB_PATH $exe.DirectoryName
+            $env:PATH = "$($exe.DirectoryName);$env:PATH"
           }
           makensis /VERSION
+          if ($LASTEXITCODE -ne 0) { throw "makensis /VERSION failed ($LASTEXITCODE)" }
 
       - name: build Setup.exe installer
         shell: pwsh
