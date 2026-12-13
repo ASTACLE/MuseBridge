@@ -125,30 +125,17 @@ func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request)
 	if mode == "" {
 		mode = "name"
 	}
-	var results []files.SearchResult
-	switch mode {
-	case "name":
-		if req.Name == "" {
-			writeAPIError(w, http.StatusBadRequest, "name is required for name search")
-			return
-		}
-		results, err = files.SearchName(r.Context(), s.mcp, abs, req.Name, req.Extensions, offset+limit+1)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-	case "content":
-		if req.Name == "" {
-			writeAPIError(w, http.StatusBadRequest, "name (the content pattern) is required for content search")
-			return
-		}
-		results, err = files.SearchContent(r.Context(), s.mcp, abs, req.Name, offset+limit+1)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-	default:
+	if mode != "name" && mode != "content" {
 		writeAPIError(w, http.StatusBadRequest, "mode must be name or content")
+		return
+	}
+	if req.Name == "" {
+		writeAPIError(w, http.StatusBadRequest, "name is required for search")
+		return
+	}
+	results, truncated, err := s.runSearch(r.Context(), mode, abs, req, offset+limit+1)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
 	var page []files.SearchResult
@@ -164,9 +151,13 @@ func (s *Server) localFilesSearchHandler(w http.ResponseWriter, r *http.Request)
 	if page == nil {
 		page = []files.SearchResult{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"results": page, "cursor": nextCursor,
-	})
+	resp := map[string]any{"results": page, "cursor": nextCursor}
+	if truncated {
+		resp["cursor"] = ""
+		resp["truncated"] = true
+		resp["note"] = "search budget reached; results are partial, scope path to one project directory"
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // toolGroup sorts a 1MCP tool name into its backend group by prefix

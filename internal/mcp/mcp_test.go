@@ -1,8 +1,10 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestParseFileInfo(t *testing.T) {
@@ -53,5 +55,33 @@ func TestClassify(t *testing.T) {
 	}
 	if err := Classify(errors.New("something else")); errors.Is(err, ErrServiceDown) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrOutsideAllowed) {
 		t.Fatalf("generic error misclassified: %v", err)
+	}
+}
+
+func TestLowPriorityYieldsToWaiters(t *testing.T) {
+	// A search (low priority) must not take the serialized client
+	// while an interactive call is waiting; it proceeds once the
+	// waiter clears, and a cancelled search gives up immediately.
+	c := NewClient("http://127.0.0.1:1/mcp")
+	c.waiters.Store(1)
+	ctx, cancel := context.WithCancel(WithLowPriority(context.Background()))
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.callToolOnce(ctx, "x", nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("low-priority call did not yield, err=%v", err)
+	case <-time.After(120 * time.Millisecond):
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("cancelled low-priority call should error")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelled low-priority call did not return")
 	}
 }

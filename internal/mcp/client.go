@@ -19,8 +19,26 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// lowPriorityKey marks bulk background work (gateway-side search:
+// thousands of sequential calls on this one serialized client).
+// Low-priority calls yield while any interactive call is waiting for
+// the lock, so a long search cannot starve list/read/exec.
+type lowPriorityKey struct{}
+
+// WithLowPriority returns a context whose tool calls yield to
+// interactive calls waiting on the same client.
+func WithLowPriority(ctx context.Context) context.Context {
+	return context.WithValue(ctx, lowPriorityKey{}, true)
+}
+
+func isLowPriority(ctx context.Context) bool {
+	v, _ := ctx.Value(lowPriorityKey{}).(bool)
+	return v
+}
 
 // Client is a minimal MCP Streamable HTTP client for one 1MCP server.
 // Calls are serialized: 1MCP backends are single-threaded enough that
@@ -37,9 +55,12 @@ type Client struct {
 	rediscover func() string
 	http       *http.Client
 	mu         sync.Mutex
-	session    string
-	nextID     int
-	inited     bool
+	// waiters counts interactive calls blocked on mu; low-priority
+	// calls check it before taking the lock and yield while > 0.
+	waiters atomic.Int32
+	session string
+	nextID  int
+	inited  bool
 }
 
 // NewClient builds a client for the given 1MCP HTTP endpoint
@@ -367,6 +388,21 @@ func (c *Client) CallTool(ctx context.Context, name string, args map[string]any)
 }
 
 func (c *Client) callToolOnce(ctx context.Context, name string, args map[string]any) (string, error) {
+	if isLowPriority(ctx) {
+		// Yield the serialized client to interactive callers:
+		// search issues thousands of calls back to back and would
+		// otherwise keep re-taking the lock ahead of them.
+		for c.waiters.Load() > 0 {
+			select {
+			case <-ctx.Done():
+				return "", ctx.Err()
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+	} else {
+		c.waiters.Add(1)
+		defer c.waiters.Add(-1)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	r, err := c.post(ctx, "tools/call", map[string]any{

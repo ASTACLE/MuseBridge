@@ -1,6 +1,8 @@
 package files
 
 import (
+	"context"
+	"errors"
 	"testing"
 	"unicode/utf8"
 )
@@ -108,5 +110,20 @@ func TestSplitRunes(t *testing.T) {
 func TestVersion(t *testing.T) {
 	if Version([]byte("abc")) != "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" {
 		t.Fatal("SHA-256 mismatch for 'abc'")
+	}
+}
+
+func TestSearchCancelledIsIncomplete(t *testing.T) {
+	// A cancelled search stops at once and reports incomplete
+	// instead of walking the whole tree with failing calls.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := SearchName(ctx, nil, "D:\\nowhere", "x", nil, 10)
+	if !errors.Is(err, ErrSearchIncomplete) {
+		t.Fatalf("SearchName cancelled err=%v, want ErrSearchIncomplete", err)
+	}
+	_, err = SearchContent(ctx, nil, "D:\\nowhere", "x", 10)
+	if !errors.Is(err, ErrSearchIncomplete) {
+		t.Fatalf("SearchContent cancelled err=%v, want ErrSearchIncomplete", err)
 	}
 }

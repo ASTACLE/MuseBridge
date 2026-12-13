@@ -224,6 +224,12 @@ type SearchResult struct {
 	ModTime string `json:"mtime,omitempty"`
 }
 
+// ErrSearchIncomplete marks a search cut short by its context
+// (budget timeout or caller gone): the returned results are the
+// partial hits found so far, not a complete scan. Callers must
+// surface that instead of presenting them as complete.
+var ErrSearchIncomplete = errors.New("search incomplete")
+
 // SearchName finds files and directories by name under absPath.
 // It walks the tree gateway-side instead of files_1mcp_search_files:
 // that tool stops after visiting 100,000 entries under the whole
@@ -233,6 +239,7 @@ type SearchResult struct {
 // name) or a glob ("*.go", "**/*.go", matched against the name or
 // the path relative to absPath).
 func SearchName(ctx context.Context, c *mcp.Client, absPath, fragment string, extensions []string, limit int) ([]SearchResult, error) {
+	ctx = mcp.WithLowPriority(ctx)
 	var out []SearchResult
 	err := walkTree(ctx, c, absPath, "", 0, func(rel, path string, isDir bool) bool {
 		if !matchName(rel, fragment) {
@@ -254,9 +261,14 @@ func SearchName(ctx context.Context, c *mcp.Client, absPath, fragment string, ex
 		return len(out) < limit
 	})
 	if err != nil && !errors.Is(err, errStop) {
+		if ctx.Err() != nil {
+			return out, fmt.Errorf("%w: %w", ErrSearchIncomplete, ctx.Err())
+		}
 		return nil, err
 	}
-	fillSizes(ctx, c, out)
+	if ctx.Err() == nil {
+		fillSizes(ctx, c, out)
+	}
 	return out, nil
 }
 
@@ -308,6 +320,7 @@ func baseName(p string) string {
 // should scope absPath to one project directory: a whole-root content
 // search measured over 16 minutes without finishing on 2026-12-08.
 func SearchContent(ctx context.Context, c *mcp.Client, absPath, pattern string, limit int) ([]SearchResult, error) {
+	ctx = mcp.WithLowPriority(ctx)
 	needle := strings.ToLower(pattern)
 	var out []SearchResult
 	var fatalErr error
@@ -360,6 +373,9 @@ func SearchContent(ctx context.Context, c *mcp.Client, absPath, pattern string, 
 		return nil, fatalErr
 	}
 	if err != nil && !errors.Is(err, errStop) {
+		if ctx.Err() != nil {
+			return out, fmt.Errorf("%w: %w", ErrSearchIncomplete, ctx.Err())
+		}
 		return nil, err
 	}
 	return out, nil
@@ -387,11 +403,21 @@ var errStop = fmt.Errorf("walk stopped")
 // backend already refuses to follow links out of the allowed
 // directory).
 func walkTree(ctx context.Context, c *mcp.Client, absPath, prefix string, depth int, fn func(rel, path string, isDir bool) bool) error {
+	// A cancelled/timed-out search stops now. Without this check the
+	// walk kept recursing the whole tree after cancellation (every
+	// list failing fast and being skipped), still flooding the
+	// serialized MCP client long after the caller gave up.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if depth > 32 {
 		return nil
 	}
 	res, err := ListDir(ctx, c, absPath, false)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		// A dead files backend must abort the search: silently
 		// returning the partial results would present them as
 		// complete. Any other list failure just skips that subtree.
@@ -404,6 +430,9 @@ func walkTree(ctx context.Context, c *mcp.Client, absPath, prefix string, depth 
 		return nil
 	}
 	for _, e := range res.Entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		child := joinAbs(absPath, e.Name)
 		rel := prefix + e.Name
 		if e.Type == "dir" {

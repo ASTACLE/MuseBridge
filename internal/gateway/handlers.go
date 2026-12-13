@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -237,6 +238,31 @@ type searchRequest struct {
 	Mode       string   `json:"mode"`
 }
 
+// searchBudget bounds one gateway-side search. A whole-root content
+// search measured over 16 minutes (2026-12-08); unbounded, it held
+// the serialized MCP client the whole time and its response died on
+// the 120s write timeout anyway. On budget expiry the partial hits
+// come back with truncated=true instead of nothing.
+const searchBudget = 100 * time.Second
+
+// runSearch executes one name/content search under the budget.
+// truncated reports a partial scan (budget or caller cancellation);
+// err is a real failure with no usable results.
+func (s *Server) runSearch(ctx context.Context, mode, abs string, req searchRequest, want int) (results []files.SearchResult, truncated bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, searchBudget)
+	defer cancel()
+	switch mode {
+	case "name":
+		results, err = files.SearchName(ctx, s.mcp, abs, req.Name, req.Extensions, want)
+	case "content":
+		results, err = files.SearchContent(ctx, s.mcp, abs, req.Name, want)
+	}
+	if errors.Is(err, files.ErrSearchIncomplete) {
+		return results, true, nil
+	}
+	return results, false, err
+}
+
 func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -273,33 +299,19 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	if mode == "" {
 		mode = "name"
 	}
-	start := time.Now()
-	var results []files.SearchResult
-	var err error
-	switch mode {
-	case "name":
-		if req.Name == "" {
-			writeAPIError(w, http.StatusBadRequest, "name is required for name search")
-			return
-		}
-		// Ask for one page past the cursor so the next cursor is known.
-		results, err = files.SearchName(r.Context(), s.mcp, abs, req.Name, req.Extensions, offset+limit+1)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-	case "content":
-		if req.Name == "" {
-			writeAPIError(w, http.StatusBadRequest, "name (the content pattern) is required for content search")
-			return
-		}
-		results, err = files.SearchContent(r.Context(), s.mcp, abs, req.Name, offset+limit+1)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-	default:
+	if mode != "name" && mode != "content" {
 		writeAPIError(w, http.StatusBadRequest, "mode must be name or content")
+		return
+	}
+	if req.Name == "" {
+		writeAPIError(w, http.StatusBadRequest, "name is required for search")
+		return
+	}
+	start := time.Now()
+	// Ask for one page past the cursor so the next cursor is known.
+	results, truncated, err := s.runSearch(r.Context(), mode, abs, req, offset+limit+1)
+	if err != nil {
+		writeError(w, err)
 		return
 	}
 	var page []files.SearchResult
@@ -316,9 +328,13 @@ func (s *Server) searchHandler(w http.ResponseWriter, r *http.Request, tok *toke
 		page = []files.SearchResult{}
 	}
 	s.recordCallTask(tok, taskIDFrom(r), "search", req.Path+" "+req.Name, start, 0, 0, 0, "ok", "")
-	writeJSON(w, http.StatusOK, map[string]any{
-		"results": page, "cursor": nextCursor,
-	})
+	resp := map[string]any{"results": page, "cursor": nextCursor}
+	if truncated {
+		resp["cursor"] = ""
+		resp["truncated"] = true
+		resp["note"] = "search budget reached; results are partial, scope path to one project directory"
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // writeError maps a failure to the design doc section 2 status codes:
