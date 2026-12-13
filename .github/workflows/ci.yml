@@ -70,6 +70,7 @@ jobs:
       - name: go test (windows full gate)
         shell: bash
         run: |
+          set +e
           go test -shuffle=on ./... 2>&1 | tee test.log
           code=${PIPESTATUS[0]}
           if [ "$code" -ne 0 ]; then
