@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CheckIcon, ChevronDownIcon,
+import { ArrowDownIcon, CheckIcon, ChevronDownIcon,
   ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon } from "lucide-react";
 import type { ActivityEvent, TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
@@ -8,7 +8,7 @@ import { blockedText, buildStream, Changes, elapsed, GroupLine } from "@/compone
 import { lastActionText, silenceState, silentWord, stallFeedbackText, TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { useStatus } from "@/lib/status";
-import { ControlBar } from "@/components/task-controls";
+import { ControlBar, FLOAT_ROUND_BTN } from "@/components/task-controls";
 import { Button } from "@/components/ui/button";
 
 export { useNow } from "@/components/task-stream";
@@ -50,15 +50,14 @@ export function TaskCard({
   const [showJump, setShowJump] = useState(false);
   const [unseen, setUnseen] = useState(0);
   /* Floating control pill: resident (2026-12-13 Xiaowen: no
-   * scroll-down-to-reveal). The EXPANDED capsule is centered;
-   * on narrow screens it folds to a three-dot round button at
-   * the bottom, right of center — exactly where the expanded
-   * capsule's right end (the anchor) sits, NOT the screen's
-   * bottom-right corner. The three dots never move: tapping
-   * grows the capsule leftward from that fixed anchor until
-   * the whole capsule is centered; interacting anywhere else
-   * folds it back onto the same anchor spot. Wide screens
-   * always show the full centered pill. */
+   * scroll-down-to-reveal). The three-dot anchor is pinned to
+   * the panel bottom-right corner (12px margins); on narrow
+   * screens it folds to that 44px round button, tapping grows
+   * the capsule leftward from the anchor (right edge fixed,
+   * never centered — centering floated the folded dot
+   * right-of-center and was rejected on device). The three
+   * dots never move between states; interacting anywhere else
+   * folds it back. Wide screens always show the full pill. */
   const [isNarrow, setIsNarrow] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
   );
@@ -407,7 +406,7 @@ export function TaskCard({
           {/* Spacer so the last stream items can scroll clear of
               the floating pill and the jump button instead of
               hiding behind them: 112px >= jump top offset
-              (bottom-16 + 44px button) asserted in geometry. */}
+              (68px bottom + 44px button) asserted in geometry. */}
           <div data-mb-stream-spacer="" className="h-28" />
           </div>
           {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
@@ -415,7 +414,15 @@ export function TaskCard({
               the last lines of text. Absolute over the stream's
               bottom right, above the pill; the spacer above
               guarantees the stream end can scroll clear of it. */}
-          {showJump && <Button variant="outline" size="sm" onClick={jumpBottom} className="absolute right-3 bottom-16 z-20 rounded-full bg-background text-xs shadow-float">{unseen > 0 ? `有 ${unseen} 条新动态 · 回到底部 ↓` : "回到底部 ↓"}</Button>}
+          {showJump && (
+            <Button type="button" variant="ghost" data-mb-jump-bottom="" onClick={jumpBottom}
+              aria-label={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
+              title={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
+              className={`${FLOAT_ROUND_BTN} absolute right-3 bottom-17 z-20 p-0`}>
+              <ArrowDownIcon className="size-5" />
+              {unseen > 0 && <span data-mb-jump-dot="" className="absolute top-0 right-0 size-2.5 rounded-full bg-ok ring-2 ring-card" />}
+            </Button>
+          )}
           {finished ? null : (
             <div
               data-mb-control-pill={pillCollapsed ? "round" : "visible"}

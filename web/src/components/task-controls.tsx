@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
-  PauseIcon, PlayIcon, PlusIcon, SquareIcon, TimerIcon,
+  MessageSquarePlusIcon, PauseIcon, PlayIcon, PlusIcon, SendIcon, SquareIcon, TimerIcon,
 } from "lucide-react";
 import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -14,13 +14,13 @@ import { Switch } from "@/components/ui/switch";
 
 /* Bottom control capsule, B design (user-selected, anchor
  * corrected 2026-12-13 after real-device feedback):
- * icon-only h-9 pill (same height as the top task tab) holding
+ * icon-only h-11 pill holding
  * status dot + elapsed clock, pause/play as a bare icon, stop
  * as a solid bridge-blue round button with a white square, and
  * the three-dot anchor. The anchor is ONE element pinned to the
  * panel's bottom-right corner (12px from the right edge, 12px
  * above the panel bottom where the nav bar begins); it never
- * moves between folded and expanded. Folded it is the 36px
+ * moves between folded and expanded. Folded it is the 44px
  * white round button in the corner with the status dot at its
  * top-right; tapping grows the capsule LEFTWARD from the corner
  * (right edge fixed), so the expanded capsule ends at the
@@ -29,6 +29,13 @@ import { Switch } from "@/components/ui/switch";
  * rejected on device. Folded tap = expand; expanded tap =
  * overflow menu (auto-approve / workspace); folding is
  * tap-elsewhere / scroll (batch 2 timing, in task-card). */
+/* Shared floating round-button language: the three-dot anchor
+ * and the jump-to-bottom arrow are the same 44px white circle
+ * (border + float shadow), so they read as one control family
+ * stacked in the bottom-right corner. */
+export const FLOAT_ROUND_BTN =
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-float transition hover:text-foreground active:scale-95";
+
 function clockElapsed(task: TaskInfo, toMs: number): string {
   const sec = Math.floor(elapsedMs(task, toMs) / 1000);
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
@@ -38,7 +45,7 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
 
 export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { task: TaskInfo; collapsed?: boolean; areaW?: number; onExpand?: () => void }) {
   // Morph measurement: the shell animates its width between the
-  // 36px round button and its natural width, right edge pinned
+  // 44px round button and its natural width, right edge pinned
   // 12px from the panel's right edge in both states, so growth
   // is purely leftward from the corner anchor and the anchor
   // never moves. Expanded width is capped to the area minus
@@ -73,6 +80,7 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState(false);
+  const [draft, setDraft] = useState("");
   const [wsOpen, setWsOpen] = useState(false);
   const [auto, setAuto] = useState<boolean | null>(null);
   const [roots, setRoots] = useState<string[] | null>(null);
@@ -117,6 +125,17 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
     catch (err) { flash(err instanceof Error ? err.message : "操作失败"); }
     finally { setBusy(false); }
   };
+  const sendCorrection = async () => {
+    const text = draft.trim();
+    if (!text || busy) return;
+    setBusy(true); setMsg("");
+    try {
+      await controlTask(task.id, "directive", text);
+      setDraft("");
+      flash("纠偏已排队，它下次汇报或调用工具时强制送达");
+    } catch (err) { flash(err instanceof Error ? err.message : "纠偏发送失败，草稿还在"); }
+    finally { setBusy(false); }
+  };
   const toggleAuto = async () => {
     if (auto === null) return;
     const next = !auto;
@@ -159,7 +178,13 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   // margin) folded or expanded, so the three dots never jump
   // and never float mid-panel. The menu opens above the
   // capsule, right-aligned to the same corner.
-  const expandedW = Math.min(naturalW || 36, Math.max(36, areaW - 24));
+  const expandedW = Math.min(naturalW || 44, Math.max(44, areaW - 24));
+  // Correction field width: shrunk 76 (icon+纠偏), grows with
+  // text (~14px/char), capped so the whole capsule fits the
+  // area (other capsule parts ~196px); overflow scrolls inside
+  // the input. Send button adds its slot when text exists.
+  const correctMax = Math.max(76, Math.min(260, areaW > 0 ? areaW - 24 - 196 : 260));
+  const correctW = Math.min(correctMax, 76 + draft.length * 14 + (draft.trim() ? 32 : 0));
   const shellRight = 12;
   const centerX = areaW > 0 ? areaW - 12 - expandedW / 2 : 0;
   const menuLeft = areaW > 0 ? Math.max(8, areaW - 12 - 256) : 8;
@@ -228,23 +253,43 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
       )}
       <div
         data-mb-pill-shell=""
-        style={{ width: collapsed ? 36 : expandedW, right: shellRight }}
+        style={{ width: collapsed ? 44 : expandedW, right: shellRight }}
         className="drop-shadow-float pointer-events-auto absolute bottom-0 h-11 overflow-hidden transition-[width] duration-200 motion-reduce:transition-none"
       >
-        <div data-mb-pill-row="" className="absolute right-0 bottom-0 h-9 w-full rounded-full bg-secondary" />
+        <div data-mb-pill-row="" className="absolute right-0 bottom-0 h-11 w-full rounded-full bg-secondary" />
         <div
           ref={contentRef}
           aria-hidden={collapsed || undefined}
           inert={collapsed}
-          style={{ paddingRight: 40 }}
+          style={{ paddingRight: 48 }}
           className={cn(
-            "absolute right-0 bottom-0 flex h-9 w-max items-center gap-1 pl-3 transition-opacity duration-200 motion-reduce:transition-none",
+            "absolute right-0 bottom-0 flex h-11 w-max items-center gap-1 pl-3 transition-opacity duration-200 motion-reduce:transition-none",
             collapsed ? "pointer-events-none opacity-0" : "opacity-100",
           )}
         >
           <span className="flex items-center gap-2" title={`${statusWord} ${clock}`} aria-label={`${statusWord}，已用时 ${clock}`}>
             <StatusDot status={task.status} />
             <span className="text-sm font-medium whitespace-nowrap tabular-nums">{clock}</span>
+          </span>
+          {/* Inline correction field (user-finalized): shrunk to
+              icon+纠偏 between clock and pause; typing widens it
+              and the capsule grows leftward, anchor fixed. Send
+              appears only with text; draft survives folding. */}
+          <span data-mb-correct-field="" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-background/70 pr-1 pl-3"
+            style={{ width: correctW }}>
+            <MessageSquarePlusIcon className="size-4 shrink-0 text-muted-foreground" />
+            <input data-mb-correct-input="" value={draft} disabled={busy}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void sendCorrection(); }}
+              placeholder="纠偏" aria-label="纠偏指令" title="纠偏：给它发一条指令，发送后进反馈流"
+              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
+            {draft.trim() && (
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCorrection()}
+                aria-label="发送纠偏" title="发送纠偏"
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary p-0 text-primary-foreground transition hover:bg-primary/90 hover:text-primary-foreground active:scale-95 disabled:opacity-50">
+                <SendIcon className="size-3.5" />
+              </Button>
+            )}
           </span>
           {waiting && !task.waiting_auto_at ? (
             <button type="button" disabled={busy} onClick={() => void act("approve-waiting")}
@@ -285,8 +330,8 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
         }}
         style={{ right: 12 }}
         className={cn(
-          "mb-hit pointer-events-auto absolute bottom-0 z-30 size-9 shrink-0 rounded-full p-0 transition-colors active:scale-95",
-          collapsed && "border bg-card shadow-float hover:bg-card",
+          "mb-hit pointer-events-auto absolute bottom-0 z-30 shrink-0 p-0 transition-colors",
+          collapsed ? FLOAT_ROUND_BTN : "size-11 rounded-full active:scale-95",
           menuOpen && "bg-muted text-foreground",
         )}
       >

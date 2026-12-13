@@ -410,9 +410,9 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
   else console.log("geometry OK stall-banner (已向 Muse 反馈 2 次)");
 }
 // ---------- floating control pill resident / round ----------
-// Wide: full pill resident. Narrow: shrinks to a 36px round
-// button at the bottom right (same size as the top task
-// balls); tapping expands the full pill, collapse returns.
+// Wide: full pill resident. Narrow: shrinks to a 44px round
+// button at the bottom right (same size as jump-to-bottom);
+// tapping expands the full pill, collapse returns.
 await page("Page.navigate", { url: `${origin}/?v=pill#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const pillState = () => evalJson(`(() => {
@@ -441,7 +441,7 @@ const pillState = () => evalJson(`(() => {
     rowH: Math.round(rr.height),
     anchorCenterX: Math.round(ar.left + ar.width / 2),
     anchorCenterY: Math.round(ar.top + ar.height / 2),
-    anchorBottom: Math.round(ar.bottom), anchorW: Math.round(ar.width),
+    anchorBottom: Math.round(ar.bottom), anchorW: Math.round(ar.width), anchorH: Math.round(ar.height),
     anchorHit: hit(anchor), pauseHit: hit(byLabel("暂停")), stopHit: hit(stop),
     stopBg: stop ? getComputedStyle(stop).backgroundColor : "",
     primaryBg: (() => { const d = document.createElement("div"); d.style.background = "var(--primary)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
@@ -515,7 +515,7 @@ if (!pill0 || pill0.state !== "round" ||
     pill1.pauseHit < 44 || pill1.stopHit < 44 ||
     pill0.shadow === "none" || pill0.shadow === "" ||
     pill1.shadow === "none" || pill1.shadow === "" ||
-    pill1.rowH !== 36 || pill1.rowH !== pill1.tabHeight ||
+    pill1.rowH !== 44 ||
     pill1.radius !== pill1.tabRadius || pill1.bg !== pill1.tabBg ||
     pill1.stopBg !== pill1.primaryBg ||
     /暂停|停止|运行中/.test(pill1.text) ||
@@ -527,8 +527,8 @@ if (!pill0 || pill0.state !== "round" ||
     !pillScroll || pillScroll.state !== "round" ||
     pillScroll.anchorCenterX !== pill1.anchorCenterX ||
     pill0.shellH !== 44 || pill1.shellH !== 44 ||
-    pill0.shellWidth !== 36 || pill1.shellWidth <= 36 ||
-    pill0.anchorW !== 36 ||
+    pill0.shellWidth !== 44 || pill1.shellWidth <= 44 ||
+    pill0.anchorW !== 44 || pill0.anchorH !== 44 || pill1.anchorW !== 44 || pill1.anchorH !== 44 ||
     !(pill1.transition.includes("width") || pill1.transition === "all")) {
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pillDown, pill4, pillScroll })}`);
@@ -562,6 +562,50 @@ if (!menuText.includes("自动审批") || !menuText.includes("工作区：") ||
 } else {
   console.log("geometry OK tasks-pill-menu (auto-approve + workspace in pill overflow)");
 }
+// ---------- inline correction field in expanded capsule ----------
+await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await page("Page.navigate", { url: `${origin}/?v=correct#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const correctBefore = await pillState();
+await evalJson(`(() => { document.querySelector("[data-mb-pill-anchor]")?.click(); })()`);
+await new Promise((r) => setTimeout(r, 500));
+const correctShrunk = await evalJson(`(() => {
+  const f = document.querySelector("[data-mb-correct-field]");
+  const shell = document.querySelector("[data-mb-pill-shell]");
+  const anchor = document.querySelector("[data-mb-pill-anchor]");
+  if (!f || !shell || !anchor) return null;
+  const fr = f.getBoundingClientRect(), sr = shell.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  return { fieldW: Math.round(fr.width), shellW: Math.round(sr.width), shellLeft: Math.round(sr.left),
+    anchorCenterX: Math.round(ar.left + ar.width / 2), anchorCenterY: Math.round(ar.top + ar.height / 2),
+    sendShown: !![...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "发送纠偏") };
+})()`);
+await shot("tasks-narrow-correction-shrunk.png");
+await evalJson(`(() => {
+  const input = document.querySelector("[data-mb-correct-input]");
+  const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  setter.call(input, "先停下改方向不要继续堆功能");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+})()`);
+await new Promise((r) => setTimeout(r, 500));
+const correctGrown = await evalJson(`(() => {
+  const f = document.querySelector("[data-mb-correct-field]");
+  const shell = document.querySelector("[data-mb-pill-shell]");
+  const anchor = document.querySelector("[data-mb-pill-anchor]");
+  if (!f || !shell || !anchor) return null;
+  const fr = f.getBoundingClientRect(), sr = shell.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  return { fieldW: Math.round(fr.width), shellW: Math.round(sr.width), shellLeft: Math.round(sr.left), shellRight: Math.round(sr.right),
+    anchorCenterX: Math.round(ar.left + ar.width / 2), anchorCenterY: Math.round(ar.top + ar.height / 2),
+    sendShown: !![...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "发送纠偏") };
+})()`);
+await shot("tasks-narrow-correction-grown.png");
+if (!correctShrunk || !correctGrown || correctShrunk.sendShown || !correctGrown.sendShown ||
+    correctGrown.fieldW <= correctShrunk.fieldW || correctGrown.shellW <= correctShrunk.shellW ||
+    correctGrown.shellLeft < 12 || correctGrown.shellRight > 390 ||
+    correctShrunk.anchorCenterX !== correctBefore.anchorCenterX ||
+    correctGrown.anchorCenterX !== correctBefore.anchorCenterX ||
+    correctGrown.anchorCenterY !== correctBefore.anchorCenterY) {
+  failures++; console.log(`geometry FAIL correction-field: ${JSON.stringify({ correctBefore, correctShrunk, correctGrown })}`);
+} else console.log(`geometry OK correction-field (shrunk ${correctShrunk.fieldW}px -> grown ${correctGrown.fieldW}px, shell ${correctShrunk.shellW}->${correctGrown.shellW} leftward, anchor fixed, send appears with text)`);
 // ---------- jump-to-bottom must not cover stream end ----------
 // Narrow, long stream scrolled up: button appears above the
 // pill, and the stream spacer lets the last item scroll clear
@@ -580,14 +624,19 @@ await evalJson(`(() => {
 })()`);
 await new Promise((r) => setTimeout(r, 600));
 const jump = await evalJson(`(() => {
-  const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("回到底部"));
+  const btn = document.querySelector("[data-mb-jump-bottom]");
   const pill = document.querySelector("[data-mb-control-pill]");
   const spacer = document.querySelector("[data-mb-stream-spacer]");
   if (!btn || !pill || !spacer) return null;
   const br = btn.getBoundingClientRect(), pr = pill.getBoundingClientRect();
   const area = pill.parentElement.getBoundingClientRect();
+  const anchor = document.querySelector("[data-mb-pill-anchor]");
+  const ar = anchor ? anchor.getBoundingClientRect() : null;
   return {
-    btnH: Math.round(br.height),
+    btnH: Math.round(br.height), btnW: Math.round(br.width),
+    btnText: btn.textContent.trim(),
+    anchorW: ar ? Math.round(ar.width) : 0, anchorH: ar ? Math.round(ar.height) : 0,
+    gapAboveAnchor: ar ? Math.round(ar.top - br.bottom) : -1,
     overlapsPill: br.bottom > pr.top + 1 && br.top < pr.bottom - 1 && br.right > pr.left + 1 && br.left < pr.right - 1,
     spacerH: spacer.getBoundingClientRect().height,
     clearNeeded: area.bottom - br.top,
@@ -596,10 +645,10 @@ const jump = await evalJson(`(() => {
 await shot("tasks-narrow-jump.png");
 await evalJson(`(() => { const pill = document.querySelector("[data-mb-control-pill]"); const stream = pill.parentElement.querySelector(":scope > div"); stream.scrollTop = stream.scrollHeight; stream.dispatchEvent(new Event("scroll")); })()`);
 await new Promise((r) => setTimeout(r, 600));
-const jumpGone = await evalJson(`![...document.querySelectorAll("button")].some((b) => b.textContent.includes("回到底部"))`);
-if (!jump || jump.btnH < 44 || jump.overlapsPill || jump.spacerH < jump.clearNeeded || !jumpGone) {
+const jumpGone = await evalJson(`!document.querySelector("[data-mb-jump-bottom]")`);
+if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.anchorW !== 44 || jump.anchorH !== 44 || jump.gapAboveAnchor !== 12 || jump.overlapsPill || jump.spacerH < jump.clearNeeded || !jumpGone) {
   failures++; console.log(`geometry FAIL jump-bottom: ${JSON.stringify({ jump, jumpGone })}`);
-} else console.log(`geometry OK jump-bottom (44px, clear of pill, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
+} else console.log(`geometry OK jump-bottom (44px arrow circle = anchor size, 12px gap, no text, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.
