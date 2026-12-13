@@ -618,17 +618,18 @@ const narrowChrome = await evalJson(`(() => {
   return { hasStatusBar: !!document.querySelector(".mb-statusbar"),
     connBtns: [...header.querySelectorAll("button")].filter((b) => /1MCP|EasyTier/.test(b.getAttribute("aria-label") || "")).length,
     connLabelsVisible: labels.filter((l) => getComputedStyle(l).display !== "none").length,
+    connLeftOfLogs: (() => { const conn=[...header.querySelectorAll("button")].filter((b)=>/1MCP|EasyTier/.test(b.getAttribute("aria-label")||"")); const logs=[...header.querySelectorAll("button")].find((b)=>b.getAttribute("aria-label")==="日志"); return !!logs && conn.length===2 && Math.max(...conn.map((b)=>b.getBoundingClientRect().right)) <= logs.getBoundingClientRect().left + 1; })(),
     itemTexts: items.map((b) => b.textContent.trim()),
     iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
     pillW: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().width || 0),
     pillH: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().height || 0) };
 })()`);
 await shot("tasks-narrow-topconn-nav.png");
-if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 ||
+if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
     narrowChrome.iconW !== 24 || narrowChrome.pillH !== 32) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label, bottom nav icon-only 24px pill ${narrowChrome.pillW}x32)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav icon-only 24px pill ${narrowChrome.pillW}x32)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.

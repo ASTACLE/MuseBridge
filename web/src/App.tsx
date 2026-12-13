@@ -258,6 +258,7 @@ function Shell() {
           ) : null}
         </div>
         <div className="app-no-drag flex items-center gap-1 pr-2 pl-1">
+          <TopConnIndicators onNavigate={goPage} />
           <div className="mb-top-actions items-center gap-1">
           {NAV_TOP.map((item) => {
             const Icon = item.icon;
@@ -269,7 +270,6 @@ function Shell() {
             );
           })}
           </div>
-          <TopConnIndicators onNavigate={goPage} />
           <ThemeToggle />
         </div>
         <WindowControls />
