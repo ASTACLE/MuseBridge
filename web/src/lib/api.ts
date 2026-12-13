@@ -32,6 +32,10 @@ const inflight = new Map<string, Promise<unknown>>();
  * - a per-path generation stops a slow background refresh from
  *   overwriting data a fresh fetch already landed. */
 export const CACHE_UPDATED_EVENT = "mb-cache-updated";
+/* Background revalidation failed behind a stale cache paint: pages
+ * showing that copy must mark it stale instead of presenting it as
+ * current. Detail: { path, error }. */
+export const CACHE_ERROR_EVENT = "mb-cache-error";
 const cacheGen = new Map<string, number>();
 
 function writeCache(path: string, data: unknown, notify: boolean) {
@@ -56,12 +60,25 @@ export async function cachedJson<T = unknown>(
         const gen = cacheGen.get(path) ?? 0;
         void fetch(path)
           .then(async (r) => {
-            if (!r.ok) return; // never cache an error body
+            if (!r.ok) {
+              // Never cache an error body, but do tell the page its
+              // stale copy could not be refreshed.
+              if ((cacheGen.get(path) ?? 0) === gen && typeof window !== "undefined")
+                window.dispatchEvent(new CustomEvent(CACHE_ERROR_EVENT, {
+                  detail: { path, error: await errorMessage(r) },
+                }));
+              return;
+            }
             const d: unknown = await r.json();
             if ((cacheGen.get(path) ?? 0) !== gen) return; // fresher data won
             writeCache(path, d, true);
           })
-          .catch(() => {});
+          .catch((e: unknown) => {
+            if ((cacheGen.get(path) ?? 0) === gen && typeof window !== "undefined")
+              window.dispatchEvent(new CustomEvent(CACHE_ERROR_EVENT, {
+                detail: { path, error: e instanceof Error ? e.message : String(e) },
+              }));
+          });
         return JSON.parse(c) as T;
       }
     } catch { /* cache unavailable */ }
@@ -94,6 +111,14 @@ export async function postJson<T = Record<string, any>>(path: string, body?: unk
   });
   if (!res.ok) throw new Error(await errorMessage(res));
   return res.json().catch(() => ({})) as Promise<T>;
+}
+
+/* getJson is THE way pages GET /local/v1/*: throws on !ok with the
+ * backend's human message. Raw fetch().then(r => r.json()) parsed
+ * error bodies as if they were data (settings silently became
+ * empty/off), which is how failures masqueraded as empty states. */
+export async function getJson<T = unknown>(path: string): Promise<T> {
+  return (await localJson(path)) as T;
 }
 
 async function localJson(path: string, init?: RequestInit): Promise<unknown> {

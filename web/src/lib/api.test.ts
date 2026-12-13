@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CACHE_UPDATED_EVENT, cachedJson } from "./api";
+import { CACHE_ERROR_EVENT, CACHE_UPDATED_EVENT, cachedJson } from "./api";
 
 const PATH = "/local/v1/market";
 const KEY = "mb-cache:" + PATH;
@@ -31,19 +31,24 @@ describe("cachedJson", () => {
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
 
-  it("background revalidate does not overwrite cache with an error body, and does not notify", async () => {
+  it("background revalidate does not overwrite cache with an error body, notifies stale not updated", async () => {
     sessionStorage.setItem(KEY, JSON.stringify({ v: 1 }));
     vi.stubGlobal("fetch", vi.fn(async () => jsonRes({ error: "boom" }, false)));
     const seen: unknown[] = [];
+    const errors: unknown[] = [];
     const on = (e: Event) => seen.push((e as CustomEvent).detail);
+    const onErr = (e: Event) => errors.push((e as CustomEvent).detail);
     window.addEventListener(CACHE_UPDATED_EVENT, on);
+    window.addEventListener(CACHE_ERROR_EVENT, onErr);
     try {
       await expect(cachedJson(PATH)).resolves.toEqual({ v: 1 });
       await flush();
       expect(JSON.parse(sessionStorage.getItem(KEY)!)).toEqual({ v: 1 });
       expect(seen).toEqual([]);
+      expect(errors).toEqual([{ path: PATH, error: "boom" }]);
     } finally {
       window.removeEventListener(CACHE_UPDATED_EVENT, on);
+      window.removeEventListener(CACHE_ERROR_EVENT, onErr);
     }
   });
 

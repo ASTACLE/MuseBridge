@@ -130,7 +130,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             <span
               className={
                 opts?.destructive
-                  ? "flex size-9 shrink-0 items-center justify-center rounded-full bg-destructive/10 text-destructive"
+                  ? "flex size-9 shrink-0 items-center justify-center rounded-full bg-bad-bg text-bad-foreground"
                   : "flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
               }
             >

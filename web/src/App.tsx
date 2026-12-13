@@ -101,7 +101,7 @@ function WindowControls() {
         <SquareIcon className="size-3.5" />
       </button>
       <button
-        className="app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-window-close hover:text-primary-foreground"
+        className="app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-window-close hover:text-window-close-foreground"
         title="关闭（收进托盘）"
         aria-label="关闭（收进托盘）"
         onClick={() => win.close()}
@@ -146,7 +146,7 @@ function NavButton({
       {iconOnly ? <span className="text-xs leading-none">{item.label}</span> : item.label}
       {showBadge && (
         <span className={cn(
-          "flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-primary-foreground",
+          "flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-destructive-foreground",
           iconOnly ? "absolute top-0 right-0 h-4 min-w-4 px-1" : "ml-auto",
         )}>
           {badge > 99 ? "99+" : badge}
@@ -157,7 +157,7 @@ function NavButton({
 }
 
 function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
-  const { connection, activity, stale } = useStatus();
+  const { connection, activity, stale, connectionError } = useStatus();
   const report = activity?.reports[0];
   const runningTasks = (activity?.tasks ?? []).filter((t) => t.status === "running");
   const mcp = connection?.mcp;
@@ -170,14 +170,16 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
             !connection ? "bg-muted-foreground/40" : stale ? "bg-warn" : "bg-ok",
           )}
         />
-        {!connection ? "连接中…" : stale ? "状态可能已过期" : "已连接"}
+        {!connection ? (connectionError ? "状态读取失败" : "连接中…") : stale ? "状态可能已过期" : "已连接"}
       </span>
       <button
         className="flex items-center gap-2 transition-colors hover:text-foreground"
         onClick={() => onNavigate("tools")}
       >
-        <span className={cn("size-2 rounded-full", mcp?.reachable ? "bg-ok" : "bg-bad")} />
-        {mcp?.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
+        <span className={cn("size-2 rounded-full", !mcp ? "bg-muted-foreground/40" : mcp.reachable ? "bg-ok" : "bg-bad")} />
+        {!mcp
+          ? connectionError ? "1MCP 状态读取失败" : "1MCP 检查中…"
+          : mcp.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
       </button>
       <button
         className="hidden min-w-0 items-center gap-2 transition-colors hover:text-foreground sm:flex"
@@ -254,7 +256,7 @@ function Shell() {
         {history.length>0 && <div className="flex items-center"><Button variant="ghost" size="icon-sm" onClick={goBack} title="返回" aria-label="返回" className="app-no-drag text-muted-foreground"><ArrowLeftIcon className="size-4" /></Button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
           {connection && !connection.mcp.reachable && (
-            <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad">
+            <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad-foreground">
               1MCP 未连接，文件和工具暂时不可用
             </span>
           )}
@@ -342,7 +344,7 @@ function Shell() {
               <span className="mb-bottom-pill relative">
                 <Icon className="size-5" />
                 {badge > 0 && (
-                  <span className="absolute -top-2 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-primary-foreground">
+                  <span className="absolute -top-2 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
                     {badge > 99 ? "99+" : badge}
                   </span>
                 )}

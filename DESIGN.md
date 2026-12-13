@@ -1,6 +1,6 @@
 # MuseBridge 前端设计规范
 
-个人专用软件，Material 3 色调表面方向（2026-12-13 小文选谷歌风，只调 token 不换 MUI），一套设计系统贯穿全项目：圆角、颜色、字阶、间距、阴影、
+个人专用软件，一套设计系统贯穿全项目。浅色表面 2026-12-13 向 Muse 网页版靠齐（取样：页底 #fcfcfc、气泡 #e9eaeb、用户气泡暖灰 #d2c6c9、输入框 #fefefe、主字 #111112），暖白中性、去蓝紫调，桥蓝保留作唯一强调色；深色暖中性不动：圆角、颜色、字阶、间距、阴影、
 动效、布局只用下面定死的档位，不随手发明。改样式前先看这份；
 `npm run check:design`（web/ 下）违规会报警，构建前跑一遍。
 
@@ -13,10 +13,10 @@
 - 底/面：`background` `card` `popover` `sidebar` `muted` `accent` `secondary`
 - 字：`foreground` `muted-foreground`，各面配 `-foreground`
 - 主操作：`primary`（桥蓝，唯一强调色；停止/确认等主按钮一律走它）
-- 状态：`ok`/`ok-bg`、`warn`/`warn-bg`/`warn-foreground`、`bad`/`bad-bg`、`destructive`
+- 状态三件套：`ok`/`ok-bg`/`ok-foreground`、`warn`/`warn-bg`/`warn-foreground`、`bad`/`bad-bg`/`bad-foreground`、`destructive`/`destructive-foreground`。实心状态色只许圆点/边框，文字一律用配对的 `-foreground`（浅色黄绿实心字只有 2.6–3.1、深色警告前景曾抄浅色值只有 1.15）；徽章/横幅统一浅底 `*-bg` + `*-foreground` 字，不许实心底压字。所有文字/底面配对在 `check:design` 里按 WCAG 4.5:1 验算，明暗两套都查，改 token 破对比度构建直接失败
 - 终端：`terminal` / `terminal-foreground`
 - 工具彩砖：`tile-1`…`tile-6`（分类色，只许工具图标砖用）
-- 窗口关闭钮悬停：`window-close`（Windows 惯例红，只许这一处）
+- 窗口关闭钮悬停：`window-close`/`window-close-foreground`（Windows 惯例红，只许这一处）
 - 线/框：`border` `input` `ring`
 
 ## 字阶：五档

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useStatus } from "@/lib/status";
 import { CheckCheckIcon } from "lucide-react";
@@ -22,7 +22,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useLoad } from "@/lib/use-load";
+import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { cn } from "@/lib/utils";
 
 
@@ -35,28 +36,15 @@ export default function Dashboard({
 }: {
   onNavigate: (p: Page) => void;
 }) {
-  const { connection, activity } = useStatus();
-  const [tokens, setTokens] = useState<TokenInfo[] | null>(null);
-  const [jobs, setJobs] = useState<JobView[] | null>(null);
+  const { connection, activity, connectionError, activityError, refresh } = useStatus();
+  const tokensLoad = useLoad<TokenInfo[]>(() => listTokens(), { pollMs: 15000 });
+  const tokens = tokensLoad.data;
+  const jobsLoad = useLoad<JobView[]>(
+    () => listJobs().then((r) => r.jobs.slice(0, 6)),
+    { pollMs: 15000 },
+  );
+  const jobs = jobsLoad.data;
   const [peek, setPeek] = useState<JobView | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () => {
-      listTokens()
-        .then((t) => alive && setTokens(t))
-        .catch(() => alive && setTokens((prev) => prev ?? []));
-      listJobs()
-        .then((r) => alive && setJobs(r.jobs.slice(0, 6)))
-        .catch(() => alive && setJobs((prev) => prev ?? []));
-    };
-    load();
-    const id = setInterval(load, 15000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, []);
 
   const report = activity?.reports[0];
   const events = activity?.events ?? [];
@@ -64,7 +52,9 @@ export default function Dashboard({
   const tokenName = (id: string) =>
     tokens?.find((t) => t.id === id)?.name ?? id;
 
-  const summary = !connection
+  const summary = !connection && connectionError
+    ? "连接状态加载失败，下面标了失败的地方可以重试；这不代表没有账号或没有任务。"
+    : !connection
     ? "正在连接本地网关…"
     : !connection.mcp.reachable
       ? "网关在运行，但 1MCP 没连上，文件和工具暂时不可用。"
@@ -77,13 +67,23 @@ export default function Dashboard({
   return (
     <div className="flex flex-col gap-6">
       <p className="text-base leading-relaxed">{summary}</p>
+      {!activity && activityError && (
+        <LoadError title="活动状态" error={activityError} onRetry={refresh} />
+      )}
+      {activity && activityError && (
+        <StaleBanner error={activityError} onRetry={refresh} />
+      )}
+      {connection && connectionError && (
+        <StaleBanner error={connectionError} onRetry={refresh} />
+      )}
 
       {(() => {
         const bad = (activity?.tasks ?? []).filter((t) => t.status === "waiting" || t.status === "stalled");
-        if (!bad.length && connection?.mcp.reachable) return null;
+        if (!connection) return null; // unknown is not "1MCP 未连接"
+        if (!bad.length && connection.mcp.reachable) return null;
         return (
           <Button variant="outline" onClick={() => onNavigate(connection?.mcp.reachable ? "tasks" : "tools")}
-            className="h-auto justify-start rounded-xl border-warn/50 bg-warn-bg px-4 py-3 text-left text-sm whitespace-normal text-warn hover:bg-warn-bg">
+            className="h-auto justify-start rounded-xl border-warn/50 bg-warn-bg px-4 py-3 text-left text-sm whitespace-normal text-warn-foreground hover:bg-warn-bg">
             {!connection?.mcp.reachable
               ? "异常：1MCP 未连接，点这里去工具页看。"
               : `异常：${bad.length} 个任务${bad.some((t) => t.status === "waiting") ? "等你确认" : "已停滞"}，点这里去任务页处理。`}
@@ -94,44 +94,56 @@ export default function Dashboard({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label="网关"
-          value={connection ? "运行中" : "连接中"}
-          sub={connection?.gateway_addr ?? ""}
+          value={connection ? "运行中" : connectionError ? "读取失败" : "连接中"}
+          sub={connection?.gateway_addr ?? (connectionError ? "点重试或去设置页看" : "")}
           ok={!!connection}
           onClick={() => onNavigate("settings")}
         />
         <StatCard
           label="1MCP 工具"
           value={
-            connection?.mcp.reachable
-              ? `${connection.mcp.tools ?? 0} 个`
-              : "未连接"
+            !connection
+              ? connectionError ? "读取失败" : "…"
+              : connection.mcp.reachable
+                ? `${connection.mcp.tools ?? 0} 个`
+                : "未连接"
           }
           sub={
-            connection?.mcp.reachable
-              ? "本地文件与桌面能力"
-              : (connection?.mcp.error ?? "")
+            !connection
+              ? connectionError ? "状态没读到，不代表未连接" : "正在读取"
+              : connection.mcp.reachable
+                ? "本地文件与桌面能力"
+                : (connection.mcp.error ?? "")
           }
           ok={!!connection?.mcp.reachable}
           onClick={() => onNavigate("tools")}
         />
         <StatCard
           label="账号"
-          value={tokens ? `${activeTokens.length} 个启用` : "…"}
+          value={
+            tokens
+              ? `${activeTokens.length} 个启用`
+              : tokensLoad.status === "error" ? "读取失败" : "…"
+          }
           sub={
-            activeTokens.length
-              ? activeTokens.map((t) => t.name).join("、")
-              : "还没有账号，去添加一个"
+            tokens
+              ? activeTokens.length
+                ? activeTokens.map((t) => t.name).join("、")
+                : "还没有账号，去添加一个"
+              : tokensLoad.status === "error"
+                ? "账号没读到，不代表还没有账号"
+                : "正在读取账号"
           }
           ok={activeTokens.length > 0}
           onClick={() => onNavigate("accounts")}
         />
         <StatCard
           label="模式"
-          value={activity ? MODE_LABEL[activity.mode] : "…"}
+          value={activity ? MODE_LABEL[activity.mode] : activityError ? "读取失败" : "…"}
           sub={
             activity
               ? `汇报 ${activity.report_ttl_min} 分钟过期 · 传输 ${formatRate(activity.bytes_last_min)}`
-              : ""
+              : activityError ? "模式没读到" : "正在读取"
           }
           ok
           onClick={() => onNavigate("tools")}
@@ -140,7 +152,9 @@ export default function Dashboard({
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold">实时活动</h2>
-        {events.length === 0 ? (
+        {!activity ? (
+          activityError ? null : <LoadSkeleton />
+        ) : events.length === 0 ? (
           <Card>
             <CardContent className="flex items-center gap-3 pt-4 text-sm text-muted-foreground">
               <CheckCheckIcon className="size-4" />
@@ -180,8 +194,8 @@ export default function Dashboard({
                     </span>
                     {(e.lines_added || e.lines_removed) ? (
                       <span className="shrink-0 tabular-nums text-xs">
-                        <span className="text-ok">+{e.lines_added ?? 0}</span>{" "}
-                        <span className="text-bad">-{e.lines_removed ?? 0}</span>
+                        <span className="text-ok-foreground">+{e.lines_added ?? 0}</span>{" "}
+                        <span className="text-bad-foreground">-{e.lines_removed ?? 0}</span>
                       </span>
                     ) : null}
                     <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
@@ -199,11 +213,18 @@ export default function Dashboard({
         <div className="flex items-center">
           <h2 className="text-sm font-semibold">最近运行</h2>
         </div>
+        {jobsLoad.status === "stale" && (
+          <StaleBanner error={jobsLoad.error} onRetry={() => jobsLoad.reload()} />
+        )}
+        {tokensLoad.status === "stale" && (
+          <StaleBanner error={tokensLoad.error} onRetry={() => tokensLoad.reload()} />
+        )}
         {jobs === null ? (
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-10 w-full" />
-            <Skeleton className="h-10 w-full" />
-          </div>
+          jobsLoad.status === "error" ? (
+            <LoadError title="运行记录" error={jobsLoad.error} onRetry={() => jobsLoad.reload()} />
+          ) : (
+            <LoadSkeleton />
+          )
         ) : jobs.length === 0 ? (
           <Card>
             <CardContent className="pt-4 text-sm text-muted-foreground">

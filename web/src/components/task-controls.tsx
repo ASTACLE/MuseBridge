@@ -3,7 +3,7 @@ import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
   PauseIcon, PlayIcon, PlusIcon, SquareIcon,
 } from "lucide-react";
-import { controlTask, postJson, type TaskInfo } from "@/lib/api";
+import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 import { elapsedMs, useNow } from "@/components/task-stream";
@@ -66,18 +66,27 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   const [menu, setMenu] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
   const [auto, setAuto] = useState<boolean | null>(null);
-  const [roots, setRoots] = useState<string[]>([]);
-  const [folders, setFolders] = useState<string[]>([]);
+  const [roots, setRoots] = useState<string[] | null>(null);
+  const [folders, setFolders] = useState<string[] | null>(null);
   const [workspaceBase, setWorkspaceBase] = useState("");
+  const [loadError, setLoadError] = useState("");
 
+  // Unknown must not render as 关 / 全部项目 / no folders, and the
+  // switch stays disabled until the real value arrives.
   const load = useCallback(() => {
-    fetch("/local/v1/settings").then((r) => r.json()).then((d) => setAuto(!!d.auto_continue)).catch(() => {});
-    fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
-      const a = (d.accounts ?? []).find((x: { id: string }) => x.id === task.token_id);
-      if (a) setRoots(a.roots ?? []);
-      if (d.workspace_base) setWorkspaceBase(d.workspace_base);
-    }).catch(() => {});
-    fetch("/local/v1/workspaces").then((r) => r.json()).then((d) => setFolders(d.folders ?? [])).catch(() => {});
+    getJson<{ auto_continue?: boolean }>("/local/v1/settings")
+      .then((d) => { setAuto(!!d.auto_continue); setLoadError(""); })
+      .catch((e: Error) => setLoadError(`自动审批状态没读到：${e.message}`));
+    getJson<{ accounts?: { id: string; roots?: string[] }[]; workspace_base?: string }>("/local/v1/accounts")
+      .then((d) => {
+        const a = (d.accounts ?? []).find((x) => x.id === task.token_id);
+        setRoots(a?.roots ?? []);
+        if (d.workspace_base) setWorkspaceBase(d.workspace_base);
+      })
+      .catch((e: Error) => setLoadError(`工作区没读到：${e.message}`));
+    getJson<{ folders?: string[] }>("/local/v1/workspaces")
+      .then((d) => setFolders(d.folders ?? []))
+      .catch((e: Error) => setLoadError(`项目文件夹没读到：${e.message}`));
   }, [task.token_id]);
   useEffect(() => { if (menu) load(); }, [menu, load]);
 
@@ -91,6 +100,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
     finally { setBusy(false); }
   };
   const toggleAuto = async () => {
+    if (auto === null) return;
     const next = !auto;
     try { await postJson("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
     catch (e) { flash((e as Error).message); }
@@ -110,7 +120,9 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       await setWorkspace(d.workspace ?? "");
     } catch (e) { flash((e as Error).message); }
   };
-  const rootLabel = roots.length === 0 ? "全部项目" : roots.map((r) => {
+  const rootLabel = roots === null
+    ? loadError ? "读取失败" : "加载中…"
+    : roots.length === 0 ? "全部项目" : roots.map((r) => {
     const norm = r.replace(/[\\/]+$/, "");
     if (workspaceBase && norm.toLowerCase() === workspaceBase.replace(/[\\/]+$/, "").toLowerCase()) return "全部项目";
     return norm.split(/[\\/]/).pop() || norm;
@@ -136,11 +148,11 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
             <div className="flex items-center gap-2 px-3 py-2"
               title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
               <span className={cn("flex-1 text-sm", auto && "font-medium text-primary")}>
-                自动审批：{auto === null ? "…" : auto ? "开" : "关"}
+                自动审批：{auto === null ? (loadError ? "读取失败" : "加载中…") : auto ? "开" : "关"}
               </span>
-              <Switch aria-label="自动审批" checked={!!auto} onCheckedChange={() => void toggleAuto()} />
+              <Switch aria-label="自动审批" checked={!!auto} disabled={auto === null} onCheckedChange={() => void toggleAuto()} />
             </div>
-            <Button type="button" variant="ghost" className={menuItem} onClick={() => setWsOpen(!wsOpen)}
+            <Button type="button" variant="ghost" className={menuItem} disabled={roots === null} onClick={() => setWsOpen(!wsOpen)}
               title="它只能在选中的项目文件夹里干活">
               <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">工作区：{rootLabel}</span>
@@ -152,7 +164,12 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
                   <FolderIcon className="size-4 shrink-0 text-muted-foreground" /><span className="flex-1">全部项目</span>
                   {rootLabel === "全部项目" && <CheckIcon className="size-4 text-primary" />}
                 </Button>
-                {folders.map((f) => (
+                {folders === null && (
+                  <p className="px-3 py-2 text-sm text-muted-foreground">
+                    {loadError ? "项目文件夹没读到，点下面重试。" : "正在加载项目文件夹…"}
+                  </p>
+                )}
+                {(folders ?? []).map((f) => (
                   <Button key={f} type="button" variant="ghost" className={menuItem} onClick={() => void setWorkspace(f)} title={f}>
                     <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate">{f}</span>
@@ -162,6 +179,12 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
                 <Button type="button" variant="ghost" className={menuItem} onClick={() => void pickFolder()}>
                   <PlusIcon className="size-4 shrink-0" />添加工作区…
                 </Button>
+              </div>
+            )}
+            {loadError && (
+              <div className="flex items-center gap-2 border-t px-3 py-2">
+                <p className="flex-1 text-xs text-bad-foreground">{loadError}</p>
+                <Button type="button" size="sm" variant="outline" onClick={load}>重试</Button>
               </div>
             )}
             {msg && <p className="border-t px-3 py-2 text-xs text-muted-foreground">{msg}</p>}
@@ -220,7 +243,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       </div>
       {!menuOpen && msg && <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.filter((d) => d.source !== "stall-feedback").length ?? 0) > 0 && (
-        <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn">
+        <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn-foreground">
           有 {task.directives!.filter((d) => d.source !== "stall-feedback").length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
         </p>
       )}

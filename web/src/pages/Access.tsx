@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   errorMessage,
+  getJson,
   getOnboardStatus,
   listTools,
   onboardServe,
@@ -17,7 +18,8 @@ import { useStatus } from "@/lib/status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useLoad } from "@/lib/use-load";
+import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { cn } from "@/lib/utils";
 
 /* Tool catalog, Claude-style: the gateway tools Muse can call are
@@ -34,19 +36,19 @@ interface ElevatedRequest {
 }
 
 export default function Access() {
-  const { activity, refresh } = useStatus();
-  const [gateway, setGateway] = useState<GatewayTool[] | null>(null);
-  const [error, setError] = useState("");
-  const [conn, setConn] = useState<OnboardStatus | null>(null);
-  const loadConn = () => getOnboardStatus().then(setConn).catch(() => {});
-  const [elev, setElev] = useState<ElevatedRequest[]>([]);
+  const { activity, activityError, refresh } = useStatus();
+  const gatewayLoad = useLoad<GatewayTool[]>(() => listTools().then((r) => r.gateway));
+  const gateway = gatewayLoad.data;
+  const connLoad = useLoad<OnboardStatus>(() => getOnboardStatus(), { pollMs: 5000 });
+  const conn = connLoad.data;
+  const loadConn = () => connLoad.reload();
+  const elevLoad = useLoad<ElevatedRequest[]>(
+    () => getJson<{ requests?: ElevatedRequest[] }>("/local/v1/elevated").then((d) => d.requests ?? []),
+    { pollMs: 5000 },
+  );
+  const elev = elevLoad.data ?? [];
   const [probedAt, setProbedAt] = useState("");
-  const loadElev = () => fetch("/local/v1/elevated").then((r) => r.json()).then((d) => setElev(d.requests ?? [])).catch(() => {});
-  useEffect(() => {
-    loadConn(); loadElev();
-    const id = setInterval(() => { loadConn(); loadElev(); }, 5000);
-    return () => clearInterval(id);
-  }, []);
+  const loadElev = () => elevLoad.reload();
   const act = async (url: string, ok: string) => {
     try {
       const r = await fetch(url, { method: "POST" });
@@ -83,7 +85,7 @@ export default function Access() {
   const testConn = async () => {
     try {
       const fresh = await getOnboardStatus();
-      setConn(fresh);
+      connLoad.setData(fresh);
       setProbedAt(new Date().toLocaleTimeString());
       if (fresh.easytier?.listening) toast.success("EasyTier 主通道正常");
       else toast.error("EasyTier 主通道未监听，Muse 暂时只能走备用通道");
@@ -92,18 +94,11 @@ export default function Access() {
     }
   };
 
-  const load = () => {
-    listTools()
-      .then((r) => {
-        setGateway(r.gateway);
-        setError("");
-      })
-      .catch((e) => setError(String(e)));
-  };
-  useEffect(load, []);
+  const load = () => gatewayLoad.reload();
 
   const mode = activity?.mode ?? "standard";
   const changeMode = async (m: Mode) => {
+    if (!activity) return; // unknown mode must not be overwritten
     try {
       await setMode(m);
       refresh();
@@ -113,8 +108,8 @@ export default function Access() {
     }
   };
   const changeTier = async (tool: string, tier: ToolTier) => {
-    setGateway((prev) =>
-      prev?.map((t) => (t.name === tool ? { ...t, tier } : t)) ?? prev,
+    gatewayLoad.setData((prev) =>
+      prev ? prev.map((t) => (t.name === tool ? { ...t, tier } : t)) : prev,
     );
     try {
       await setToolTier(tool, tier);
@@ -135,17 +130,39 @@ export default function Access() {
   const tsConnected = !!(ts?.running && ts?.serve_gateway);
   const gwUrl = conn?.gateway_url ?? "";
   const etUrl = et?.addr ? `http://${et.addr}` : "";
+  // Unknown / unconfigured / paused are three different states;
+  // only a configured, non-listening channel may say 已暂停, and
+  // actions that cannot work stay disabled instead of erroring.
+  const connUnknown = !conn;
+  const etLabel = connUnknown
+    ? connLoad.status === "error" ? "● 状态读取失败" : "● 检查中"
+    : !et?.addr ? "● 未配置"
+    : etConnected ? "● 已连接" : "● 已暂停";
+  const tsLabel = connUnknown
+    ? connLoad.status === "error" ? "● 状态读取失败" : "● 检查中"
+    : !ts?.installed ? "● 未安装"
+    : !ts.running ? "● 未运行"
+    : tsConnected ? "● 备用可用" : "● 备用已暂停";
   return (
     <div className="flex flex-col gap-6">
+      {connLoad.status === "error" && (
+        <LoadError title="连接状态" error={connLoad.error} onRetry={loadConn} />
+      )}
+      {connLoad.status === "stale" && (
+        <StaleBanner error={connLoad.error} onRetry={loadConn} />
+      )}
       <Card>
         <CardContent className="flex flex-col gap-3 pt-4 text-sm">
           <div className="font-medium">EasyTier 主通道</div>
           <div className="text-muted-foreground">
-            {!et ? "检查中…" : !et.addr ? "未配置 EasyTier 监听，Muse 只能走备用通道。" : etConnected ? `已入网 Link · 网关监听 ${et.addr}` : "主通道已暂停，Muse 暂时只能走备用通道。"}
+            {connUnknown
+              ? connLoad.status === "error" ? "连接状态没读到，不能判断主通道是否可用。" : "检查中…"
+              : !et?.addr ? "未配置 EasyTier 监听，Muse 只能走备用通道。未配置时开启按钮不可用。"
+              : etConnected ? `已入网 Link · 网关监听 ${et.addr}` : "主通道已暂停，Muse 暂时只能走备用通道。"}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className={etConnected ? "font-medium text-ok" : "font-medium text-muted-foreground"}>
-              {etConnected ? "● 已连接" : "● 已暂停"}
+            <span className={etConnected ? "font-medium text-ok-foreground" : "font-medium text-muted-foreground"}>
+              {etLabel}
             </span>
             <span className="text-muted-foreground">连接方式：EasyTier（Link 内网，不暴露公网）· 主通道</span>
           </div>
@@ -157,20 +174,24 @@ export default function Access() {
           )}
           <div className="flex flex-wrap gap-2">
             {etConnected ? (
-              <Button variant="outline" size="sm" onClick={() => act("/local/v1/easytier/stop", "主通道已暂停，备用通道仍可用")}>暂停连接</Button>
+              <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/easytier/stop", "主通道已暂停，备用通道仍可用")}>暂停连接</Button>
             ) : (
-              <Button size="sm" onClick={() => act("/local/v1/easytier/start", "主通道已开启")}>开启连接</Button>
+              <Button size="sm" disabled={connUnknown || !et?.addr} onClick={() => act("/local/v1/easytier/start", "主通道已开启")}>开启连接</Button>
             )}
             <Button variant="outline" size="sm" onClick={testConn}>测试连接</Button>
             {probedAt && <span className="self-center text-muted-foreground">最近探测 {probedAt}</span>}
           </div>
           <div className="font-medium pt-2">尾网备用（Tailscale）</div>
           <div className="text-muted-foreground">
-            {!ts ? "检查中…" : !ts.installed ? "没装 Tailscale，备用通道不可用。" : !ts.running ? "Tailscale 没在运行，备用通道不可用。" : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
+            {connUnknown
+              ? connLoad.status === "error" ? "连接状态没读到，不能判断备用通道是否可用。" : "检查中…"
+              : !ts?.installed ? "没装 Tailscale，备用通道不可用。"
+              : !ts.running ? "Tailscale 没在运行，备用通道不可用。"
+              : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className={tsConnected ? "font-medium text-ok" : "font-medium text-muted-foreground"}>
-              {tsConnected ? "● 备用可用" : "● 备用已暂停"}
+            <span className={tsConnected ? "font-medium text-ok-foreground" : "font-medium text-muted-foreground"}>
+              {tsLabel}
             </span>
             <span className="text-muted-foreground">连接方式：Tailscale Serve · HTTPS 端口 9444</span>
           </div>
@@ -182,9 +203,9 @@ export default function Access() {
           )}
           <div className="flex flex-wrap gap-2">
             {tsConnected ? (
-              <Button variant="outline" size="sm" onClick={() => act("/local/v1/onboard/serve/stop", "备用通道已暂停")}>暂停备用</Button>
+              <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/onboard/serve/stop", "备用通道已暂停")}>暂停备用</Button>
             ) : (
-              <Button variant="outline" size="sm" onClick={async () => {
+              <Button variant="outline" size="sm" disabled={connUnknown || !ts?.installed || !ts?.running} onClick={async () => {
                 try { await onboardServe(); toast.success("备用通道已开启"); loadConn(); }
                 catch { toast.error("开启失败，确认 Tailscale 已登录"); }
               }}>开启备用</Button>
@@ -192,19 +213,21 @@ export default function Access() {
           </div>
           <div className="font-medium pt-2">1MCP 接入</div>
           <div className="text-muted-foreground">
-            {conn?.mcp.reachable
-              ? `已连接，${conn.mcp.tools} 个工具`
-              : "未连接，点下面拉起打包的 1MCP"}
+            {connUnknown
+              ? connLoad.status === "error" ? "状态没读到，不能判断 1MCP 是否连接。" : "检查中…"
+              : conn.mcp.reachable
+                ? `已连接，${conn.mcp.tools} 个工具`
+                : "未连接，点下面拉起打包的 1MCP"}
             {conn?.mcp.upgrade === "running" && " · 正在升级…"}
             {conn?.mcp.upgrade === "ok" && " · 上次升级完成"}
             {conn?.mcp.upgrade?.startsWith("error") &&
               ` · 升级失败：${conn.mcp.upgrade.slice(7)}`}
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => act("/local/v1/mcp/restart", "已尝试拉起 1MCP")}>
+            <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/mcp/restart", "已尝试拉起 1MCP")}>
               拉起 / 重连 1MCP
             </Button>
-            <Button variant="outline" size="sm" onClick={() => act("/local/v1/mcp/upgrade", "升级已开始，稍等看状态")}>
+            <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/mcp/upgrade", "升级已开始，稍等看状态")}>
               升级 1MCP
             </Button>
           </div>
@@ -217,7 +240,14 @@ export default function Access() {
         <CardContent className="flex flex-col gap-3 pt-4 text-sm">
           <div className="font-medium">提权助手</div>
           <div className="text-muted-foreground">需要管理员权限的操作（防火墙、服务）先在这里批准，批准后 Windows 会弹 UAC，再点一次「是」才执行。</div>
-          {elev.length === 0 && <div className="text-muted-foreground">暂无提权请求</div>}
+          {elevLoad.status === "loading" && <LoadSkeleton />}
+          {elevLoad.status === "error" && (
+            <LoadError title="提权请求" error={elevLoad.error} onRetry={loadElev} />
+          )}
+          {elevLoad.status === "stale" && (
+            <StaleBanner error={elevLoad.error} onRetry={loadElev} />
+          )}
+          {elevLoad.data !== null && elev.length === 0 && <div className="text-muted-foreground">暂无提权请求</div>}
           {elev.slice().reverse().map((r) => (
             <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2">
               <div className="min-w-56 flex-1">
@@ -238,8 +268,15 @@ export default function Access() {
           <div className="min-w-48 flex-1">
             <div className="font-medium">审批强度</div>
             <div className="text-sm text-muted-foreground">
-              {MODE_DESC[mode]}。批准本身在 Muse 里完成，这里管汇报和工具档位。
+              {activity
+                ? `${MODE_DESC[mode]}。批准本身在 Muse 里完成，这里管汇报和工具档位。`
+                : activityError
+                  ? "当前模式没读到，先重试，读到之前不能改。"
+                  : "正在读取当前模式…"}
             </div>
+            {!activity && activityError && (
+              <Button size="sm" variant="outline" className="mt-2" onClick={refresh}>重试</Button>
+            )}
           </div>
           <Segmented
             options={(Object.keys(MODE_LABEL) as Mode[]).map((m) => ({
@@ -247,18 +284,18 @@ export default function Access() {
               label: MODE_LABEL[m],
             }))}
             value={mode}
+            disabled={!activity}
             onChange={(v) => changeMode(v as Mode)}
           />
         </CardContent>
       </Card>
 
-      {gateway === null && !error && <Skeleton className="h-40 w-full" />}
-      {error && (
-        <Card>
-          <CardContent className="pt-4 text-sm text-bad">
-            工具列表加载失败：{error}（1MCP 没连上时这里会空着）
-          </CardContent>
-        </Card>
+      {gatewayLoad.status === "loading" && <LoadSkeleton className="h-40" />}
+      {gatewayLoad.status === "error" && (
+        <LoadError title="工具列表" error={gatewayLoad.error} onRetry={load} />
+      )}
+      {gatewayLoad.status === "stale" && (
+        <StaleBanner error={gatewayLoad.error} onRetry={load} />
       )}
 
       {gateway && (
@@ -334,16 +371,19 @@ function Segmented({
   options,
   value,
   onChange,
+  disabled,
 }: {
   options: { value: string; label: string }[];
   value: string;
   onChange: (v: string) => void;
+  disabled?: boolean;
 }) {
   return (
-    <div className="flex rounded-lg border bg-muted/50 p-1">
+    <div className={cn("flex rounded-lg border bg-muted/50 p-1", disabled && "opacity-50")}>
       {options.map((o) => (
         <button
           key={o.value}
+          disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
             "rounded-md px-3 py-1 text-sm transition-colors",

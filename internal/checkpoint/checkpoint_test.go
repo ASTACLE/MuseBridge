@@ -134,9 +134,37 @@ func TestCheckpointFindsSingleChildRepo(t *testing.T) {
 }
 
 func TestCheckpointNonGitNotUndoable(t *testing.T) {
-	info := Take(context.Background(), t.TempDir())
+	dir := t.TempDir()
+	info := Take(context.Background(), dir)
 	if info.Undoable || info.Kind != "none" || info.Note == "" {
 		t.Fatalf("non-git must be plainly not undoable: %+v", info)
+	}
+	// The note must name the directory actually searched (last two
+	// segments) so a misreported workspace can be located, without
+	// leaking the full path.
+	want := filepath.Base(filepath.Dir(dir)) + "/" + filepath.Base(dir)
+	if !strings.Contains(info.Note, want) {
+		t.Fatalf("note must name searched dir %q: %q", want, info.Note)
+	}
+	if strings.Contains(info.Note, dir) {
+		t.Fatalf("note must not leak full path %q: %q", dir, info.Note)
+	}
+}
+
+// A workspace that does not exist on this PC is not the same
+// diagnosis as "not a git repo": the note must say so and name the
+// directory that was looked for.
+func TestCheckpointMissingDirDiagnosed(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "muse-pc-bridge")
+	info := Take(context.Background(), missing)
+	if info.Undoable || info.Kind != "none" {
+		t.Fatalf("missing dir must be not undoable: %+v", info)
+	}
+	if !strings.Contains(info.Note, "不存在或读不了") || !strings.Contains(info.Note, "muse-pc-bridge") {
+		t.Fatalf("missing-dir note must diagnose and name the dir: %q", info.Note)
+	}
+	if strings.Contains(info.Note, missing) {
+		t.Fatalf("note must not leak full path %q: %q", missing, info.Note)
 	}
 }
 

@@ -92,5 +92,103 @@ for (const [file, count] of Object.entries(buttonCounts)) {
     bad++;
   }
 }
+
+// ---- Contrast gate (WCAG 4.5:1 for text) ----
+// Root cause of the dark warn banner being unreadable (1.15:1) and
+// light status badges being weak (2.6-3.1:1): tokens existed without
+// paired foregrounds and nothing checked the pairs. Every
+// text-on-surface pairing the UI uses is listed here; a token edit
+// that breaks one fails the build. Status solids (ok/warn/bad) are
+// for dots/borders only — text uses *-foreground, enforced below.
+function oklchToLinear([L, C, h]) {
+  const rad = (h * Math.PI) / 180;
+  const a = C * Math.cos(rad), b = C * Math.sin(rad);
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((v) => Math.min(1, Math.max(0, v)));
+}
+function luminance(oklch) {
+  const [r, g, b] = oklchToLinear(oklch);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+const css = readFileSync(join(src, "index.css"), "utf8");
+const CONTRAST_PAIRS = [
+  ["foreground", "background"], ["foreground", "card"],
+  ["card-foreground", "card"], ["popover-foreground", "popover"],
+  ["muted-foreground", "background"], ["muted-foreground", "card"],
+  ["muted-foreground", "muted"], ["muted-foreground", "sidebar"],
+  ["primary-foreground", "primary"], ["primary", "background"],
+  ["primary", "card"],
+  ["destructive-foreground", "destructive"], ["destructive", "card"],
+  ["secondary-foreground", "secondary"],
+  ["accent-foreground", "accent"],
+  ["sidebar-foreground", "sidebar"],
+  ["sidebar-primary-foreground", "sidebar-primary"],
+  ["sidebar-accent-foreground", "sidebar-accent"],
+  ["ok-foreground", "ok-bg"], ["ok-foreground", "card"],
+  ["ok-foreground", "background"],
+  ["warn-foreground", "warn-bg"], ["warn-foreground", "card"],
+  ["warn-foreground", "background"],
+  ["bad-foreground", "bad-bg"], ["bad-foreground", "card"],
+  ["bad-foreground", "background"],
+  ["terminal-fg", "terminal-bg"],
+  ["window-close-foreground", "window-close"],
+];
+for (const theme of ["light", "dark"]) {
+  const block = css.match(
+    new RegExp(`:root\\[data-theme="${theme}"\\] \\{([\\s\\S]*?)\\n\\}`),
+  )?.[1];
+  if (!block) { console.log(`index.css: ${theme} token block missing`); bad++; continue; }
+  const tokens = {};
+  for (const m of block.matchAll(/--([\w-]+):\s*oklch\(([^)]+)\)/g))
+    tokens[m[1]] = m[2].trim().split(/\s+/).map(Number);
+  for (const [fg, bg] of CONTRAST_PAIRS) {
+    if (!tokens[fg] || !tokens[bg]) {
+      console.log(`index.css ${theme}: missing token --${tokens[fg] ? bg : fg} for contrast pair ${fg}/${bg}`);
+      bad++; continue;
+    }
+    const ratio = contrast(tokens[fg], tokens[bg]);
+    if (ratio < 4.5) {
+      console.log(`index.css ${theme}: --${fg} on --${bg} contrast ${ratio.toFixed(2)} < 4.5`);
+      bad++;
+    }
+  }
+}
+// Status solid as text / solid status background behind text: the
+// paired *-bg + *-foreground is the only readable combination.
+function walkText(dir) {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) walkText(p);
+    else if (/\.tsx$/.test(name) && !name.endsWith(".test.tsx")) {
+      const rel = relative(src, p).split("\\").join("/");
+      const text = readFileSync(p, "utf8");
+      for (const m of text.matchAll(/\btext-(ok|warn|bad)(?![-\w])/g)) {
+        const line = text.slice(0, m.index).split("\n").length;
+        console.log(`${rel}:${line}: ${m[0]} — status solid as text, use text-${m[1]}-foreground`);
+        bad++;
+      }
+      for (const m of text.matchAll(/\bbg-(ok|warn|bad)(?![-\w/])/g)) {
+        const lineText = text.slice(text.lastIndexOf("\n", m.index) + 1, text.indexOf("\n", m.index));
+        if (/\btext-/.test(lineText)) {
+          const line = text.slice(0, m.index).split("\n").length;
+          console.log(`${rel}:${line}: bg-${m[1]} behind text — use bg-${m[1]}-bg with text-${m[1]}-foreground`);
+          bad++;
+        }
+      }
+    }
+  }
+}
+walkText(src);
+
 if (bad) { console.error(`check:design FAILED, ${bad} violation(s)`); process.exit(1); }
 console.log("check:design OK");

@@ -134,7 +134,7 @@ export function TaskCard({
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
     <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-5", step.status === "in_progress" && "font-medium")}>
       {step.status === "done" ? (
-        <CheckIcon className="size-3.5 shrink-0 text-ok" />
+        <CheckIcon className="size-3.5 shrink-0 text-ok-foreground" />
       ) : step.status === "in_progress" ? (
         <LoaderIcon className={cn("size-3.5 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
       ) : (
@@ -149,7 +149,7 @@ export function TaskCard({
   return (
     <section className={cn("flex flex-col gap-2 px-1 py-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
-        <div role="alert" className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn">
+        <div role="alert" className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn-foreground">
           <div className="font-semibold">
             {autoInSec !== null ? `等待确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
             <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
@@ -168,13 +168,13 @@ export function TaskCard({
         </div>
       )}
       {task.status === "stalled" && (
-        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn">
+        <div className="shrink-0 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn-foreground">
           <div className="font-semibold">已停滞，它超过 5 分钟没心跳了</div>
           <p className="mt-1 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
         </div>
       )}
       {task.status === "running" && task.auto_note && (
-        <p className="shrink-0 rounded-md bg-ok/10 px-3 py-2 text-xs text-ok">{task.auto_note}</p>
+        <p className="shrink-0 rounded-md bg-ok-bg px-3 py-2 text-xs text-ok-foreground">{task.auto_note}</p>
       )}
       {collapsed ? (
         <button
@@ -209,17 +209,17 @@ export function TaskCard({
             </Button>
           </div>
           {silent && (
-            <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn">
+            <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
               超过 1 分钟没动静，已向 Muse 反馈 {task.stall_feedback_count ?? 0} 次
             </span>
           )}
-          {(() => { const userDirs = (task.directives ?? []).filter((d) => d.source !== "stall-feedback"); return userDirs.length > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{userDirs[userDirs.length-1].text}</p>; })()}
+          {(() => { const userDirs = (task.directives ?? []).filter((d) => d.source !== "stall-feedback"); return userDirs.length > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn-foreground">纠偏变更：{userDirs[userDirs.length-1].text}</p>; })()}
           {task.plan.length > 0 && (
             <ol className="flex flex-col">
               {doneSteps.length > 0 && !showDone && (
                 <li>
                   <Button variant="ghost" size="sm" onClick={() => setShowDone(true)} className="justify-start px-2 font-normal text-muted-foreground">
-                    <CheckIcon className="size-3.5 shrink-0 text-ok" /> 已完成 {doneSteps.length} 步
+                    <CheckIcon className="size-3.5 shrink-0 text-ok-foreground" /> 已完成 {doneSteps.length} 步
                     <ChevronRightIcon className="size-3.5" />
                   </Button>
                 </li>
@@ -279,7 +279,7 @@ export function TaskCard({
                   return (
                     <div key={item.key} className="my-3 rounded-xl bg-card px-4 py-3 shadow-card">
                       <div className="flex items-center gap-2 text-sm font-semibold">
-                        <CheckIcon className="size-4 shrink-0 text-ok" />
+                        <CheckIcon className="size-4 shrink-0 text-ok-foreground" />
                         全部完成
                       </div>
                       <p className="mt-1 text-sm leading-relaxed">{sum?.conclusion || item.e.target}</p>
@@ -297,7 +297,7 @@ export function TaskCard({
                 case "directive":
                   return (
                     <div key={item.key} className="my-2 rounded-r-xl border-l-4 border-warn bg-warn-bg/50 px-3 py-2 text-sm">
-                      <span className="mr-2 text-xs font-semibold text-warn">你的指令</span>
+                      <span className="mr-2 text-xs font-semibold text-warn-foreground">你的指令</span>
                       {item.text}
                     </div>
                   );

@@ -4,9 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirm } from "@/components/confirm-dialog";
-import { postJson } from "@/lib/api";
+import { getJson, postJson } from "@/lib/api";
+import { useLoad } from "@/lib/use-load";
+import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -135,12 +136,13 @@ function NetworkPicker({ enabled, setEnabled }: { enabled: boolean; setEnabled: 
  * 必须亲手点一个项目、或亲手点「全部项目」，才能确认批准。
  * 编辑已有账号时 roots 始终是字符串（空字符串 = 全部项目）。 */
 function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: (r: string) => void }) {
-  const [folders, setFolders] = useState<string[]>([]);
-  const [recent, setRecent] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
-  const loadWs = () => fetch("/local/v1/workspaces").then((r) => r.json())
-    .then((d) => { setFolders(d.folders ?? []); setRecent(d.recent ?? []); }).catch(() => {});
-  useEffect(() => { loadWs(); }, []);
+  // A failed folder load must not look like "no projects exist":
+  // that would steer the user into picking 全部项目 by mistake.
+  const wsLoad = useLoad(() => getJson<{ folders?: string[]; recent?: string[] }>("/local/v1/workspaces"));
+  const folders = wsLoad.data?.folders ?? [];
+  const recent = wsLoad.data?.recent ?? [];
+  const loadWs = () => wsLoad.reload();
   const chip = (name: string, label?: string) => (
     <button key={name} type="button" onClick={() => setRoots(name)}
       className={`rounded-full border px-3 py-1 text-sm ${roots === name ? "bg-primary text-primary-foreground" : "hover:bg-muted/60"}`}>
@@ -156,6 +158,9 @@ function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: 
           {recent.map((f) => chip(f))}
         </div>
       )}
+      {wsLoad.status === "loading" && <div className="text-sm text-muted-foreground">正在加载项目文件夹…</div>}
+      {wsLoad.status === "error" && <LoadError title="项目文件夹列表" error={wsLoad.error} onRetry={loadWs} />}
+      {wsLoad.status === "stale" && <StaleBanner error={wsLoad.error} onRetry={loadWs} />}
       <div className="flex max-h-32 flex-wrap gap-2 overflow-auto">
         {chip("", "全部项目")}
         {folders.map((f) => chip(f))}
@@ -171,8 +176,8 @@ function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: 
           } catch (e) { toast.error((e as Error).message); }
         }}>新建并选它</Button>
       </div>
-      {roots === null && <div className="text-sm text-warn">还没选工作区：点一个项目名，或者明确点「全部项目」。没选不能确认批准。</div>}
-      {roots === "" && <div className="text-sm text-warn">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
+      {roots === null && <div className="text-sm text-warn-foreground">还没选工作区：点一个项目名，或者明确点「全部项目」。没选不能确认批准。</div>}
+      {roots === "" && <div className="text-sm text-warn-foreground">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
     </div>
   );
 }
@@ -189,9 +194,14 @@ const TERMINAL_TEXT: Record<string, string> = {
 
 export default function Accounts() {
   const confirm = useConfirm();
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
-  const [pending, setPending] = useState<Pending[]>([]);
-  const [workspace, setWorkspace] = useState("");
+  const accountsLoad = useLoad(
+    () => getJson<{ accounts?: Account[]; pending?: Pending[]; workspace?: string }>("/local/v1/accounts"),
+    { pollMs: 2500 },
+  );
+  const accounts = accountsLoad.data ? (accountsLoad.data.accounts ?? []) : null;
+  const pending = [...(accountsLoad.data?.pending ?? [])].sort(
+    (a, b) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage]);
+  const workspace = accountsLoad.data?.workspace ?? "";
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // 展开中的行：账号 id（改权限和工作区）或待批准 id（选权限和工作区后允许）
@@ -199,20 +209,12 @@ export default function Accounts() {
   const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string; network: boolean } | null>(null);
   const [approve, setApprove] = useState<{ scopes: Scopes; roots: string | null; network: boolean }>({ scopes: READ_ONLY, roots: null, network: false });
 
-  const load = useCallback(() => {
-    fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
-      setAccounts(d.accounts ?? []);
-      setPending((d.pending ?? []).sort(
-        (a: Pending, b: Pending) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage]));
-      setWorkspace(d.workspace ?? "");
-    }).catch(() => {});
-  }, []);
+  const { reload: reloadAccounts } = accountsLoad;
+  const load = useCallback(() => reloadAccounts(), [reloadAccounts]);
   useEffect(() => {
-    load();
-    const poll = setInterval(load, 2500);
     const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearInterval(poll); clearInterval(tick); };
-  }, [load]);
+    return () => clearInterval(tick);
+  }, []);
 
   const invite = async (replaceId?: string) => {
     setBusy(true);
@@ -325,14 +327,20 @@ export default function Accounts() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        {!empty && (
+        {!empty && accounts !== null && (
           <Button disabled={busy} onClick={() => invite()}>
             {busy ? "发邀请中…" : "添加账号"}
           </Button>
         )}
       </div>
 
-      {accounts === null ? <Skeleton className="h-32 w-full" /> : empty ? (
+      {accountsLoad.status === "stale" && (
+        <StaleBanner error={accountsLoad.error} onRetry={load} />
+      )}
+      {accountsLoad.status === "loading" ? <LoadSkeleton className="h-32" />
+        : accounts === null ? (
+          <LoadError title="账号列表" error={accountsLoad.error} onRetry={load} />
+        ) : empty ? (
         <div className="flex min-h-[62vh] flex-col items-center justify-center gap-6 text-center">
           <div className="max-w-md text-base text-muted-foreground">
             还没有 Muse 连着这台电脑。点添加，把接入提示词粘贴给它，
@@ -355,7 +363,7 @@ export default function Accounts() {
                     <div className="min-w-48 flex-1">
                       <div className="flex flex-wrap items-center gap-2 font-medium">
                         {displayName}
-                        <Badge className="bg-warn text-warn-foreground hover:bg-warn">待批准</Badge>
+                        <Badge variant="warn">待批准</Badge>
                         {p.device && <span className="text-sm font-normal text-muted-foreground">设备 {p.device}</span>}
                       </div>
                       <div className="text-sm text-muted-foreground">

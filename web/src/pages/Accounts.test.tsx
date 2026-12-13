@@ -82,3 +82,14 @@ describe("Accounts permission editing", () => {
     await waitFor(() => expect(posts.map((p) => p.url)).toContain("/local/v1/accounts/tok_test/remove"));
   });
 });
+
+describe("Accounts four states", () => {
+  it("load failure shows error with retry, not skeleton or empty", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("网关没响应"); }));
+    setup();
+    expect(await screen.findByText(/账号列表加载失败/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
+    expect(screen.queryByText(/还没有 Muse 连着这台电脑/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "添加账号" })).not.toBeInTheDocument();
+  });
+});

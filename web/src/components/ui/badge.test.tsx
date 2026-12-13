@@ -11,14 +11,18 @@ describe("Badge", () => {
     expect(badge.className).toContain("bg-primary");
   });
 
+  // Status badges are tint + paired foreground text, never the
+  // solid status color as text (light yellow/green were ~2.6-3.1,
+  // dark warn-foreground was 1.15 before the pairing was fixed).
   it.each([
-    ["ok", "bg-ok-bg"],
-    ["warn", "bg-warn-bg"],
-    ["bad", "bg-bad-bg"],
+    ["ok", "bg-ok-bg text-ok-foreground"],
+    ["warn", "bg-warn-bg text-warn-foreground"],
+    ["bad", "bg-bad-bg text-bad-foreground"],
     ["outline", "border"],
   ] as const)("variant %s uses %s", (variant, className) => {
     render(<Badge variant={variant}>状态</Badge>);
-    expect(screen.getByText("状态").className).toContain(className);
+    for (const cls of className.split(" "))
+      expect(screen.getByText("状态").className).toContain(cls);
   });
 
   it("merges a custom className", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { RefreshCwIcon, SearchIcon } from "lucide-react";
 import { getLogs, type AuditEntry } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +19,8 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Skeleton } from "@/components/ui/skeleton";
+import { useLoad } from "@/lib/use-load";
+import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 
 const OP_LABEL: Record<string, string> = {
   token_auth: "账号验证",
@@ -40,18 +41,15 @@ const OP_LABEL: Record<string, string> = {
 /* Audit log viewer (read-only): search-as-you-type, operation
  * filter, click a row to peek the full entry. */
 export default function Logs() {
-  const [entries, setEntries] = useState<AuditEntry[] | null>(null);
+  const logsLoad = useLoad<AuditEntry[]>(() =>
+    getLogs(200).then((r) => [...r.entries].reverse()),
+  );
+  const entries = logsLoad.data;
   const [query, setQuery] = useState("");
   const [op, setOp] = useState("all");
   const [peek, setPeek] = useState<AuditEntry | null>(null);
 
-  const load = () =>
-    getLogs(200)
-      .then((r) => setEntries([...r.entries].reverse()))
-      .catch(() => setEntries((prev) => prev ?? []));
-  useEffect(() => {
-    load();
-  }, []);
+  const load = () => logsLoad.reload();
 
   const ops = useMemo(
     () => [...new Set((entries ?? []).map((e) => e.op))],
@@ -94,20 +92,28 @@ export default function Logs() {
           <RefreshCwIcon className="size-4" /> 刷新
         </Button>
         <span className="text-xs text-muted-foreground">
-          最近 {entries?.length ?? 0} 条，显示 {filtered.length} 条 · 只读
+          {entries === null
+            ? logsLoad.status === "error" ? "日志没读到" : "正在加载日志"
+            : `最近 ${entries.length} 条，显示 ${filtered.length} 条 · 只读`}
         </span>
       </div>
 
+      {logsLoad.status === "stale" && (
+        <StaleBanner error={logsLoad.error} onRetry={load} />
+      )}
       <Card className="py-1">
         <CardContent className="flex flex-col px-2 py-1">
           {entries === null ? (
-            <div className="flex flex-col gap-2 p-2">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
+            logsLoad.status === "error" ? (
+              <div className="p-2">
+                <LoadError title="日志" error={logsLoad.error} onRetry={load} />
+              </div>
+            ) : (
+              <div className="p-2"><LoadSkeleton /></div>
+            )
           ) : filtered.length === 0 ? (
             <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-              没有匹配的日志。
+              {entries.length === 0 ? "还没有日志记录。" : "没有匹配的日志，换个筛选试试。"}
             </p>
           ) : (
             filtered.map((e, i) => (

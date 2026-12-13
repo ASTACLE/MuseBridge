@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CACHE_UPDATED_EVENT, cachedJson, postJson } from "../lib/api";
+import { CACHE_ERROR_EVENT, CACHE_UPDATED_EVENT, cachedJson, getJson, postJson } from "../lib/api";
+import { useLoad } from "@/lib/use-load";
+import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { toast } from "sonner";
 import {
   AppWindowIcon, BookOpenIcon, BrainIcon, ClockIcon, CodeIcon,
@@ -14,7 +16,6 @@ import {
   DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -85,13 +86,22 @@ function toolDesc(name: string): string {
 
 export default function Tools() {
   const confirm = useConfirm();
-  const [market, setMarket] = useState<Market | null>(null);
+  // Four-state loads: a failed first fetch is an error with retry,
+  // never an endless skeleton; a failed refresh keeps old data
+  // marked stale (see lib/use-load.ts).
+  const marketLoad = useLoad<Market>(
+    (fresh) => cachedJson<Market>("/local/v1/market", { fresh }),
+    { pollMs: 15000, pollFresh: true },
+  );
+  const market = marketLoad.data;
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("全部");
   const [detail, setDetail] = useState<Group | null>(null);
   const [testing, setTesting] = useState("");
-  const [gh, setGh] = useState<GitHubSync | null>(null);
-  const [onemcp, setOnemcp] = useState<OneMCP | null>(null);
+  const ghLoad = useLoad<GitHubSync>(() => getJson<GitHubSync>("/local/v1/github-sync"));
+  const gh = ghLoad.data;
+  const onemcpLoad = useLoad<OneMCP>(() => getJson<OneMCP>("/local/v1/onemcp/settings"));
+  const onemcp = onemcpLoad.data;
   const [testResults, setTestResults] = useState<Record<string,{ok:boolean;message:string;ms:number}>>({});
   const [catOpen, setCatOpen] = useState(false);
 
@@ -99,27 +109,37 @@ export default function Tools() {
   // stale cache copy so the control does not bounce back to the
   // pre-switch state. Plain load() paints from cache instantly and
   // the background refresh swaps new data in via the event below.
+  const { reload: reloadMarket, setData: setMarket, markStale: markMarketStale } = marketLoad;
+  const { reload: reloadGh } = ghLoad;
+  const { reload: reloadOnemcp } = onemcpLoad;
   const load = useCallback((fresh = false) => {
-    cachedJson<Market>("/local/v1/market", { fresh }).then(setMarket).catch(() => {});
-    fetch("/local/v1/github-sync").then((r) => r.json()).then(setGh).catch(() => {});
-    fetch("/local/v1/onemcp/settings").then((r) => r.json()).then(setOnemcp).catch(() => {});
-  }, []);
+    reloadMarket(fresh);
+    reloadGh();
+    reloadOnemcp();
+  }, [reloadMarket, reloadGh, reloadOnemcp]);
   useEffect(() => {
     const onCache = (e: Event) => {
       const d = (e as CustomEvent<{ path: string; data: Market }>).detail;
       if (d?.path === "/local/v1/market") setMarket(d.data);
     };
+    const onCacheError = (e: Event) => {
+      const d = (e as CustomEvent<{ path: string; error: string }>).detail;
+      if (d?.path === "/local/v1/market") markMarketStale(d.error);
+    };
     window.addEventListener(CACHE_UPDATED_EVENT, onCache);
-    return () => window.removeEventListener(CACHE_UPDATED_EVENT, onCache);
-  }, []);
+    window.addEventListener(CACHE_ERROR_EVENT, onCacheError);
+    return () => {
+      window.removeEventListener(CACHE_UPDATED_EVENT, onCache);
+      window.removeEventListener(CACHE_ERROR_EVENT, onCacheError);
+    };
+  }, [setMarket, markMarketStale]);
   useEffect(() => {
-    load();
     if (location.hash === "#tools-detail") {
-      fetch("/local/v1/market").then((r) => r.json()).then((m) => setDetail(m.groups?.[1] ?? m.groups?.[0] ?? null)).catch(() => {});
+      getJson<Market>("/local/v1/market").then((m) => setDetail(m.groups?.[1] ?? m.groups?.[0] ?? null)).catch(() => {});
     }
-    const id = setInterval(() => load(true), 15000);
+    const id = setInterval(() => { reloadGh(); reloadOnemcp(); }, 15000);
     return () => clearInterval(id);
-  }, [load]);
+  }, [reloadGh, reloadOnemcp]);
   useEffect(() => {
     if (gh?.phase !== "waiting") return;
     const id = setInterval(load, 2000);
@@ -140,20 +160,20 @@ export default function Tools() {
     const prev = market;
     // Optimistic: flip now, confirm with a fresh fetch after; a
     // stale-cache reload here used to bounce the switch back.
-    setMarket((m) => m && { ...m, groups: m.groups.map((x) => x.id === g.id ? { ...x, enabled } : x) });
+    setMarket((m) => m ? { ...m, groups: m.groups.map((x) => x.id === g.id ? { ...x, enabled } : x) } : m);
     try {
       await postJson("/local/v1/market/switch", { group: g.id, enabled });
       toast.success(enabled ? `「${g.name}」已启用，已同步到 1MCP` : `「${g.name}」已停用，已同步到 1MCP，Muse 看不到也调不了`);
       load(true);
-    } catch { setMarket(prev); toast.error("开关失败"); }
+    } catch { if (prev) setMarket(prev); toast.error("开关失败"); }
   };
   const switchTool = async (tool: string, enabled: boolean) => {
     const prev = market;
-    setMarket((m) => m && { ...m, groups: m.groups.map((x) => ({ ...x, tools: x.tools.map((t) => t.name === tool ? { ...t, enabled } : t) })) });
+    setMarket((m) => m ? { ...m, groups: m.groups.map((x) => ({ ...x, tools: x.tools.map((t) => t.name === tool ? { ...t, enabled } : t) })) } : m);
     try {
       await postJson("/local/v1/market/switch", { tool, enabled });
       load(true);
-    } catch { setMarket(prev); toast.error("开关失败"); }
+    } catch { if (prev) setMarket(prev); toast.error("开关失败"); }
   };
   const test = async (g: Group) => {
     setTesting(g.id);
@@ -173,7 +193,8 @@ export default function Tools() {
     } catch { toast.error("卸载失败"); }
   };
 
-  if (!market) return <Skeleton className="h-64 w-full" />;
+  if (marketLoad.status === "loading") return <LoadSkeleton className="h-64" />;
+  if (!market) return <LoadError title="工具列表" error={marketLoad.error} onRetry={() => load(true)} />;
   const q = query.trim().toLowerCase();
   const groups = market.groups.filter((g) =>
     (cat === "全部" || g.category === cat) &&
@@ -221,6 +242,12 @@ export default function Tools() {
         {cats.length>6 && <Button variant="secondary" onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full">{catOpen?"收起":"更多 ⌄"}</Button>}
       </div>
       <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
+      {marketLoad.status === "stale" && <StaleBanner className="mt-3" error={marketLoad.error} onRetry={() => load(true)} />}
+      {onemcpLoad.status === "loading" && <div className="pt-6"><LoadSkeleton /></div>}
+      {onemcpLoad.status === "error" && <LoadError className="mt-6" title="1MCP 设置" error={onemcpLoad.error} onRetry={() => onemcpLoad.reload()} />}
+      {onemcpLoad.status === "stale" && <StaleBanner className="mt-6" error={onemcpLoad.error} onRetry={() => onemcpLoad.reload()} />}
+      {ghLoad.status === "error" && <LoadError className="mt-3" title="GitHub 同步状态" error={ghLoad.error} onRetry={() => ghLoad.reload()} />}
+      {ghLoad.status === "stale" && <StaleBanner className="mt-3" error={ghLoad.error} onRetry={() => ghLoad.reload()} />}
 
       {onemcp && <section className="pt-6"><h2 className="text-xl font-bold">1MCP 项目设置</h2>
         <div className="mt-3 rounded-xl border p-4">
@@ -230,8 +257,8 @@ export default function Tools() {
             <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.embedded ? `内部运行中${onemcp.settings.pid ? `（进程 ${onemcp.settings.pid}）` : ""}` : "内部 1MCP 未运行"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
             {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
             </div>
-            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson("/local/v1/onemcp/settings",{auto_update:v});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
-            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson("/local/v1/onemcp/update",{});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
+            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson("/local/v1/onemcp/settings",{auto_update:v});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
+            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson("/local/v1/onemcp/update",{});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
           </div>
         </div></section>}
       <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-xl font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
@@ -278,7 +305,7 @@ export default function Tools() {
               </div>
             ))}
             {detailGroup?.tools.length === 0 && <p className="text-sm text-muted-foreground">还没有加载出工具，可能要重启 1MCP。</p>}
-            {detailGroup && testResults[detailGroup.id] && <div className={cn("mt-3 rounded-lg px-3 py-2 text-xs break-all", testResults[detailGroup.id].ok?"bg-ok-bg text-ok":"bg-destructive/10 text-destructive")}>{testResults[detailGroup.id].ok?"✓ ":"✗ "}{testResults[detailGroup.id].message}（{testResults[detailGroup.id].ms} 毫秒）</div>}
+            {detailGroup && testResults[detailGroup.id] && <div className={cn("mt-3 rounded-lg px-3 py-2 text-xs break-all", testResults[detailGroup.id].ok?"bg-ok-bg text-ok-foreground":"bg-bad-bg text-bad-foreground")}>{testResults[detailGroup.id].ok?"✓ ":"✗ "}{testResults[detailGroup.id].message}（{testResults[detailGroup.id].ms} 毫秒）</div>}
             {detailGroup && <div className="flex gap-2 pt-3"><Button size="sm" variant="outline" disabled={testing===detailGroup.id||!detailGroup.enabled} onClick={()=>test(detailGroup)}>{testing===detailGroup.id?"测试中…":"真测试"}</Button>
             {detailGroup.removable && <Button size="sm" variant="destructive" onClick={async()=>{ if(await confirm({key:"uninstall-plugin",title:`卸载「${detailGroup.name}」？`,description:"它的工具会从 1MCP 移除。",confirmLabel:"卸载",destructive:true})) uninstall(detailGroup); }}>卸载</Button>}</div>}
           </div>

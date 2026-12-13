@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 
 /* Feedback-stream task page: pick a task, read its narrative
  * ledger, pause/stop it from the bottom bar. The switcher labels each
@@ -48,7 +49,7 @@ const STATUS_DOT: Record<TaskInfo["status"], string> = {
 
 export default function Tasks() {
   const confirm = useConfirm();
-  const { activity, refresh } = useStatus();
+  const { activity, activityError, refresh } = useStatus();
   const now = useNow();
   // Stable capsule order: by start time only, never by status or
   // activity, so capsules do not jump around while tasks run.
@@ -151,14 +152,26 @@ export default function Tasks() {
   const hiddenOthers = others.slice(visibleCount);
   if (moreOpen && hiddenOthers.length === 0) setMoreOpen(false);
 
+  // First frame / failed load is not "还没有任务": only a loaded
+  // activity snapshot with zero tasks may say that.
+  if (!activity) {
+    return activityError ? (
+      <LoadError title="任务列表" error={activityError} onRetry={refresh} />
+    ) : (
+      <LoadSkeleton className="h-32" />
+    );
+  }
   if (tasks.length === 0) {
     return (
-      <Card><CardContent>
-        <p className="text-sm text-muted-foreground">
-          还没有任务。Muse 开工时会先报计划，这里就会出现反馈流：
-          已处理多久、正在做什么、探索/运行/更改了什么，一眼能看清，还能暂停、停止。
-        </p>
-      </CardContent></Card>
+      <div className="flex flex-col gap-3">
+        {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
+        <Card><CardContent>
+          <p className="text-sm text-muted-foreground">
+            还没有任务。Muse 开工时会先报计划，这里就会出现反馈流：
+            已处理多久、正在做什么、探索/运行/更改了什么，一眼能看清，还能暂停、停止。
+          </p>
+        </CardContent></Card>
+      </div>
     );
   }
   const waiting = tasks.filter((t) => t.status === "waiting").length;
@@ -171,6 +184,7 @@ export default function Tasks() {
   const deletable = (t: TaskInfo) => ["done","stopped","stalled","closeable","paused"].includes(t.status);
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
       {waiting > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">等你确认 {waiting}</span>

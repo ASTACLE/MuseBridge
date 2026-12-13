@@ -114,13 +114,30 @@ func clearStaleIndexLock(ctx context.Context, dir string) {
 // Look one level down: exactly one child repo is unambiguous and
 // gets checkpointed; several child repos is ambiguous and is
 // reported plainly instead of guessing which one the task edits.
+// displayDir names the directory that was actually searched,
+// without leaking the full path: the last two segments identify it
+// (e.g. "Muse/muse-pc-bridge") while the user's home path stays out
+// of notes that travel into task streams and reports.
+func displayDir(dir string) string {
+	clean := filepath.Clean(dir)
+	base := filepath.Base(clean)
+	parent := filepath.Base(filepath.Dir(clean))
+	if parent == "." || parent == string(filepath.Separator) || parent == base {
+		return base
+	}
+	return parent + "/" + base
+}
+
 func resolveRepoDir(ctx context.Context, dir string) (string, string) {
 	if _, err := git(ctx, dir, "rev-parse", "--show-toplevel"); err == nil {
 		return dir, ""
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", "工作目录不是 git 仓库，改动不可撤销"
+		// Nonexistent/unreadable is a different problem from
+		// "not a repo", and the note must say which directory was
+		// searched or the misreport cannot be located at all.
+		return "", "查找的目录「" + displayDir(dir) + "」不存在或读不了，没法留存档点，改动不可撤销；报计划时确认 workspace 写的是电脑上真实存在的项目目录"
 	}
 	var repos []string
 	for _, e := range entries {
@@ -135,9 +152,9 @@ func resolveRepoDir(ctx context.Context, dir string) (string, string) {
 	case 1:
 		return filepath.Join(dir, repos[0]), ""
 	case 0:
-		return "", "工作目录不是 git 仓库，改动不可撤销"
+		return "", "在「" + displayDir(dir) + "」和它的一层子目录里没找到 git 仓库，改动不可撤销；报计划时把 workspace 写到具体仓库目录"
 	default:
-		return "", "工作目录下有多个 git 仓库（" + strings.Join(repos, "、") + "），无法确定存档哪一个，改动不可撤销；报计划时把 workspace 写到具体仓库目录"
+		return "", "「" + displayDir(dir) + "」下有多个 git 仓库（" + strings.Join(repos, "、") + "），无法确定存档哪一个，改动不可撤销；报计划时把 workspace 写到具体仓库目录"
 	}
 }
 
@@ -149,7 +166,7 @@ func takeOnce(ctx context.Context, dir string) Info {
 	dir = repoDir
 	root, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return Info{Kind: "none", Undoable: false, Note: "工作目录不是 git 仓库，改动不可撤销"}
+		return Info{Kind: "none", Undoable: false, Note: "在「" + displayDir(dir) + "」没确认到 git 仓库根目录，改动不可撤销"}
 	}
 	rel, err := filepath.Rel(root, dir)
 	if err != nil || strings.HasPrefix(rel, "..") {

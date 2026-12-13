@@ -27,6 +27,12 @@ type StatusState = {
   connection: ConnectionInfo | null;
   activity: ActivitySnapshot | null;
   stale: boolean;
+  /* Per-resource failure, so pages can tell the four states apart:
+   * data null + error null = still loading; data null + error =
+   * failed (show retry, never an empty state); data + error = stale
+   * old data. `stale` alone could not express the first two. */
+  connectionError: string | null;
+  activityError: string | null;
   refresh: () => void;
 };
 
@@ -34,6 +40,8 @@ const StatusContext = createContext<StatusState>({
   connection: null,
   activity: null,
   stale: false,
+  connectionError: null,
+  activityError: null,
   refresh: () => {},
 });
 
@@ -41,6 +49,8 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   const [connection, setConnection] = useState<ConnectionInfo | null>(null);
   const [activity, setActivity] = useState<ActivitySnapshot | null>(null);
   const [stale, setStale] = useState(false);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [activityError, setActivityError] = useState<string | null>(null);
   const inFlight = useRef(false);
 
   const refresh = useCallback(() => {
@@ -48,12 +58,17 @@ export function StatusProvider({ children }: { children: ReactNode }) {
     inFlight.current = true;
     Promise.allSettled([getConnection(), getActivity()])
       .then(([conn, act]) => {
-        let ok = true;
-        if (conn.status === "fulfilled") setConnection(conn.value);
-        else ok = false;
-        if (act.status === "fulfilled") setActivity(act.value);
-        else ok = false;
-        setStale(!ok);
+        const msg = (e: unknown) =>
+          e instanceof Error && e.message ? e.message : String(e);
+        if (conn.status === "fulfilled") {
+          setConnection(conn.value);
+          setConnectionError(null);
+        } else setConnectionError(msg(conn.reason));
+        if (act.status === "fulfilled") {
+          setActivity(act.value);
+          setActivityError(null);
+        } else setActivityError(msg(act.reason));
+        setStale(conn.status !== "fulfilled" || act.status !== "fulfilled");
       })
       .finally(() => {
         inFlight.current = false;
@@ -96,7 +111,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   return (
-    <StatusContext.Provider value={{ connection, activity, stale, refresh }}>
+    <StatusContext.Provider value={{ connection, activity, stale, connectionError, activityError, refresh }}>
       {children}
     </StatusContext.Provider>
   );

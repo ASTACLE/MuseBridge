@@ -143,8 +143,8 @@ function EventDetail({ e }: { e: ActivityEvent }) {
         </span>
         {(e.lines_added || e.lines_removed) ? (
           <span className="shrink-0 text-xs tabular-nums">
-            <span className="text-ok">+{e.lines_added ?? 0}</span>{" "}
-            <span className="text-bad">-{e.lines_removed ?? 0}</span>
+            <span className="text-ok-foreground">+{e.lines_added ?? 0}</span>{" "}
+            <span className="text-bad-foreground">-{e.lines_removed ?? 0}</span>
           </span>
         ) : null}
         {(e.bytes ?? 0) > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes!)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes! / (e.duration_ms / 1000))}/s` : ""}</span>}
@@ -182,7 +182,7 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
         <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse text-primary")} />
         <span className={cn("min-w-0 flex-1 break-all", running && "font-medium text-foreground")}>{groupLabel(category, events)}</span>
         {(added > 0 || removed > 0) && (
-          <span className="shrink-0 text-xs tabular-nums"><span className="text-ok">+{added}</span> <span className="text-bad">-{removed}</span></span>
+          <span className="shrink-0 text-xs tabular-nums"><span className="text-ok-foreground">+{added}</span> <span className="text-bad-foreground">-{removed}</span></span>
         )}
         {runningMs > 0 && <span className="shrink-0 text-xs tabular-nums text-primary">已运行 {durationWord(runningMs)}</span>}
         {!running && category === "command" && totalMs > 0 && <span className="shrink-0 text-xs tabular-nums">{durationWord(totalMs)}</span>}
@@ -317,7 +317,7 @@ export function Changes({ task }: { task: TaskInfo }) {
               : `${changes.length} 个文件已更改`}
           {changes && changes.length > 0 && (
             <span className="tabular-nums">
-              <span className="text-ok">+{added}</span> <span className="text-bad">-{removed}</span>
+              <span className="text-ok-foreground">+{added}</span> <span className="text-bad-foreground">-{removed}</span>
             </span>
           )}
           <ChevronRightIcon className={cn("size-3 transition-transform", open && "rotate-90")} />
@@ -368,9 +368,9 @@ export function Changes({ task }: { task: TaskInfo }) {
                   onClick={() => setOpenFile(openFile === c.path ? "" : c.path)}
                 >
                   <span className="min-w-0 flex-1 truncate font-mono text-xs">{c.path}</span>
-                  {c.new && <span className="text-xs text-ok">新建</span>}
+                  {c.new && <span className="text-xs text-ok-foreground">新建</span>}
                   <span className="text-xs tabular-nums">
-                    <span className="text-ok">+{c.added}</span> <span className="text-bad">-{c.removed}</span>
+                    <span className="text-ok-foreground">+{c.added}</span> <span className="text-bad-foreground">-{c.removed}</span>
                   </span>
                 </button>
                 {openFile === c.path && fileDiff && (
