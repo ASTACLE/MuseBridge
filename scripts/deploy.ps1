@@ -185,6 +185,15 @@ foreach ($dir in @($DeployRoot, $ReleaseDir)) {
     if (-not (Test-Path $dir)) {
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
     }
+    $installerSrc = Join-Path $RepoRoot "bundle-staging\installer"
+    if (Test-Path "$installerSrc\node.exe") {
+        $installerDst = Join-Path $dir "installer"
+        if (-not (Test-SamePath $installerSrc $installerDst)) {
+            if (Test-Path $installerDst) { Remove-Item $installerDst -Recurse -Force }
+            Copy-Item $installerSrc $installerDst -Recurse -Force
+            Write-Host "copied installer: $installerDst"
+        }
+    }
     foreach ($name in $exeNames) {
         $src = Join-Path $RepoRoot $name
         $dst = Join-Path $dir $name
