@@ -98,7 +98,8 @@ Copy-Item "$root\version.txt" $pkg
 $bundle = "$root\bundle-staging\1mcp"
 if (Test-Path "$bundle\node.exe") {
   Copy-Item $bundle "$pkg\1mcp" -Recurse
-  Write-Host "bundled slim 1MCP from $bundle"
+  Copy-Item "$bundle\THIRD_PARTY_NOTICES.md" $pkg
+  Write-Host "bundled 1MCP full toolset from $bundle"
 } else {
   throw "bundled 1MCP missing at $bundle - run scripts/bundle-1mcp.ps1 first; refusing to assemble a package without its engine"
 }

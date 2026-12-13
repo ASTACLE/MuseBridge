@@ -14,9 +14,10 @@ import (
 	"time"
 )
 
-// The release package bundles a slim 1MCP (agent + filesystem
-// server + node runtime) in a 1mcp/ folder next to the exe, so a
-// fresh user needs no manual install. EnsureMCP starts it when
+// The release package bundles 1MCP with the full default toolset
+// (agent + node tools + node runtime + uv for Python tools) in a
+// 1mcp/ folder next to the exe, so a fresh user needs no manual
+// install and does not get an empty shell. EnsureMCP starts it when
 // nothing answers on the local 1MCP port; an existing 1MCP setup
 // (like a developer's) is left untouched.
 
@@ -99,8 +100,12 @@ func startBundledMCP(workspace string) bool {
 	return false
 }
 
-// writeMCPConfig presets %APPDATA%\1mcp\mcp.json with only the
-// filesystem server, and only when no config exists yet.
+// writeMCPConfig presets %APPDATA%\1mcp\mcp.json with the full
+// default toolset, and only when no config exists yet. Node tools
+// run from the bundle; Python tools (git, windows-mcp, serena) are
+// auto-installed on first start by the bundled uvx (needs internet
+// once), so a fresh PC ends up with the same tools, not an empty
+// shell with only the filesystem server.
 func writeMCPConfig(bundle, workspace string) error {
 	appData := os.Getenv("APPDATA")
 	if appData == "" {
@@ -114,16 +119,30 @@ func writeMCPConfig(bundle, workspace string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	node := filepath.Join(bundle, "node.exe")
+	uvx := filepath.Join(bundle, "uvx.exe")
+	nm := func(parts ...string) string {
+		return filepath.Join(append([]string{bundle, "node_modules"}, parts...)...)
+	}
+	server := func(command string, args ...string) map[string]any {
+		return map[string]any{"command": command, "args": args, "type": "stdio"}
+	}
 	cfg := map[string]any{
 		"mcpServers": map[string]any{
-			"files": map[string]any{
-				"command": filepath.Join(bundle, "node.exe"),
-				"args": []string{
-					filepath.Join(bundle, "node_modules", "@modelcontextprotocol",
-						"server-filesystem", "dist", "index.js"),
-					workspace,
-				},
-			},
+			"files": server(node,
+				nm("@modelcontextprotocol", "server-filesystem", "dist", "index.js"),
+				workspace),
+			"dc": server(node,
+				nm("@wonderwhy-er", "desktop-commander", "dist", "index.js")),
+			"ctx7": server(node,
+				nm("@upstash", "context7-mcp", "dist", "index.js")),
+			"sequential-thinking": server(node,
+				nm("@modelcontextprotocol", "server-sequential-thinking", "dist", "index.js")),
+			"git":    server(uvx, "--python", "3.13", "mcp-server-git"),
+			"win":    server(uvx, "--python", "3.13", "windows-mcp==0.6.9"),
+			"serena": server(uvx, "--python", "3.13", "--from",
+				"git+https://github.com/oraios/serena", "serena",
+				"start-mcp-server", "--context", "desktop-app"),
 		},
 	}
 	data, _ := json.MarshalIndent(cfg, "", "  ")
