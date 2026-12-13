@@ -76,6 +76,9 @@ jobs:
             grep -E '^(--- FAIL|FAIL|panic)' -A 3 test.log | head -60 | while IFS= read -r line; do
               echo "::error::$line"
             done
+            tail -40 test.log | while IFS= read -r line; do
+              echo "::error::tail: $line"
+            done
             exit "$code"
           fi
 
