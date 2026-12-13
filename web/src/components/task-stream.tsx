@@ -311,15 +311,20 @@ export function Changes({ task }: { task: TaskInfo }) {
   }, [task.id, task.last_activity_at, task.checkpoint?.undoable]);
 
   if (!task.checkpoint?.undoable) {
+    // One quiet line, not a warning block: the note already says
+    // why (usually the reported workspace is not a git repo on
+    // this PC); repeating the full explanation every render
+    //spammed the stream end. Details live in the title tooltip.
     return (
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-foreground/70">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <p className="text-xs text-muted-foreground"
+          title="现在补留的话，存档点是此刻的状态，之后撤销只退回补留这一刻，退不回任务开始前。">
           {task.checkpoint?.note ?? "未留存档点，改动不可撤销。"}
-          {" "}现在补留的话，存档点是此刻的状态，之后撤销只退回补留这一刻，退不回任务开始前。
         </p>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
+          className="h-7 px-2 text-xs text-muted-foreground"
           disabled={busy}
           onClick={async () => {
             setBusy(true);

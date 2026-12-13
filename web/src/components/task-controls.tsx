@@ -12,23 +12,23 @@ import { StatusDot } from "@/components/status-dot";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
-/* Bottom control capsule, B design （批5, user-selected):
+/* Bottom control capsule, B design (user-selected, anchor
+ * corrected 2026-12-13 after real-device feedback):
  * icon-only h-9 pill (same height as the top task tab) holding
  * status dot + elapsed clock, pause/play as a bare icon, stop
  * as a solid bridge-blue round button with a white square, and
- * the three-dot anchor. The anchor is ONE element that never
- * moves between folded and expanded: folded it is the round
- * button at the bottom, right of center — the right end of the
- * centered expanded capsule's footprint, not the screen corner;
- * tapping grows the capsule leftward from the anchor until the
- * whole capsule is centered, the anchor staying at the same
- * physical spot, bottom edges on one line. Folded tap = expand;
- * expanded tap = overflow menu (auto-approve / workspace,
- * restored 2026-12-13); folding is tap-elsewhere / scroll
- * (batch 2 timing, in task-card). Root cause of the old jump:
- * folded and expanded three-dots were two different elements in
- * two different places, and the expanded row sat 4px above the
- * folded button's bottom line. */
+ * the three-dot anchor. The anchor is ONE element pinned to the
+ * panel's bottom-right corner (12px from the right edge, 12px
+ * above the panel bottom where the nav bar begins); it never
+ * moves between folded and expanded. Folded it is the 36px
+ * white round button in the corner with the status dot at its
+ * top-right; tapping grows the capsule LEFTWARD from the corner
+ * (right edge fixed), so the expanded capsule ends at the
+ * corner instead of centering — centering was the root cause of
+ * the folded dot floating right-of-center, which the user
+ * rejected on device. Folded tap = expand; expanded tap =
+ * overflow menu (auto-approve / workspace); folding is
+ * tap-elsewhere / scroll (batch 2 timing, in task-card). */
 function clockElapsed(task: TaskInfo, toMs: number): string {
   const sec = Math.floor(elapsedMs(task, toMs) / 1000);
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
@@ -38,12 +38,11 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
 
 export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { task: TaskInfo; collapsed?: boolean; areaW?: number; onExpand?: () => void }) {
   // Morph measurement: the shell animates its width between the
-  // 36px round button and its natural width, right edge fixed
-  // at the expanded capsule's right edge, so growth is purely
-  // leftward from the anchor. Expanded width is capped to the
-  // area minus 12px margins and centered; the anchor center is
-  // derived from that centered geometry and is identical in
-  // both states by construction.
+  // 36px round button and its natural width, right edge pinned
+  // 12px from the panel's right edge in both states, so growth
+  // is purely leftward from the corner anchor and the anchor
+  // never moves. Expanded width is capped to the area minus
+  // 24px of margins.
   const contentRef = useRef<HTMLDivElement>(null);
   const [naturalW, setNaturalW] = useState(0);
   const lastW = useRef(0);
@@ -156,15 +155,14 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
   const paused = task.status === "paused";
   const statusWord = TASK_STATUS_LABEL[task.status];
   const clock = clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
-  // Anchor geometry: expanded capsule centered in the area; its
-  // right edge and the anchor center are the same folded or
-  // expanded, so the three dots never jump.
+  // Anchor geometry: right edge pinned to the corner (12px
+  // margin) folded or expanded, so the three dots never jump
+  // and never float mid-panel. The menu opens above the
+  // capsule, right-aligned to the same corner.
   const expandedW = Math.min(naturalW || 36, Math.max(36, areaW - 24));
-  const expandedLeft = areaW > 0 ? (areaW - expandedW) / 2 : 0;
-  const shellRight = areaW > 0 ? areaW - (expandedLeft + expandedW) : 12;
-  const anchorLeft = areaW > 0 ? expandedLeft + expandedW - 36 : undefined;
-  const centerX = expandedLeft + expandedW / 2;
-  const menuLeft = areaW > 0 ? Math.max(8, Math.min(centerX - 128, areaW - 264)) : 8;
+  const shellRight = 12;
+  const centerX = areaW > 0 ? areaW - 12 - expandedW / 2 : 0;
+  const menuLeft = areaW > 0 ? Math.max(8, areaW - 12 - 256) : 8;
   const iconBtn = "mb-hit inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
   const stopButton = (
     <button type="button" disabled={busy} aria-label="停止" title="停止"
@@ -285,9 +283,10 @@ export function ControlBar({ task, collapsed = false, areaW = 0, onExpand }: { t
           if (collapsed) { onExpand?.(); return; }
           setMenu(!menu); if (menu) setWsOpen(false);
         }}
-        style={anchorLeft !== undefined ? { left: anchorLeft } : { right: 12 }}
+        style={{ right: 12 }}
         className={cn(
           "mb-hit pointer-events-auto absolute bottom-0 z-30 size-9 shrink-0 rounded-full p-0 transition-colors active:scale-95",
+          collapsed && "border bg-card shadow-float hover:bg-card",
           menuOpen && "bg-muted text-foreground",
         )}
       >

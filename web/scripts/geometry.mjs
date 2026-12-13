@@ -434,6 +434,7 @@ const pillState = () => evalJson(`(() => {
     state: pill.getAttribute("data-mb-control-pill"),
     shellCenter: Math.round(sr.left + sr.width / 2),
     parentCenter: Math.round(parent.left + parent.width / 2),
+    parentRight: Math.round(parent.right), parentBottom: Math.round(parent.bottom),
     shellLeft: Math.round(sr.left), shellRight: Math.round(sr.right),
     shellWidth: Math.round(sr.width), shellH: Math.round(sr.height),
     shellBottom: Math.round(sr.bottom), rowBottom: Math.round(rr.bottom),
@@ -497,11 +498,15 @@ await new Promise((r) => setTimeout(r, 600));
 const pillScroll = await pillState();
 if (!pill0 || pill0.state !== "round" ||
     !pill1 || pill1.state !== "visible" ||
-    // B anchor: three-dot center identical folded vs expanded,
-    // expanded capsule centered, bottom edges on one line.
+    // Corner anchor (2026-12-13 device feedback): three-dot
+    // pinned to the panel bottom-right (right edge = parent
+    // right - 12) folded AND expanded, center identical,
+    // bottom edges on one line. Centered-capsule geometry made
+    // the folded dot float right-of-center; do not regress.
     pill0.anchorCenterX !== pill1.anchorCenterX ||
     pill0.anchorCenterY !== pill1.anchorCenterY ||
-    Math.abs(pill1.shellCenter - pill1.parentCenter) > 1 ||
+    pill0.shellRight !== pill0.parentRight - 12 ||
+    pill1.shellRight !== pill1.parentRight - 12 ||
     pill0.anchorBottom !== pill1.anchorBottom ||
     pill0.rowBottom !== pill1.rowBottom ||
     pill1.anchorBottom !== pill1.rowBottom ||
@@ -528,7 +533,7 @@ if (!pill0 || pill0.state !== "round" ||
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pillDown, pill4, pillScroll })}`);
 } else {
-  console.log(`geometry OK tasks-pill (B anchor: three-dot center fixed at ${pill1.anchorCenterX},${pill1.anchorCenterY} folded=expanded, capsule centered, bottoms aligned, hit>=44, icon-only ${pill1.text})`);
+  console.log(`geometry OK tasks-pill (corner anchor: three-dot center fixed at ${pill1.anchorCenterX},${pill1.anchorCenterY} folded=expanded, right edge parent-12, bottoms aligned, hit>=44, icon-only ${pill1.text})`);
 }
 // Wide screens keep the pill resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -536,7 +541,7 @@ await page("Page.navigate", { url: `${origin}/?v=pill-wide#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const pillWide = await pillState();
 await shot("tasks-wide-pill-visible.png");
-if (!pillWide || pillWide.state !== "visible" || Math.abs(pillWide.shellCenter - pillWide.parentCenter) > 1) {
+if (!pillWide || pillWide.state !== "visible" || pillWide.shellRight !== pillWide.parentRight - 12) {
   failures++;
   console.log(`geometry FAIL tasks-pill-wide: ${JSON.stringify(pillWide)}`);
 } else {
