@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,7 +27,7 @@ type Account = {
 type Stage = "waiting_join" | "waiting_approval" | "joining" | "rejected" | "cancelled" | "expired";
 type Pending = {
   id: string; name: string; stage: Stage;
-  scopes: Scopes; roots: string[]; new_peers: string[];
+  scopes: Scopes; roots: string[];
   reported_name?: string; avatar_url?: string; device?: string;
   expires_at: string;
 };
@@ -322,6 +322,22 @@ export default function Accounts() {
     load();
   };
 
+  // Unsaved edit guard: switching rows (or collapsing) with a
+  // dirty edit asks first instead of silently discarding it.
+  const editDirty = (a: Account) =>
+    !!edit && openId === a.id &&
+    (edit.name !== a.name || edit.network !== !!a.network_enabled ||
+      edit.roots !== relRoots(a.roots, workspace) ||
+      SCOPES.some((s) => edit.scopes[s.key] !== a.scopes[s.key]));
+  const guardSwitch = async (from: Account | undefined): Promise<boolean> => {
+    if (!from || !editDirty(from)) return true;
+    return confirm({
+      key: "discard-account-edit", title: `放弃对「${from.name}」的未保存修改？`,
+      description: "权限、工作区等改动还没保存，切换后会丢掉。想保留先点「保存，立刻生效」。",
+      confirmLabel: "放弃修改", destructive: true,
+    });
+  };
+
   const empty = accounts !== null && accounts.length === 0 && pending.length === 0;
 
   return (
@@ -412,8 +428,7 @@ export default function Accounts() {
                     <div className="text-sm text-muted-foreground">
                       {p.stage === "joining"
                         ? "已允许，正在生成接入密钥…"
-                        : <>邀请已发出 · 等待对方加入 · 还剩 {countdown(p.expires_at, now)} 过期
-                            {p.new_peers.length > 0 && <> · 出现了新设备「{p.new_peers.join("、")}」</>}</>}
+                        : <>邀请已发出 · 等待对方加入 · 还剩 {countdown(p.expires_at, now)} 过期</>}
                     </div>
                   </div>
                   {p.stage === "waiting_join" && (
@@ -452,9 +467,11 @@ export default function Accounts() {
                   {/* 账号行是真按钮：键盘可达、读屏可辨，不再是 div 点击 */}
                   <button type="button" aria-expanded={open}
                     aria-label={`${a.name}，${stateText}，${open ? "收起设置" : "展开设置"}`}
-                    className="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-left"
-                    onClick={() => {
-                      if (open) { setOpenId(null); return; }
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    onClick={async () => {
+                      const from = accounts.find((x) => x.id === openId);
+                      if (!(await guardSwitch(from))) return;
+                      if (open) { setOpenId(null); setEdit(null); return; }
                       setEdit({ name: a.name, scopes: a.scopes, roots: relRoots(a.roots, workspace), network: !!a.network_enabled });
                       setOpenId(a.id);
                     }}>
@@ -462,30 +479,29 @@ export default function Accounts() {
                     <Avatar name={a.name} url={a.avatar_url} dim={a.state === "disabled"} />
                     <span className={`absolute right-0 bottom-0 size-3 rounded-full border-2 border-background ${dot}`} />
                   </span>
-                  <div className="min-w-48 flex-1">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2 font-medium">
                       {a.name}
                       <span className="text-sm font-normal text-muted-foreground">{stateText}</span>
-                      {a.device && <span className="text-sm font-normal text-muted-foreground">设备 {a.device}</span>}
                       {a.running_tasks > 0 && <Badge variant="outline">{a.running_tasks} 个任务进行中</Badge>}
                     </div>
-                    <div className="text-sm text-muted-foreground">
-                      {ago(a.last_activity)}
-                      {a.current_task ? ` · 正在做：${a.current_task}` : " · 暂无进行中任务"}
-                    </div>
-                    <div className="text-sm text-muted-foreground">
-                      {permText(a.scopes, a.roots, workspace)}
+                    <div title={permText(a.scopes, a.roots, workspace)} className="line-clamp-2 text-sm break-words text-muted-foreground">
+                      {ago(a.last_activity)} · {permText(a.scopes, a.roots, workspace)}
                     </div>
                   </div>
                   </button>
                   {a.has_access_key && (
-                    <Button size="sm" onClick={() => copyAccessKey(a)}>
-                      复制接入密钥
-                    </Button>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      <Button size="sm" variant="outline" title="复制后粘贴到 Muse 弹出的连接卡里；复制只走剪贴板，不显示明文" onClick={() => copyAccessKey(a)}>
+                        复制接入密钥
+                      </Button>
+                      <span className="hidden text-xs text-muted-foreground sm:inline">复制后粘贴到连接卡</span>
+                    </span>
                   )}
                 </div>
                 {open && edit && (
                   <div className="flex flex-col gap-3 border-t bg-muted/40 px-4 py-3">
+                    {a.device && <div className="text-sm text-muted-foreground">设备 {a.device}{a.current_task ? ` · 正在做：${a.current_task}` : ""}</div>}
                     <div className="flex flex-col gap-2">
                       <label className="text-sm font-medium">名字</label>
                       <Input value={edit.name} className="w-52"
@@ -505,7 +521,7 @@ export default function Accounts() {
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>
-                      <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>取消</Button>
+                      <Button size="sm" variant="ghost" onClick={async () => { if (await guardSwitch(a)) { setOpenId(null); setEdit(null); } }}>取消</Button>
                     </div>
                     <div className="flex flex-wrap gap-2 border-t pt-3">
                       <Button size="sm" variant="outline" onClick={() => toggleDisabled(a)}>

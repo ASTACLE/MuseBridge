@@ -25,9 +25,8 @@ import (
 //     the rest via append_file (verified 192 KB byte-exact).
 //   - dc_1mcp_read_file / dc_1mcp_write_file / dc_1mcp_start_search are
 //     NOT usable from a session started on this PC: they fail with
-//     -32000 interaction_capacity_exceeded, over loopback and over the
-//     Tailscale Serve address alike, while the same client from a
-//     remote tailnet node works. The gateway is files-only until 1MCP
+//     -32000 interaction_capacity_exceeded, over loopback (and,
+//     historically, over the since-removed tailnet Serve address). The gateway is files-only until 1MCP
 //     fixes local dc (design doc section 3 item 12); there is no
 //     chunked-read path, and content search is done gateway-side in
 //     ops.go instead of dc start_search.

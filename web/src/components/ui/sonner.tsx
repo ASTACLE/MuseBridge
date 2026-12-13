@@ -11,6 +11,9 @@ function Toaster(props: ToasterProps) {
           description: "!text-muted-foreground",
           actionButton: "!bg-primary !text-primary-foreground",
           cancelButton: "!bg-muted !text-muted-foreground",
+          // Errors are uniformly red (batch 4); persistence is
+          // set in lib/toast.ts.
+          error: "!border-bad/60 !bg-bad-bg !text-bad-foreground",
         },
       }}
       {...props}

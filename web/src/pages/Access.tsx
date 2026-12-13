@@ -1,11 +1,10 @@
 import { useState } from "react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   errorMessage,
   getJson,
   getOnboardStatus,
   listTools,
-  onboardServe,
   type OnboardStatus,
   setMode,
   setToolTier,
@@ -90,7 +89,7 @@ export default function Access() {
       connLoad.setData(fresh);
       setProbedAt(new Date().toLocaleTimeString());
       if (fresh.easytier?.listening) toast.success("EasyTier 主通道正常");
-      else toast.error("EasyTier 主通道未监听，Muse 暂时只能走备用通道");
+      else toast.error("EasyTier 主通道未监听，Muse 现在连不上这台电脑");
     } catch (e) {
       toast.error(`测试失败，没读到连接状态：${(e as Error).message}`);
     }
@@ -126,11 +125,8 @@ export default function Access() {
   const writeTools =
     gateway?.filter((t) => !READ_TOOLS.includes(t.name)) ?? [];
 
-  const ts = conn?.tailscale;
   const et = conn?.easytier;
   const etConnected = !!et?.listening;
-  const tsConnected = !!(ts?.running && ts?.serve_gateway);
-  const gwUrl = conn?.gateway_url ?? "";
   const etUrl = et?.addr ? `http://${et.addr}` : "";
   // Unknown / unconfigured / paused are three different states;
   // only a configured, non-listening channel may say 已暂停, and
@@ -140,11 +136,19 @@ export default function Access() {
     ? connLoad.status === "error" ? "● 状态读取失败" : "● 检查中"
     : !et?.addr ? "● 未配置"
     : etConnected ? "● 已连接" : "● 已暂停";
-  const tsLabel = connUnknown
-    ? connLoad.status === "error" ? "● 状态读取失败" : "● 检查中"
-    : !ts?.installed ? "● 未安装"
-    : !ts.running ? "● 未运行"
-    : tsConnected ? "● 备用可用" : "● 备用已暂停";
+  // First screen answers one question only: can Muse connect?
+  // Addresses and mechanics live in the detail cards below.
+  const verdict = connUnknown
+    ? connLoad.status === "error"
+      ? { ok: false, title: "还不能判断能不能连", desc: "连接状态没读到，先点重试或测试连接。" }
+      : { ok: false, title: "正在检查能不能连…", desc: "读到状态后这里会直接给结论。" }
+    : !et?.addr
+      ? { ok: false, title: "Muse 还连不上这台电脑", desc: "EasyTier 主通道未配置。尾网备用已移除，现在只有 EasyTier（Link）一条通道。" }
+      : !etConnected
+        ? { ok: false, title: "Muse 现在连不上这台电脑", desc: "EasyTier 主通道已暂停，开启连接后恢复。没有备用通道。" }
+        : !conn.mcp.reachable
+          ? { ok: false, title: "能连上网关，但工具还不能用", desc: "EasyTier 主通道正常，1MCP 未连接，文件和工具暂时不可用。" }
+          : { ok: true, title: "Muse 能连上这台电脑", desc: "EasyTier 主通道和 1MCP 都正常。" };
   return (
     <div className="flex flex-col gap-6">
       {connLoad.status === "error" && (
@@ -154,72 +158,59 @@ export default function Access() {
         <StaleBanner error={connLoad.error} onRetry={loadConn} />
       )}
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
-          <div className="font-medium">EasyTier 主通道</div>
-          <div className="text-muted-foreground">
-            {connUnknown
-              ? connLoad.status === "error" ? "连接状态没读到，不能判断主通道是否可用。" : "检查中…"
-              : !et?.addr ? "未配置 EasyTier 监听，Muse 只能走备用通道。未配置时开启按钮不可用。"
-              : etConnected ? `已入网 Link · 网关监听 ${et.addr}` : "主通道已暂停，Muse 暂时只能走备用通道。"}
-          </div>
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
           <div className="flex flex-wrap items-center gap-2">
+            <span className={verdict.ok ? "size-2.5 rounded-full bg-ok" : "size-2.5 rounded-full bg-bad"} />
+            <span className="text-base font-semibold">{verdict.title}</span>
+          </div>
+          <div className="text-muted-foreground">{verdict.desc}</div>
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button variant="outline" size="sm" onClick={testConn}>测试连接</Button>
+            {probedAt && <span className="text-muted-foreground">最近探测 {probedAt}</span>}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">EasyTier 主通道</span>
             <span className={etConnected ? "font-medium text-ok-foreground" : "font-medium text-muted-foreground"}>
               {etLabel}
             </span>
-            <span className="text-muted-foreground">连接方式：EasyTier（Link 内网，不暴露公网）· 主通道</span>
           </div>
-          {etUrl && (
-            <div className="flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{etUrl}</code>
-              <Button variant="outline" size="sm" onClick={() => copyAddr(etUrl)}>复制</Button>
-            </div>
-          )}
+          <div className="text-muted-foreground">
+            {connUnknown
+              ? connLoad.status === "error" ? "连接状态没读到，不能判断主通道是否可用。" : "检查中…"
+              : !et?.addr ? "未配置 EasyTier 监听，Muse 连不上这台电脑。未配置时开启按钮不可用。"
+              : etConnected ? "已入网 Link，Muse 经内网连进来，不暴露公网。" : "主通道已暂停，Muse 现在连不上这台电脑。"}
+          </div>
           <div className="flex flex-wrap gap-2">
             {etConnected ? (
               <Button variant="outline" size="sm" disabled={connUnknown} onClick={async () => {
-                if (await confirm({ key: "pause-main-channel", title: "暂停 EasyTier 主通道？", description: "暂停后 Muse 只能走尾网备用通道；备用也不可用时它将连不上这台电脑。随时可以再开启。", confirmLabel: "暂停主通道" }))
-                  act("/local/v1/easytier/stop", "主通道已暂停，备用通道仍可用");
+                if (await confirm({ key: "pause-main-channel", title: "暂停 EasyTier 主通道？", description: "这是唯一的远程通道（尾网备用已移除），暂停后 Muse 将连不上这台电脑。随时可以再开启。", confirmLabel: "暂停主通道" }))
+                  act("/local/v1/easytier/stop", "主通道已暂停，Muse 现在连不上这台电脑");
               }}>暂停连接</Button>
             ) : (
               <Button size="sm" disabled={connUnknown || !et?.addr} onClick={() => act("/local/v1/easytier/start", "主通道已开启")}>开启连接</Button>
             )}
-            <Button variant="outline" size="sm" onClick={testConn}>测试连接</Button>
-            {probedAt && <span className="self-center text-muted-foreground">最近探测 {probedAt}</span>}
           </div>
-          <div className="font-medium pt-2">尾网备用（Tailscale）</div>
-          <div className="text-muted-foreground">
-            {connUnknown
-              ? connLoad.status === "error" ? "连接状态没读到，不能判断备用通道是否可用。" : "检查中…"
-              : !ts?.installed ? "没装 Tailscale，备用通道不可用。"
-              : !ts.running ? "Tailscale 没在运行，备用通道不可用。"
-              : `已入网：${ts.dns_name} · 网关映射 ${ts.serve_gateway ? "已挂" : "未挂"} · 1MCP 映射 ${ts.serve_mcp ? "已挂" : "未挂"}`}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={tsConnected ? "font-medium text-ok-foreground" : "font-medium text-muted-foreground"}>
-              {tsLabel}
-            </span>
-            <span className="text-muted-foreground">连接方式：Tailscale Serve · HTTPS 端口 9444</span>
-          </div>
-          {gwUrl && (
-            <div className="flex flex-wrap items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{gwUrl}</code>
-              <Button variant="outline" size="sm" onClick={() => copyAddr(gwUrl)}>复制</Button>
-            </div>
+          {etUrl && (
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer text-sm">技术详情</summary>
+              <div className="flex flex-wrap items-center gap-2 pt-2">
+                <code title={etUrl} className="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-sm">{etUrl}</code>
+                <Button variant="outline" size="sm" onClick={() => copyAddr(etUrl)}>复制</Button>
+              </div>
+              <div className="pt-2">连接方式：EasyTier（Link 内网，不暴露公网）· 网关监听 {et?.addr}</div>
+            </details>
           )}
-          <div className="flex flex-wrap gap-2">
-            {tsConnected ? (
-              <Button variant="outline" size="sm" disabled={connUnknown} onClick={async () => {
-                if (await confirm({ key: "pause-backup-channel", title: "暂停尾网备用通道？", description: "暂停后只剩 EasyTier 主通道；主通道断时 Muse 将连不上。随时可以再开启。", confirmLabel: "暂停备用" }))
-                  act("/local/v1/onboard/serve/stop", "备用通道已暂停");
-              }}>暂停备用</Button>
-            ) : (
-              <Button variant="outline" size="sm" disabled={connUnknown || !ts?.installed || !ts?.running} onClick={async () => {
-                try { await onboardServe(); toast.success("备用通道已开启"); loadConn(); }
-                catch { toast.error("开启失败，确认 Tailscale 已登录"); }
-              }}>开启备用</Button>
-            )}
-          </div>
-          <div className="font-medium pt-2">1MCP 接入</div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-3 pt-4 text-sm">
+          <div className="font-medium">1MCP 接入</div>
           <div className="text-muted-foreground">
             {connUnknown
               ? connLoad.status === "error" ? "状态没读到，不能判断 1MCP 是否连接。" : "检查中…"
@@ -244,8 +235,6 @@ export default function Access() {
           </div>
         </CardContent>
       </Card>
-
-
 
       <Card>
         <CardContent className="flex flex-col gap-3 pt-4 text-sm">

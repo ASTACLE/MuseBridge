@@ -4,7 +4,7 @@ import { useStatus } from "@/lib/status";
 import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
 import { TaskCard, useNow } from "@/components/task-card";
 import { cn } from "@/lib/utils";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";

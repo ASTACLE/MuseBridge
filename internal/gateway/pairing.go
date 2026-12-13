@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ASTACLE/MuseBridge/internal/onboard"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
 
@@ -40,9 +39,6 @@ type pairRequest struct {
 	ExpiresAt      time.Time
 	State          string    // waiting_muse / waiting_approval / decided / done / rejected / cancelled / expired
 	EndedAt        time.Time // when a terminal state was reached (row retention)
-	// PeersBefore snapshots tailnet devices when the invite started,
-	// so a newly joined device can be shown as step-1 progress.
-	PeersBefore map[string]bool
 	// Self-reported identity from the knock: Muse sends its own
 	// name, avatar and device; the approval card shows them.
 	ReportedName string
@@ -136,23 +132,17 @@ func hashCode(code string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// defaultEasyTierGateway is the PC's Link address. It is only a
-// fallback for the invite sentence when neither the EasyTier
-// listener nor the tailnet backup is configured, so the sentence
-// never carries a broken address like https://:9444.
+// defaultEasyTierGateway is the PC's Link address, the fallback
+// for the invite sentence when no EasyTier listener is configured,
+// so the sentence never carries a broken empty address.
 const defaultEasyTierGateway = "http://10.0.0.1:18080"
 
 // gatewayURL is the address a new Muse knocks on: the EasyTier
-// main channel (Link) first, the Tailscale Serve backup only when
-// no EasyTier listener is configured. The PC's tailnet is
-// disconnected, so the old tailnet-first address knocked on a
-// dead door.
+// main channel (Link) only. The tailnet backup was removed; a
+// sentence pointing at it would knock on a dead door.
 func (s *Server) gatewayURL() string {
 	if s.cfg.ExtraAddr != "" {
 		return "http://" + s.cfg.ExtraAddr
-	}
-	if ts := onboard.CheckTailscale(); ts.DNSName != "" {
-		return onboard.GatewayURL(ts.DNSName)
 	}
 	return defaultEasyTierGateway
 }
@@ -187,15 +177,11 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 	}
 	code := strings.ToUpper(hex.EncodeToString(b[:])) // 8 hex chars
 	id := "pair_" + strings.ToLower(hex.EncodeToString(b[:2])) + fmt.Sprint(time.Now().Unix()%100000)
-	peersBefore := map[string]bool{}
-	for _, p := range cachedPeers() {
-		peersBefore[p.Name] = true
-	}
 	pr := &pairRequest{
 		ID: id, CodeHash: hashCode(code), Code: code, Name: req.Name, Scopes: scopes,
 		Roots: roots, NetworkEnabled: req.NetworkEnabled,
 		ExpiresAt: time.Now().Add(30 * time.Minute),
-		State:     "waiting_muse", PeersBefore: peersBefore, decided: make(chan bool, 1),
+		State:     "waiting_muse", decided: make(chan bool, 1),
 	}
 	s.pair.mu.Lock()
 	s.pair.sweepLocked(time.Now())

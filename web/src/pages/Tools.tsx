@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CACHE_ERROR_EVENT, CACHE_UPDATED_EVENT, cachedJson, getJson, postJson } from "../lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import {
   AppWindowIcon, BookOpenIcon, BrainIcon, ClockIcon, CodeIcon,
   DatabaseIcon, FolderOpenIcon, GitBranchIcon, GlobeIcon,
@@ -104,6 +104,7 @@ export default function Tools() {
   const onemcp = onemcpLoad.data;
   const [testResults, setTestResults] = useState<Record<string,{ok:boolean;message:string;ms:number}>>({});
   const [catOpen, setCatOpen] = useState(false);
+  const [onemcpOpen, setOnemcpOpen] = useState(false);
 
   // fresh=true after a mutation (switch/uninstall): bypass the
   // stale cache copy so the control does not bounce back to the
@@ -249,18 +250,6 @@ export default function Tools() {
       {ghLoad.status === "error" && <LoadError className="mt-3" title="GitHub 同步状态" error={ghLoad.error} onRetry={() => ghLoad.reload()} />}
       {ghLoad.status === "stale" && <StaleBanner className="mt-3" error={ghLoad.error} onRetry={() => ghLoad.reload()} />}
 
-      {onemcp && <section className="pt-6"><h2 className="text-xl font-bold">1MCP 项目设置</h2>
-        <div className="mt-3 rounded-xl border p-4">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="min-w-0 flex-1"><div className="font-semibold">自带安装器 · 自动拉最新</div>
-            <div className="text-sm text-muted-foreground">1MCP 在 MuseBridge 内部运行：随软件启动、随软件关闭，不用外部服务。第一次初始化自动拉取最新版和各个工具，之后每天后台检查更新。{onemcp.settings.message}</div>
-            <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.embedded ? `内部运行中${onemcp.settings.pid ? `（进程 ${onemcp.settings.pid}）` : ""}` : "内部 1MCP 未运行"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
-            {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
-            </div>
-            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson("/local/v1/onemcp/settings",{auto_update:v});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
-            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson("/local/v1/onemcp/update",{});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
-          </div>
-        </div></section>}
       <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-xl font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
           <div className="grid gap-x-8 sm:grid-cols-2">
             {gh && ghMatches && (
@@ -276,13 +265,34 @@ export default function Tools() {
               <div key={g.id} className={cn("flex min-w-0 items-center gap-3 py-3", !g.enabled && "opacity-60")}>
                 <button onClick={()=>setDetail(g)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                   {appIcon(Icon, g.id)}
-                  <span className="min-w-0"><span className="block truncate font-semibold">{g.name}</span><span className="block truncate text-sm text-muted-foreground">{g.description}</span>
+                  <span className="min-w-0"><span className="block truncate font-semibold">{g.name}</span><span title={g.description} className="block truncate text-sm text-muted-foreground">{g.description}</span>
                   <span className="block truncate text-xs text-muted-foreground">{g.category} · {g.tools.length} 个工具 · {g.status}{g.open_note?` · ${g.open_note}`:""}</span></span>
                 </button>
                 <Switch checked={g.enabled} onCheckedChange={(v)=>switchGroup(g,v)} aria-label={`${g.name}开关`} />
               </div>); })}
           </div></section>
           {groups.length === 0 && <p className="pt-3 text-sm text-muted-foreground">没找到匹配的工具，换个词试试。</p>}
+      {onemcp && <section className="pt-6">
+        <div className="rounded-xl border px-4 py-3">
+          <Button type="button" variant="ghost" aria-expanded={onemcpOpen} onClick={() => setOnemcpOpen(!onemcpOpen)}
+            className="h-auto w-full justify-start px-0 text-left text-sm whitespace-normal">
+            <span className="min-w-0 flex-1">
+              <span aria-hidden="true">{onemcpOpen ? "▾ " : "▸ "}</span>
+              <span className="font-semibold">1MCP 项目设置</span>
+              <span className="text-muted-foreground"> · {onemcp.settings.embedded ? "内部运行中" : "内部未运行"} · 自动更新{onemcp.settings.auto_update ? "开" : "关"}{onemcp.settings.message ? ` · ${onemcp.settings.message}` : ""}</span>
+            </span>
+          </Button>
+        {onemcpOpen && <div className="pt-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1"><div className="font-semibold">自带安装器 · 自动拉最新</div>
+            <div className="text-sm text-muted-foreground">1MCP 在 MuseBridge 内部运行：随软件启动、随软件关闭，不用外部服务。第一次初始化自动拉取最新版和各个工具，之后每天后台检查更新。{onemcp.settings.message}</div>
+            <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.embedded ? `内部运行中${onemcp.settings.pid ? `（进程 ${onemcp.settings.pid}）` : ""}` : "内部 1MCP 未运行"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
+            {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
+            </div>
+            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson("/local/v1/onemcp/settings",{auto_update:v});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
+            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson("/local/v1/onemcp/update",{});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
+          </div>
+        </div>}</div></section>}
 
       <Dialog open={!!detailGroup} onOpenChange={(o) => !o && setDetail(null)}>
         <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-lg">

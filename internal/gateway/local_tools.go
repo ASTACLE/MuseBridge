@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -70,16 +71,18 @@ func (s *Server) localToolsHandler(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// maskedMCPAddr hides the tailnet hostname in the 1MCP endpoint
-// (the connection page shows the scheme, port and path, which is
-// what identifies the segment, without putting the machine's
-// tailnet name into a UI answer).
+// maskedMCPAddr hides a non-loopback hostname in the 1MCP endpoint
+// (the embedded endpoint is loopback and shown as-is; a dev
+// override host never lands in a UI answer).
 func maskedMCPAddr(addr string) string {
 	u, err := url.Parse(addr)
 	if err != nil || u.Hostname() == "" {
 		return addr
 	}
-	host := "<tailnet>"
+	if ip := net.ParseIP(u.Hostname()); u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return addr
+	}
+	host := "<host>"
 	if p := u.Port(); p != "" {
 		host += ":" + p
 	}

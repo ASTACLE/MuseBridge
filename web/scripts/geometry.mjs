@@ -88,8 +88,6 @@ const mocks = {
   "/local/v1/onboard/status": {
     done: true, autostart: false, roots: ["D:\\Workspace\\Demo"],
     easytier: { addr: "10.0.0.1:18080", listening: true, paused: false },
-    gateway_url: "http://127.0.0.1:18080",
-    tailscale: { installed: true, running: true, dns_name: "demo.example", serve_gateway: true, serve_mcp: true },
     mcp: { reachable: true, tools: 42 },
   },
   "/local/v1/elevated": { requests: [] },
@@ -358,10 +356,10 @@ const navState = await evalJson(`(() => {
     ballTitles: balls.map((b) => b.title),
     current: nav.querySelector('[aria-current="true"]')?.textContent.trim() || "",
     streamHasToolDetail: document.body.textContent.includes("已读取 DESIGN.md") && document.body.textContent.includes("已编辑 web/src/index.css") && document.body.textContent.includes("已运行 npm run build"),
-    streamHasCodexHeader: document.body.textContent.includes("已处理"),
+    streamHasCodexHeader: document.body.textContent.includes("正在处理") && !document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
-    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>/^[0-9]*[+]?$/.test(b.textContent.trim())); })(),
+    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>b.querySelector(".mb-bottom-label")?.textContent.trim()); })(),
     bottomNavH: document.querySelector(".mb-bottom-nav")?.getBoundingClientRect().height || 999,
     bottomItemH: document.querySelector(".mb-bottom-nav button")?.getBoundingClientRect().height || 0,
     statusBarHidden: (() => { const f = document.querySelector(".mb-statusbar"); return !f || getComputedStyle(f).display === "none"; })(),
@@ -378,7 +376,7 @@ const navState = await evalJson(`(() => {
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
     navState.scrollW > navState.clientW + 9 /* +hit expansion */ || navState.navH > 44 || !navState.more ||
-    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 54 || navState.bottomItemH < 44 || !navState.statusBarHidden || navState.hitOf.trash < 44 || navState.hitOf.ball < 44 || !navState.topHasLogsSettings || !navState.blockedCard ||
+    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 64 || navState.bottomItemH < 44 || !navState.statusBarHidden || navState.hitOf.trash < 44 || navState.hitOf.ball < 44 || !navState.topHasLogsSettings || !navState.blockedCard ||
     !navState.trashBall || navState.trashBall.w !== 36 || navState.trashBall.h !== 36 || navState.trashBall.top !== navState.trashBall.pillTop || navState.trashBall.text !== "" || navState.clearTextButtons !== 0) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {

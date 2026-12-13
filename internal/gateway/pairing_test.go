@@ -151,8 +151,8 @@ func TestOnboardSentenceEasyTierFlow(t *testing.T) {
 			t.Fatalf("sentence missing %q: %s", want, s)
 		}
 	}
-	// The PC's tailnet is disconnected: the sentence must not send
-	// the new Muse to join it (mentioning it as dead is fine).
+	// The tailnet was removed: the sentence must not send the new
+	// Muse to join it (mentioning it as removed is fine).
 	for _, banned := range []string{"接入我的尾网", "Tailscale 连接器发起入网", "connect.py", "pairing/exchange", "request_api_access"} {
 		if strings.Contains(s, banned) {
 			t.Fatalf("sentence must not contain %q: %s", banned, s)
@@ -182,10 +182,10 @@ func TestGatewayURLPrefersEasyTier(t *testing.T) {
 	if got := s.gatewayURL(); got != "http://10.0.0.1:18080" {
 		t.Fatalf("gatewayURL with EasyTier listener = %q", got)
 	}
-	// No listener and (in tests) no tailnet name: the sentence
-	// still gets the Link address, never https://:9444.
+	// No listener configured: the sentence still gets the default
+	// Link address, never an empty or tailnet address.
 	s.cfg.ExtraAddr = ""
-	if got := s.gatewayURL(); got == "" || strings.HasPrefix(got, "https://:") {
+	if got := s.gatewayURL(); got != "http://10.0.0.1:18080" {
 		t.Fatalf("gatewayURL fallback broken: %q", got)
 	}
 }

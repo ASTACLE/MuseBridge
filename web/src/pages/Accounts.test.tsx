@@ -56,7 +56,7 @@ describe("Accounts permission editing", () => {
     pending = [{
       id: "pair_test", name: "新账号", stage: "waiting_approval",
       scopes: { search: true, read: true, write: false, exec: false },
-      roots: [], new_peers: [], reported_name: "新账号",
+      roots: [], reported_name: "新账号",
       expires_at: new Date(Date.now() + 600_000).toISOString(),
     }];
     setup();
@@ -80,6 +80,18 @@ describe("Accounts permission editing", () => {
     await userEvent.click(screen.getByRole("button", { name: "移除这个账号" }));
     await userEvent.click(await screen.findByRole("button", { name: "移除" }));
     await waitFor(() => expect(posts.map((p) => p.url)).toContain("/local/v1/accounts/tok_test/remove"));
+  });
+});
+
+describe("Accounts unsaved edit guard", () => {
+  it("collapsing with unsaved changes asks before discarding", async () => {
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    await userEvent.click(await screen.findByRole("checkbox", { name: /执行/ }));
+    await userEvent.click(screen.getByRole("button", { name: /测试账号，离线，收起设置/ }));
+    expect(await screen.findByText(/放弃对「测试账号」的未保存修改/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
+    expect(screen.queryByRole("button", { name: "保存，立刻生效" })).not.toBeInTheDocument();
   });
 });
 

@@ -9,18 +9,17 @@ import (
 )
 
 // onboard_handlers.go: the first-run guide's local routes. The
-// wizard checks the environment, mounts tailnet serve mappings,
-// creates a token and generates the text for Muse, then waits for
-// the report + list verification. All local-only, like the console.
+// wizard checks the environment (EasyTier main channel, embedded
+// 1MCP), creates a token and generates the text for Muse, then
+// waits for the report + list verification. All local-only.
 
 // localOnboardStatusHandler answers GET /local/v1/onboard/status:
-// guide done flag, Tailscale state, 1MCP reachability, autostart.
+// guide done flag, EasyTier state, 1MCP reachability, autostart.
 func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	ts := onboard.CheckTailscale()
 	if dir, ok := s.roots.Dir("muse"); ok {
 		onboard.EnsureMCPAt(s.cfg.DataDir, dir)
 	}
@@ -33,47 +32,10 @@ func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{
 		"done":      onboard.LoadState(s.cfg.DataDir).Done,
 		"easytier":  s.extraStatus(),
-		"tailscale": ts,
 		"mcp":       map[string]any{"reachable": mcpOK, "tools": mcpTools, "upgrade": onboard.UpgradeState()},
 		"autostart": onboard.AutostartEnabled(),
-		"gateway_url": func() string {
-			if ts.DNSName != "" {
-				return onboard.GatewayURL(ts.DNSName)
-			}
-			return ""
-		}(),
-		"roots": s.roots.Aliases(),
+		"roots":     s.roots.Aliases(),
 	})
-}
-
-// localOnboardServeHandler answers POST /local/v1/onboard/serve:
-// mount gateway (9444) and 1MCP (9443) on the tailnet only.
-func (s *Server) localOnboardServeHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if err := onboard.SetupServe(s.cfg.Addr, "127.0.0.1:13050"); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "tailscale": onboard.CheckTailscale(),
-	})
-}
-
-// localOnboardServeStopHandler answers POST
-// /local/v1/onboard/serve/stop: pause tailnet connection.
-func (s *Server) localOnboardServeStopHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if err := onboard.StopServe(); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "tailscale": onboard.CheckTailscale()})
 }
 
 // localEasyTierStopHandler pauses the EasyTier main channel.
@@ -123,8 +85,7 @@ func (s *Server) localOnboardTokenHandler(w http.ResponseWriter, r *http.Request
 	if name == "" {
 		name = "Muse"
 	}
-	// EasyTier (Link) is the main channel: minting no longer waits
-	// for the tailnet, which may be disconnected.
+	// EasyTier (Link) is the only channel.
 	var roots []string
 	if dir, ok := s.roots.Dir("muse"); ok {
 		roots = []string{dir}
@@ -222,7 +183,7 @@ func (s *Server) localConnectFileHandler(w http.ResponseWriter, r *http.Request)
 
 // pairingFor builds the mb1. string for a freshly minted token.
 // The gateway inside is the EasyTier Link address first (see
-// gatewayURL), not the disconnected tailnet name.
+// gatewayURL), the EasyTier Link address.
 func (s *Server) pairingFor(plaintext string) string {
 	return onboard.PairingString(s.gatewayURL(), plaintext)
 }

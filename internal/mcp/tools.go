@@ -14,8 +14,8 @@ import (
 // scoped to the allowed directory (D:\Workspace\Muse) by 1MCP itself.
 // The dc_* tools (Desktop Commander backend) are NOT usable from a
 // session started on this PC: they fail with -32000
-// interaction_capacity_exceeded, over loopback and over the Tailscale
-// Serve address alike (design doc section 3 item 12). Step 6 (exec)
+// interaction_capacity_exceeded, over loopback (and, historically,
+// over the since-removed tailnet Serve address) alike. Step 6 (exec)
 // does not call them either: the gateway starts the launcher
 // directly, so the two process tools below are named here only as
 // documentation of what 1MCP offers, and no gateway code calls them.

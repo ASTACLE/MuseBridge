@@ -63,9 +63,9 @@ func loadSessionToken(dataDir string) string {
 }
 
 // hostAllowed reports whether a Host header value (or Origin host)
-// is one this server legitimately answers to: loopback names/IPs,
-// the EasyTier extra-listener host, and Tailscale Serve names
-// (*.ts.net, which only resolve inside the tailnet).
+// is one this server legitimately answers to: loopback names/IPs
+// and the EasyTier extra-listener host only. Tailnet (*.ts.net)
+// names are no longer accepted — that channel was removed.
 func (s *Server) hostAllowed(hostport string) bool {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {
@@ -84,7 +84,7 @@ func (s *Server) hostAllowed(hostport string) bool {
 			return true
 		}
 	}
-	return strings.HasSuffix(host, ".ts.net")
+	return false
 }
 
 func (s *Server) sessionOK(r *http.Request) bool {
@@ -99,10 +99,8 @@ func (s *Server) sessionOK(r *http.Request) bool {
 
 // securityGuard wraps the whole mux: Host allowlist everywhere,
 // plus loopback-or-Link-peer + Origin + session token on /local/
-// routes. Tailscale Serve proxies from loopback with a *.ts.net
-// Host, so the tailnet UI path keeps working; the phone UI path
-// arrives from the Link /24 (see linkPeer) and still needs the
-// session token.
+// routes. The phone UI path arrives from the Link /24 (see
+// linkPeer) and still needs the session token.
 func (s *Server) securityGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostAllowed(r.Host) {

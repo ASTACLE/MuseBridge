@@ -9,10 +9,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/ASTACLE/MuseBridge/internal/onboard"
 	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
@@ -21,26 +19,6 @@ import (
 // accounts connected to this PC; the credential underneath is an
 // implementation detail that never reaches the UI. Existing token
 // records are the account records (same id, name editable).
-
-var peerCache struct {
-	sync.Mutex
-	at    time.Time
-	peers []onboard.Peer
-}
-
-func cachedPeers() []onboard.Peer {
-	peerCache.Lock()
-	defer peerCache.Unlock()
-	if time.Since(peerCache.at) < 8*time.Second && peerCache.peers != nil {
-		return peerCache.peers
-	}
-	peerCache.peers = onboard.Peers()
-	peerCache.at = time.Now()
-	if peerCache.peers == nil {
-		peerCache.peers = []onboard.Peer{}
-	}
-	return peerCache.peers
-}
 
 func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
@@ -126,11 +104,6 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		accounts = append(accounts, row)
 	}
-	peers := cachedPeers()
-	peerNames := map[string]bool{}
-	for _, p := range peers {
-		peerNames[p.Name] = true
-	}
 	s.pair.mu.Lock()
 	s.pair.sweepLocked(time.Now())
 	pending := []map[string]any{}
@@ -142,17 +115,11 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 		if pr.State == "done" {
 			continue
 		}
-		newPeers := []string{}
-		for _, p := range peers {
-			if !pr.PeersBefore[p.Name] {
-				newPeers = append(newPeers, p.Name)
-			}
-		}
 		stage := pr.stage()
 		row := map[string]any{
 			"id": pr.ID, "name": pr.Name, "stage": stage,
 			"scopes": pr.Scopes, "roots": pr.Roots,
-			"expires_at": pr.ExpiresAt, "new_peers": newPeers,
+			"expires_at": pr.ExpiresAt,
 		}
 		if pr.ReportedName != "" {
 			row["reported_name"] = pr.ReportedName
@@ -169,7 +136,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 	workspace, _ := s.roots.Dir("muse")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accounts": accounts, "pending": pending,
-		"workspace": workspace, "tailnet_peers": peers,
+		"workspace": workspace,
 	})
 }
 

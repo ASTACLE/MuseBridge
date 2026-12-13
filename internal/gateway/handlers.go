@@ -22,7 +22,7 @@ import (
 // receives the already-authenticated token, checks the operation
 // switch in the wrapper, and checks the path against the token's
 // allowed directory subtrees here. The backend still only listens on
-// loopback, so only this machine (and the tailnet Serve mapping) can
+// loopback/Link, so only this machine and Link peers can
 // reach these routes at all.
 
 // parseRootPath resolves the root alias and relative path from a

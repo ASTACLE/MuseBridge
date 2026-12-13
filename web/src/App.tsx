@@ -364,6 +364,7 @@ function Shell() {
                   </span>
                 )}
               </span>
+              <span className="mb-bottom-label">{item.label}</span>
             </button>
           );
         })}

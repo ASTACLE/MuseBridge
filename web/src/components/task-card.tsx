@@ -182,7 +182,7 @@ export function TaskCard({
       ) : (
         <CircleIcon className="size-3.5 shrink-0 text-muted-foreground/40" />
       )}
-      <span className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground")}>{step.title}</span>
+      <span title={step.title} className={cn("min-w-0 flex-1 truncate", step.status === "done" && "text-muted-foreground")}>{step.title}</span>
       {step.status === "in_progress" && <span className="ml-auto shrink-0 text-xs text-primary">当前步</span>}
     </li>
   );
@@ -224,7 +224,9 @@ export function TaskCard({
         >
           <span className="flex w-full items-center gap-2 border-y py-2">
             <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
-            <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
+            {finished
+              ? <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
+              : <span className="shrink-0 text-sm font-semibold">{statusWord}</span>}
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
             {silence !== "normal" && (
               <span className="shrink-0 rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
@@ -241,8 +243,10 @@ export function TaskCard({
         <div className="flex shrink-0 flex-col gap-1 border-b pb-2">
           <div className="flex items-center gap-2">
             <span className={cn("size-2 shrink-0 rounded-full", dotCls)} />
-            <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{task.status === "running" ? projectName : statusWord}</span>
+            {finished
+              ? <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
+              : <span className="shrink-0 text-sm font-semibold">{statusWord}</span>}
+            <span title={projectName} className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{projectName}</span>
             <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
               {task.status === "running" && `最后活动 ${timeAgo(task.last_activity_at)}`}
               {task.waiting && `等待中：${task.waiting}`}
@@ -273,7 +277,16 @@ export function TaskCard({
               本地干活中 · {task.heartbeat_detail || "有文件改动"} · 心跳 {timeAgo(task.last_heartbeat_at)}
             </span>
           )}
-          {(() => { const userDirs = (task.directives ?? []).filter((d) => d.source !== "stall-feedback"); return userDirs.length > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn-foreground">纠偏变更：{userDirs[userDirs.length-1].text}</p>; })()}
+          {(() => {
+            const userDirs = (task.directives ?? []).filter((d) => d.source !== "stall-feedback");
+            const latest = userDirs[userDirs.length - 1];
+            const inStream = latest && stream.some((i) => i.kind === "directive" && i.text === latest.text);
+            return latest && !inStream && (
+              <p title={latest.text} className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn-foreground">
+                纠偏变更：{latest.text}
+              </p>
+            );
+          })()}
           {task.plan.length > 0 && (() => {
             // Plan height cap （批3）: default shows only previous /
             // current / next step; expand reveals the whole list.

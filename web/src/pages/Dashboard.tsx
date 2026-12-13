@@ -45,6 +45,7 @@ export default function Dashboard({
   );
   const jobs = jobsLoad.data;
   const [peek, setPeek] = useState<JobView | null>(null);
+  const [showAllEvents, setShowAllEvents] = useState(false);
 
   const report = activity?.reports[0];
   const events = activity?.events ?? [];
@@ -57,7 +58,7 @@ export default function Dashboard({
     : !connection
     ? "正在连接本地网关…"
     : !connection.mcp.reachable
-      ? "网关在运行，但 1MCP 没连上，文件和工具暂时不可用。"
+      ? "网关在运行，下面有需要处理的事。"
       : (activity?.tasks ?? []).some((t) => t.status === "running")
         ? `${(activity?.tasks ?? []).filter((t) => t.status === "running").length} 个任务进行中，详情看「任务」页。`
         : report
@@ -96,7 +97,7 @@ export default function Dashboard({
           label="网关"
           value={connection ? "运行中" : connectionError ? "读取失败" : "连接中"}
           sub={connection?.gateway_addr ?? (connectionError ? "点重试或去设置页看" : "")}
-          ok={!!connection}
+          state={!connection ? (connectionError ? "bad" : "unknown") : "ok"}
           onClick={() => onNavigate("settings")}
         />
         <StatCard
@@ -115,7 +116,7 @@ export default function Dashboard({
                 ? "本地文件与桌面能力"
                 : (connection.mcp.error ?? "")
           }
-          ok={!!connection?.mcp.reachable}
+          state={!connection ? "unknown" : connection.mcp.reachable ? "ok" : "bad"}
           onClick={() => onNavigate("tools")}
         />
         <StatCard
@@ -134,7 +135,7 @@ export default function Dashboard({
                 ? "账号没读到，不代表还没有账号"
                 : "正在读取账号"
           }
-          ok={activeTokens.length > 0}
+          state={!tokens ? "unknown" : activeTokens.length > 0 ? "ok" : "bad"}
           onClick={() => onNavigate("accounts")}
         />
         <StatCard
@@ -145,8 +146,8 @@ export default function Dashboard({
               ? `汇报 ${activity.report_ttl_min} 分钟过期 · 传输 ${formatRate(activity.bytes_last_min)}`
               : activityError ? "模式没读到" : "正在读取"
           }
-          ok
-          onClick={() => onNavigate("tools")}
+          state={activity ? "ok" : "unknown"}
+          onClick={() => onNavigate("access")}
         />
       </div>
 
@@ -165,7 +166,7 @@ export default function Dashboard({
           <Card className="py-1">
             <CardContent className="flex flex-col px-2 py-1">
               <AnimatePresence initial={false}>
-                {events.slice(0, 10).map((e) => (
+                {events.slice(0, showAllEvents ? 10 : 3).map((e) => (
                   <motion.div
                     key={e.id}
                     layout
@@ -189,7 +190,7 @@ export default function Dashboard({
                     <span className="shrink-0 font-medium">
                       {TOOL_LABEL[e.tool] ?? e.tool}
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
+                    <span title={e.target} className="min-w-0 flex-1 truncate font-mono text-sm text-muted-foreground">
                       {e.target}
                     </span>
                     {(e.lines_added || e.lines_removed) ? (
@@ -198,12 +199,18 @@ export default function Dashboard({
                         <span className="text-bad-foreground">-{e.lines_removed ?? 0}</span>
                       </span>
                     ) : null}
-                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <span className="hidden shrink-0 text-xs text-muted-foreground tabular-nums sm:inline">
                       {e.duration_ms}ms · {timeAgo(e.at)}
                     </span>
                   </motion.div>
                 ))}
               </AnimatePresence>
+              {events.length > 3 && (
+                <Button variant="ghost" size="sm" className="justify-start px-2 font-normal text-muted-foreground"
+                  aria-expanded={showAllEvents} onClick={() => setShowAllEvents(!showAllEvents)}>
+                  {showAllEvents ? "收起实时活动" : `展开全部 ${Math.min(events.length, 10)} 条（还有 ${Math.min(events.length, 10) - 3} 条没显示）`}
+                </Button>
+              )}
             </CardContent>
           </Card>
         )}
@@ -250,14 +257,14 @@ export default function Dashboard({
                           : "bg-warn",
                     )}
                   />
-                  <span className="min-w-0 flex-1 truncate font-mono text-sm">
+                  <span title={jobCommand(j)} className="min-w-0 flex-1 truncate font-mono text-sm">
                     {jobCommand(j)}
                   </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
+                  <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                     {tokenName(j.token_id)}
                   </span>
                   <Badge variant="secondary">{jobStatusLabel(j.status)}</Badge>
-                  <span className="shrink-0 text-xs text-muted-foreground">
+                  <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                     {timeAgo(j.created_at)}
                   </span>
                 </button>
@@ -302,13 +309,15 @@ function StatCard({
   label,
   value,
   sub,
-  ok,
+  state,
   onClick,
 }: {
   label: string;
   value: string;
   sub: string;
-  ok: boolean;
+  // Three states, never two: unknown (not read yet) is amber,
+  // not red — red means known-bad only.
+  state: "ok" | "unknown" | "bad";
   onClick: () => void;
 }) {
   return (
@@ -317,12 +326,12 @@ function StatCard({
         <CardContent className="flex flex-col gap-1 pt-4">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <span
-              className={cn("size-2 rounded-full", ok ? "bg-ok" : "bg-bad")}
+              className={cn("size-2 rounded-full", state === "ok" ? "bg-ok" : state === "unknown" ? "bg-warn" : "bg-bad")}
             />
             {label}
           </span>
           <span className="text-xl font-semibold tabular-nums">{value}</span>
-          <span className="truncate text-xs text-muted-foreground">{sub}</span>
+          <span title={sub} className="truncate text-xs text-muted-foreground">{sub}</span>
         </CardContent>
       </Card>
     </button>

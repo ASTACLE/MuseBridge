@@ -7,7 +7,6 @@ function stubConn(easytier: unknown) {
     if (url === "/local/v1/onboard/status")
       return { ok: true, json: async () => ({
         done: true, autostart: false, roots: [], easytier,
-        tailscale: { installed: false, running: false, dns_name: "", serve_gateway: false, serve_mcp: false },
         mcp: { reachable: false, tools: 0 },
       }) };
     if (url === "/local/v1/elevated")
@@ -25,8 +24,8 @@ describe("Access unknown/unconfigured states", () => {
     expect(await screen.findByText("● 未配置")).toBeInTheDocument();
     expect(screen.queryByText("● 已暂停")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "开启连接" })).toBeDisabled();
-    expect(screen.getByText("● 未安装")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "开启备用" })).toBeDisabled();
+    expect(screen.getByText("Muse 还连不上这台电脑")).toBeInTheDocument();
+    expect(screen.queryByText(/尾网备用（Tailscale）/)).not.toBeInTheDocument();
   });
 
   it("configured but paused channel says 已暂停 and start is enabled", async () => {

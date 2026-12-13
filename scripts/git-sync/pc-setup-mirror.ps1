@@ -34,5 +34,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\pc-mirror.ps1
 $hookPath = Join-Path $bare "hooks\post-receive"
 Set-Content -Path $hookPath -Value $hook -Encoding ascii
 Write-Host "mirror ready: $bare -> $githubUrl"
-Write-Host "cloud side: git remote add pc ssh://<windows-user>@<tailnet-name>/$($bare -replace '\\','/')"
+Write-Host "cloud side: git remote add pc ssh://<windows-user>@<link-address>/$($bare -replace '\\','/')"
 Write-Host "worktree side: git remote add pc $bare ; git pull pc main"

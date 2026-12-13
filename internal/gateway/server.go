@@ -132,8 +132,8 @@ func (s *Server) startExtra() error {
 	return nil
 }
 
-// stopExtra pauses the EasyTier listener (main channel off,
-// loopback UI and Tailscale fallback stay up).
+// stopExtra pauses the EasyTier listener (main channel off;
+// the loopback UI stays up, remote Muse cannot reach the PC).
 func (s *Server) stopExtra() {
 	s.extraMu.Lock()
 	defer s.extraMu.Unlock()
@@ -180,15 +180,11 @@ func (s *Server) Shutdown() {
 	_ = s.http.Shutdown(ctx)
 }
 
-// autoConnect mounts the tailnet mappings and starts the embedded
-// 1MCP in the background: connecting a Muse needs no wizard, the
-// program prepares itself and the user only mints a token.
+// autoConnect starts the embedded 1MCP in the background:
+// connecting a Muse needs no wizard, the program prepares itself
+// and the user only mints a token. EasyTier (Link) is the only
+// remote channel; there is no tailnet backup to mount.
 func (s *Server) autoConnect() {
-	if ts := onboard.CheckTailscale(); ts.Running {
-		if err := onboard.SetupServe(s.cfg.Addr, "127.0.0.1:13050"); err != nil {
-			log.Printf("musebridge: tailscale serve setup failed: %v", err)
-		}
-	}
 	if dir, ok := s.roots.Dir("muse"); ok {
 		onboard.EnsureMCPAt(s.cfg.DataDir, dir)
 	}

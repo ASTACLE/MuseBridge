@@ -22,7 +22,22 @@ import {
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 
+const RESULT_LABEL: Record<string, string> = {
+  ok: "成功",
+  refused: "已拒绝",
+  unauthorized: "未授权",
+  blocked: "已拦截",
+  disabled: "已停用",
+  active: "已启用",
+  revoked: "已移除",
+};
+const resultLabel = (r: string) => RESULT_LABEL[r] ?? r;
+
 const OP_LABEL: Record<string, string> = {
+  read: "读文件",
+  write: "写文件",
+  exec: "跑命令",
+  report: "汇报进度",
   token_auth: "账号验证",
   token_auth_fail: "验证失败",
   file_write: "写文件",
@@ -58,7 +73,7 @@ export default function Logs() {
   const filtered = (entries ?? []).filter(
     (e) =>
       (op === "all" || e.op === op) &&
-      (e.detail + e.token_id + e.result)
+      (e.detail + e.token_id + e.result + resultLabel(e.result) + e.op + (OP_LABEL[e.op] ?? ""))
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
   );
@@ -71,13 +86,16 @@ export default function Logs() {
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索详情、账号、结果…" aria-label="搜索日志"
+            placeholder="搜索操作、详情、账号、结果…" aria-label="搜索日志"
             className="pl-8"
           />
         </div>
         <Select value={op} onValueChange={(v) => setOp(v ?? "all")}>
-          <SelectTrigger className="w-40">
-            <SelectValue />
+          <SelectTrigger className="w-40" aria-label="按操作筛选">
+            <SelectValue>
+              {(value: string | null) =>
+                !value || value === "all" ? "全部操作" : (OP_LABEL[value] ?? value)}
+            </SelectValue>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">全部操作</SelectItem>
@@ -112,9 +130,18 @@ export default function Logs() {
               <div className="p-2"><LoadSkeleton /></div>
             )
           ) : filtered.length === 0 ? (
-            <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-              {entries.length === 0 ? "还没有日志记录。" : "没有匹配的日志，换个筛选试试。"}
-            </p>
+            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-sm text-muted-foreground">
+              {entries.length === 0 ? (
+                <p>还没有日志记录。Muse 开始干活后，操作会出现在这里。</p>
+              ) : (
+                <>
+                  <p>没有匹配的日志（共 {entries.length} 条，被筛选挡住了）。</p>
+                  <Button variant="outline" size="sm" onClick={() => { setQuery(""); setOp("all"); }}>
+                    清除筛选，看全部
+                  </Button>
+                </>
+              )}
+            </div>
           ) : (
             filtered.map((e, i) => (
               <button
@@ -122,19 +149,21 @@ export default function Logs() {
                 onClick={() => setPeek(e)}
                 className="flex items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-accent/60"
               >
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                  {new Date(e.time).toLocaleTimeString("zh-CN", {
-                    hour12: false,
+                <span title={new Date(e.time).toLocaleString("zh-CN", { hour12: false })}
+                  className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {new Date(e.time).toLocaleString("zh-CN", {
+                    month: "2-digit", day: "2-digit",
+                    hour: "2-digit", minute: "2-digit", hour12: false,
                   })}
                 </span>
                 <Badge variant="secondary" className="shrink-0">
                   {OP_LABEL[e.op] ?? e.op}
                 </Badge>
-                <span className="min-w-0 flex-1 truncate font-mono text-sm">
+                <span title={e.detail} className="min-w-0 flex-1 truncate font-mono text-sm">
                   {e.detail}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {e.result}
+                <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
+                  {resultLabel(e.result)}
                 </span>
               </button>
             ))
@@ -167,7 +196,7 @@ export default function Logs() {
                 </div>
                 <div>
                   <dt className="text-muted-foreground">结果</dt>
-                  <dd>{peek.result}</dd>
+                  <dd>{resultLabel(peek.result)}</dd>
                 </div>
               </dl>
             </>

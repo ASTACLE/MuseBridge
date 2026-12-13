@@ -1,5 +1,5 @@
-// api.ts: calls the local backend only. It never talks to 1MCP or
-// Tailscale directly, and never stores a token in plaintext.
+// api.ts: calls the local backend only. It never talks to 1MCP
+// directly, and never stores a token in plaintext.
 export interface TokenScopes {
   search: boolean;
   read: boolean;
@@ -405,14 +405,6 @@ export async function getConnection(): Promise<ConnectionInfo> {
 export interface OnboardStatus {
   done: boolean;
   easytier?: { addr: string; listening: boolean; paused: boolean };
-  gateway_url?: string;
-  tailscale: {
-    installed: boolean;
-    running: boolean;
-    dns_name: string;
-    serve_gateway: boolean;
-    serve_mcp: boolean;
-  };
   mcp: { reachable: boolean; tools: number; upgrade?: string };
   autostart: boolean;
   roots: string[];
@@ -422,7 +414,4 @@ export async function getOnboardStatus(): Promise<OnboardStatus> {
   return (await localJson("/local/v1/onboard/status")) as OnboardStatus;
 }
 
-export async function onboardServe(): Promise<void> {
-  await postJson("/local/v1/onboard/serve");
-}
 
