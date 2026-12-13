@@ -140,7 +140,7 @@ func TestOnboardSentenceMuseMeshShortPrompt(t *testing.T) {
 		if n := len([]rune(s)); n > 320 {
 			t.Fatalf("onboard sentence too long (%d runes): %s", n, s)
 		}
-		for _, want := range []string{"接入 MuseMesh", "ONBOARDING.md", "邀请码 ABCD1234", "不要在聊天里问我要密钥"} {
+		for _, want := range []string{"接入 MuseMesh", "ONBOARDING.md", "邀请码 ABCD1234", "不要在聊天里问我要任何密钥或密码", "组网配置会自动下发"} {
 			if !strings.Contains(s, want) {
 				t.Fatalf("sentence missing %q: %s", want, s)
 			}

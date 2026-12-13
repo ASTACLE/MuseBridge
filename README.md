@@ -38,11 +38,13 @@
 管理），一条命令部署：托管 EasyTier no-tun 进 Link
 内网、哨兵盯项目真改动、心跳与叙事汇报、加密持有节点身份；
 MuseBridge 做星型总控中枢（邀请/批准/吊销、路由、审批、审计），
-账号页即节点总控页。新账号接入只做三件事：粘贴账号页生成的短
-提示词、在 Muse 自带安全对话框填接入密钥、在 MB 点批准——密钥
-不进提示词、不进聊天。设计定版、接入步骤、节点工具手册见 MuseMesh 独立仓库
-（ONBOARDING.md / docs/）；本仓 [ONBOARDING.md](ONBOARDING.md)
-只留短提示词与指针。两边协议 v1 同步规则见 MuseMesh 仓
+账号页即节点总控页。新账号接入只做两件事：粘贴账号页生成的短
+提示词、在 MB 点批准——节点工具自生成密钥对经大阪 https 敲门
+入口敲门，批准后 MB 把组网配置（接入密钥、Link 密码、虚拟
+IP、初始节点）加密下发（协议 v2），密钥不进提示词、不进聊天、
+不用填安全对话框。设计定版、接入步骤、节点工具手册见 MuseMesh
+独立仓库（ONBOARDING.md / docs/）；本仓 [ONBOARDING.md](ONBOARDING.md)
+只留短提示词与指针。两边协议 v2 同步规则见 MuseMesh 仓
 `docs/protocol.md`。
 
 如实说明成熟度，不夸大：
@@ -83,7 +85,7 @@ MuseBridge 做星型总控中枢（邀请/批准/吊销、路由、审批、审�
 4. 不想安装也可以下 `MuseBridge-vX.Y.Z-windows-amd64.zip` 便携版，
    解压到固定文件夹双击 `musebridge.exe`。
 5. 接新 Muse 账号：账号页点「添加账号」，把一句话粘贴给它，
-   它读 [ONBOARDING.md](ONBOARDING.md) 照做，你点两次允许即可。
+   它读 [ONBOARDING.md](ONBOARDING.md) 照做，你在账号页点一次批准即可（设置页先填好 Link 组网密码）。
 
 ## 从源码构建（开发）
 

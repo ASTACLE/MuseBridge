@@ -148,8 +148,14 @@ func (s *Server) tokensSetStatusHandler(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, http.StatusOK, tokenResponse{Public: tok.Public()})
 }
 
+// tokensRevokeHandler serves both remove routes: the Accounts page
+// posts to /local/v1/accounts/{id}/remove (action-style POST, like
+// disable/enable), while /local/v1/tokens/{id}/revoke keeps its
+// original DELETE. Accepting only DELETE made every UI removal fail
+// with 405. Both stay behind the same local-route guard; any other
+// method is still refused.
 func (s *Server) tokensRevokeHandler(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodDelete {
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}

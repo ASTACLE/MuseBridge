@@ -130,13 +130,19 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 		if pr.Device != "" {
 			row["device"] = pr.Device
 		}
+		if pr.NodeFingerprint != "" {
+			row["node_fingerprint"] = pr.NodeFingerprint
+		}
+		if pr.Protocol != 0 {
+			row["protocol"] = pr.Protocol
+		}
 		pending = append(pending, row)
 	}
 	s.pair.mu.Unlock()
 	workspace, _ := s.roots.Dir("muse")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accounts": accounts, "pending": pending,
-		"workspace": workspace,
+		"workspace": workspace, "link_secret_set": s.linkSecretSet(),
 	})
 }
 

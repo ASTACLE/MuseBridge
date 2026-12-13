@@ -50,7 +50,62 @@ type pairRequest struct {
 	// Never returned to Muse, never logged, cleared after copy.
 	AccessKey string
 	AccountID string
-	decided   chan bool
+	// Protocol is which exchange knocked first (1 = legacy,
+	// 2 = MuseMesh node tool). One invite binds one node: the
+	// other protocol, or a different node key, is refused after.
+	Protocol int
+	// NodePubKey is the X25519 public key bound at the first v2
+	// knock; the approved bundle is sealed to it. Fingerprint is
+	// sha256(pubkey)[:8] hex, shown on the approval row so the
+	// user can eyeball which node is asking.
+	NodePubKey      []byte
+	NodeFingerprint string
+	// Bundle is the sealed v2 package, kept 10 minutes after
+	// approval so a lost response can be re-fetched by the same
+	// code + same node key; then cleared and the code is dead.
+	Bundle          *sealedBundle
+	BundleExpiresAt time.Time
+	VirtualIP       string
+	decided         chan bool
+	// doneCh is closed on decide so several concurrent v2 knocks
+	// (retry while the first still blocks) all wake; approved is
+	// the decision. decided stays for the legacy v1 waiter.
+	doneCh   chan struct{}
+	approved bool
+	waiters  int        // v2 knocks currently blocked on the decision
+	mintMu   sync.Mutex // serializes bundle minting (idempotent)
+}
+
+// pairingWaitTimeout is how long an exchange blocks waiting for
+// the user to approve before answering 408 (retryable). A var so
+// tests can shorten it.
+var pairingWaitTimeout = 110 * time.Second
+
+// ensureDecisionLocked lazily creates the decision channels.
+// Caller holds pair.mu.
+func (pr *pairRequest) ensureDecisionLocked() {
+	if pr.decided == nil {
+		pr.decided = make(chan bool, 1)
+	}
+	if pr.doneCh == nil {
+		pr.doneCh = make(chan struct{})
+	}
+}
+
+// signalDecisionLocked records and broadcasts the decision.
+// Caller holds pair.mu.
+func (pr *pairRequest) signalDecisionLocked(approve bool) {
+	pr.ensureDecisionLocked()
+	pr.approved = approve
+	select {
+	case <-pr.doneCh: // already signalled
+	default:
+		close(pr.doneCh)
+	}
+	select {
+	case pr.decided <- approve:
+	default:
+	}
 }
 
 type pairStore struct {
@@ -92,6 +147,15 @@ func (pr *pairRequest) terminal() bool {
 // Caller holds pair.mu.
 func (s *pairStore) sweepLocked(now time.Time) {
 	for id, pr := range s.byID {
+		// Sealed bundle re-fetch window over: package cleared,
+		// code dead, in-memory access key dropped with it.
+		if pr.Bundle != nil && !pr.BundleExpiresAt.IsZero() && now.After(pr.BundleExpiresAt) {
+			pr.Bundle = nil
+			pr.Code = ""
+			if pr.Protocol == 2 {
+				pr.AccessKey = ""
+			}
+		}
 		if !pr.terminal() && pr.State != "decided" && now.After(pr.ExpiresAt) {
 			pr.State = "expired"
 			pr.Code = ""
@@ -127,9 +191,31 @@ func (s *Server) exchangeAllowed(ip string) bool {
 	return true
 }
 
+// canonicalCode is the one spelling of an invite code used for
+// hashing and for the v2 bundle key derivation: uppercase hex,
+// grouping spaces/hyphens stripped. Old 8-char codes canonicalize
+// the same way, so they keep working.
+func canonicalCode(code string) string {
+	c := strings.ToUpper(strings.TrimSpace(code))
+	c = strings.ReplaceAll(c, "-", "")
+	c = strings.ReplaceAll(c, " ", "")
+	return c
+}
+
 func hashCode(code string) string {
-	h := sha256.Sum256([]byte(strings.ToUpper(strings.TrimSpace(code))))
+	h := sha256.Sum256([]byte(canonicalCode(code)))
 	return hex.EncodeToString(h[:])
+}
+
+// newInviteCode mints a 16-hex-char (64-bit) invite code. The old
+// 8-char code was guessable within its 30-minute life at the
+// exchange rate limit across many IPs; 64 bits is not.
+func newInviteCode() (string, error) {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return strings.ToUpper(hex.EncodeToString(b[:])), nil
 }
 
 // defaultEasyTierGateway is the PC's Link address, the fallback
@@ -170,12 +256,16 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 		writeError(w, err)
 		return
 	}
+	code, err := newInviteCode() // 16 hex chars
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	var b [4]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		writeError(w, err)
 		return
 	}
-	code := strings.ToUpper(hex.EncodeToString(b[:])) // 8 hex chars
 	id := "pair_" + strings.ToLower(hex.EncodeToString(b[:2])) + fmt.Sprint(time.Now().Unix()%100000)
 	pr := &pairRequest{
 		ID: id, CodeHash: hashCode(code), Code: code, Name: req.Name, Scopes: scopes,
@@ -204,14 +294,21 @@ func (s *Server) localPairingListHandler(w http.ResponseWriter, r *http.Request)
 		if pr.State == "done" {
 			continue
 		}
-		out = append(out, map[string]any{
+		row := map[string]any{
 			"id": pr.ID, "name": pr.Name, "state": pr.State, "stage": pr.stage(),
 			"expires_at": pr.ExpiresAt,
 			"scopes":     pr.Scopes, "roots": pr.Roots,
-		})
+		}
+		if pr.NodeFingerprint != "" {
+			row["node_fingerprint"] = pr.NodeFingerprint
+		}
+		if pr.Protocol != 0 {
+			row["protocol"] = pr.Protocol
+		}
+		out = append(out, row)
 	}
 	workspace, _ := s.roots.Dir("muse")
-	writeJSON(w, http.StatusOK, map[string]any{"pairings": out, "workspace": workspace})
+	writeJSON(w, http.StatusOK, map[string]any{"pairings": out, "workspace": workspace, "link_secret_set": s.linkSecretSet()})
 }
 
 func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Request) {
@@ -246,30 +343,37 @@ func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Reques
 	// Only a request Muse is actively waiting on can be decided;
 	// pre-approving a code nobody has presented yet is refused.
 	decidable := pr != nil && pr.State == "waiting_approval" && time.Now().Before(pr.ExpiresAt)
-	if decidable && !approve {
+	// A v2 approval seals the Link secret into the bundle; with no
+	// secret stored there is nothing honest to hand over, so the
+	// approval is refused (knock stays waiting) until the user
+	// fills it in Settings. Never seal an empty password.
+	needsLinkSecret := decidable && approve && pr.Protocol == 2 && !s.linkSecretSet()
+	if decidable && !needsLinkSecret && !approve {
 		pr.State = "rejected"
 		pr.Code = ""
 		pr.EndedAt = time.Now()
-	} else if decidable {
+		pr.signalDecisionLocked(false)
+	} else if decidable && !needsLinkSecret {
 		pr.State = "decided"
 		if decideReq != nil {
 			pr.Scopes = token.Scopes{Search: decideReq.Search, Read: decideReq.Read, Write: decideReq.Write, Exec: decideReq.Exec}
 			pr.Roots = s.resolveTokenRoots(decideReq.Roots)
 			pr.NetworkEnabled = decideReq.NetworkEnabled
 		}
+		pr.signalDecisionLocked(true)
 	}
 	s.pair.mu.Unlock()
 	if pr == nil {
 		writeAPIError(w, http.StatusNotFound, "这个接入请求不存在或已过期，重新添加一次")
 		return
 	}
+	if needsLinkSecret {
+		writeAPIError(w, http.StatusPreconditionFailed, "还没填 Link 组网密码，批准了也下发不了组网配置。先到设置里填 Link 密码，再回来点允许")
+		return
+	}
 	if !decidable {
 		writeAPIError(w, http.StatusConflict, "它还没敲门，不能提前批准；等它请求接入后再点允许")
 		return
-	}
-	select {
-	case pr.decided <- approve:
-	default:
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -374,8 +478,11 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	s.pair.mu.Lock()
 	var pr *pairRequest
 	for _, cand := range s.pair.byID {
-		if cand.CodeHash == h && time.Now().Before(cand.ExpiresAt) && cand.State == "waiting_muse" {
+		// One invite binds one node: a code already knocked by the
+		// v2 node tool cannot be redeemed through the legacy path.
+		if cand.CodeHash == h && time.Now().Before(cand.ExpiresAt) && cand.State == "waiting_muse" && cand.Protocol != 2 {
 			pr = cand
+			pr.Protocol = 1
 			pr.State = "waiting_approval"
 			if n := strings.TrimSpace(req.Name); n != "" && len([]rune(n)) <= 40 {
 				pr.ReportedName = n
@@ -399,7 +506,7 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 			writeAPIError(w, http.StatusForbidden, "用户在 MuseBridge 里拒绝了这次接入")
 			return
 		}
-	case <-time.After(110 * time.Second):
+	case <-time.After(pairingWaitTimeout):
 		s.requeueOrExpire(pr)
 		writeAPIError(w, http.StatusRequestTimeout, "还在等用户在 MuseBridge 点允许，稍后用同一邀请重试")
 		return
@@ -441,15 +548,15 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 }
 
 // onboardSentence is what the user pastes to a new Muse: the
-// MuseMesh short prompt. It carries only the invite code and where
-// to read; the node tool deployment, knock, secure-input key entry
-// and approval all follow ONBOARDING.md. No secret rides in the
-// sentence: Link password and access key only go through secure
-// input, never chat.
+// MuseMesh short prompt, verbatim-aligned with the node side's
+// ONBOARDING.md. It carries only the invite code and where to
+// read; the node tool knocks with its own keypair and the sealed
+// bundle delivers every secret after approval, so nothing secret
+// rides in the sentence and no secure-input dialog is involved.
 func onboardSentence(repoURL, gateway, osakaEntry, code string) string {
 	readFirst := "读仓库介绍页 ONBOARDING.md，按它一条命令部署 MuseMesh 节点工具"
 	if strings.TrimSpace(repoURL) != "" {
-		readFirst = fmt.Sprintf("读 %s 仓库里的 ONBOARDING.md，按它一条命令部署 MuseMesh 节点工具", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
+		readFirst = fmt.Sprintf("读 %s ONBOARDING.md，按它一条命令部署 MuseMesh 节点工具", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
 	}
-	return fmt.Sprintf("接入 MuseMesh：%s。邀请码 %s（敲门时用，30 分钟内有效）。启动后会弹安全对话框，我会填接入密钥，不要在聊天里问我要密钥或组网密码。连上后向 MuseBridge 报计划验证，汇报连接结果；只有要我点允许或填密钥时才停下来找我。", readFirst, code)
+	return fmt.Sprintf("接入 MuseMesh：%s。邀请码 %s（30 分钟内有效）。部署后它会自动敲门，我会在 MuseBridge 点批准，组网配置会自动下发，不要在聊天里问我要任何密钥或密码。连上后向 MuseBridge 报计划验证；只有要我点允许时才停下来找我。", readFirst, code)
 }

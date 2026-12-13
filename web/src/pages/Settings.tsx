@@ -13,6 +13,9 @@ type SettingsData = {
   repo_url?: string;
   osaka_gateway_url?: string;
   auto_continue: boolean;
+  link_secret_set?: boolean;
+  link_network_name?: string;
+  link_peers?: string[];
 };
 
 /* Settings: real facts only, no fake switches. Mode and tool tiers
@@ -30,6 +33,7 @@ export default function Settings() {
       autostart: !!d.autostart,
     })),
   );
+  const [linkSecretEdit, setLinkSecretEdit] = useState("");
   const [repoEdit, setRepoEdit] = useState<string | null>(null);
   const [osakaEdit, setOsakaEdit] = useState<string | null>(null);
   const repo = repoEdit ?? settingsLoad.data?.repo_url ?? "";
@@ -54,6 +58,17 @@ export default function Settings() {
       setOsakaEdit(null);
       toast.success(osakaEntry.trim() ? "已保存，添加账号时提示词只带大阪网关入口和邀请码" : "已清空，添加账号时用内网地址版提示词");
     } catch { toast.error("保存失败：大阪网关入口要填 https 地址，没上线就留空"); }
+  };
+  const saveLinkSecret = async (clear: boolean) => {
+    if (!settingsReady) return;
+    try {
+      const saved = await postJson<{ link_secret_set: boolean }>("/local/v1/settings/link-secret", {
+        link_secret: clear ? "" : linkSecretEdit,
+      });
+      if (settingsLoad.data) settingsLoad.setData({ ...settingsLoad.data, link_secret_set: saved.link_secret_set });
+      setLinkSecretEdit("");
+      toast.success(clear ? "已清空 Link 密码，新账号批准时不会下发组网配置" : "已保存 Link 密码（加密存本机，不会再显示），批准新账号时自动下发组网配置");
+    } catch { toast.error("保存失败"); }
   };
   const savePort = async () => {
     const n = Number(port);
@@ -173,6 +188,34 @@ export default function Settings() {
             <Input id="mb-setting-osaka" aria-label="大阪网关入口地址" value={osakaEntry} disabled={!settingsReady} onChange={(e) => setOsakaEdit(e.target.value)}
               placeholder={settingsReady ? "网关上线后填 https 入口，没上线留空" : "正在加载已保存的入口…"} className="max-w-md" />
             <Button variant="outline" disabled={!settingsReady} onClick={saveOsakaEntry}>保存</Button>
+          </div>
+        </CardContent>
+      </Card>
+
+
+      <Card>
+        <CardContent className="flex flex-col gap-2 text-sm">
+          <label htmlFor="mb-setting-link-secret" className="font-medium">
+            Link 组网密码
+            {settingsReady && (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {settingsLoad.data?.link_secret_set ? "已设置" : "未设置（不填就批准不了新账号接入）"}
+              </span>
+            )}
+          </label>
+          <p className="text-muted-foreground">
+            新 Muse 敲门批准后，MuseBridge 把组网配置（网络名 {settingsLoad.data?.link_network_name ?? "Link"}、
+            初始节点 {(settingsLoad.data?.link_peers ?? []).join("、") || "默认大阪节点"} 和这个密码）加密下发给它，
+            不用再手动填。密码加密存在这台电脑上，保存后不会再显示出来；改密码时重新填一遍保存即可。
+          </p>
+          <div className="flex gap-2">
+            <Input id="mb-setting-link-secret" aria-label="Link 组网密码" type="password" autoComplete="new-password"
+              value={linkSecretEdit} disabled={!settingsReady} onChange={(e) => setLinkSecretEdit(e.target.value)}
+              placeholder={settingsReady ? "填 Link 网络的密码" : "正在加载…"} className="max-w-md" />
+            <Button variant="outline" disabled={!settingsReady || linkSecretEdit === ""} onClick={() => saveLinkSecret(false)}>保存</Button>
+            {settingsLoad.data?.link_secret_set && (
+              <Button variant="outline" disabled={!settingsReady} onClick={() => saveLinkSecret(true)}>清空</Button>
+            )}
           </div>
         </CardContent>
       </Card>

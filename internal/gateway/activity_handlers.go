@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -271,13 +272,31 @@ type settingsRequest struct {
 	AutoContinue    *bool   `json:"auto_continue"`
 }
 
+// settingsResponse is the activity settings plus the Link config
+// state the Settings page shows. The Link secret itself is never
+// included — only whether it is set (see link_secret.go).
+func (s *Server) settingsResponse() map[string]any {
+	out := map[string]any{}
+	if b, err := json.Marshal(s.act.Settings()); err == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	if cfg, err := loadLinkConfig(s.cfg.DataDir); err == nil {
+		out["link_secret_set"] = cfg.Secret != ""
+		out["link_network_name"] = cfg.NetworkName
+		out["link_peers"] = cfg.Peers
+	} else {
+		out["link_secret_set"] = false
+	}
+	return out
+}
+
 // localSettingsHandler answers GET/POST /local/v1/settings: the
 // strictness mode and per-tool tiers. POST sets the mode (when
 // mode is given) or one tool's tier (when tool+tier are given).
 func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, s.act.Settings())
+		writeJSON(w, http.StatusOK, s.settingsResponse())
 	case http.MethodPost:
 		var req settingsRequest
 		if !decodeJSON(w, r, &req) {
@@ -308,7 +327,7 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown tool or tier (allow, ask, block)"})
 			return
 		}
-		writeJSON(w, http.StatusOK, s.act.Settings())
+		writeJSON(w, http.StatusOK, s.settingsResponse())
 	default:
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

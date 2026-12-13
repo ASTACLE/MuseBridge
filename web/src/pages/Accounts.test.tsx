@@ -11,7 +11,7 @@ const account = {
   running_tasks: 0, network_enabled: false,
 };
 
-let posts: { url: string; body: unknown }[] = [];
+let posts: { url: string; method: string; body: unknown }[] = [];
 let pending: unknown[] = [];
 let accountsList: unknown[] = [account];
 let nodesList: unknown[] = [];
@@ -19,6 +19,7 @@ let jobsList: Record<string, unknown>[] = [];
 let auditEntries: unknown[] = [];
 let auditFails = false;
 let meshPostFails = false;
+let linkSecretSet: boolean | undefined;
 
 beforeEach(() => {
   posts = [];
@@ -29,10 +30,11 @@ beforeEach(() => {
   auditEntries = [];
   auditFails = false;
   meshPostFails = false;
+  linkSecretSet = undefined;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
-      posts.push({ url, body });
+      posts.push({ url, method: init.method, body });
       if (url === "/local/v1/mesh/jobs") {
         const job = {
           id: `job_${jobsList.length + 1}`, kind: body.kind,
@@ -76,7 +78,7 @@ beforeEach(() => {
     }
     return {
       ok: true,
-      json: async () => ({ accounts: accountsList, pending, workspace: "D:\\Workspace\\Muse" }),
+      json: async () => ({ accounts: accountsList, pending, workspace: "D:\\Workspace\\Muse", link_secret_set: linkSecretSet }),
     };
   }));
 });
@@ -121,6 +123,20 @@ describe("Accounts permission editing", () => {
     expect(posts[0].body).toMatchObject({ roots: [] });
   });
 
+  it("pending row shows node fingerprint and unset link secret hint", async () => {
+    linkSecretSet = false;
+    pending = [{
+      id: "pair_test", name: "新账号", stage: "waiting_approval",
+      scopes: { search: true, read: true, write: false, exec: false },
+      roots: [], reported_name: "新账号", node_fingerprint: "0123456789abcdef",
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+    }];
+    setup();
+    expect(await screen.findByText(/节点指纹/)).toBeInTheDocument();
+    expect(screen.getByText("0123456789abcdef")).toBeInTheDocument();
+    expect(screen.getByText(/还没填 Link 组网密码/)).toBeInTheDocument();
+  });
+
   it("disable and remove entries call their endpoints", async () => {
     setup();
     await userEvent.click(await screen.findByText("测试账号"));
@@ -128,7 +144,10 @@ describe("Accounts permission editing", () => {
     await waitFor(() => expect(posts.map((p) => p.url)).toContain("/local/v1/accounts/tok_test/disable"));
     await userEvent.click(screen.getByRole("button", { name: "移除这个账号" }));
     await userEvent.click(await screen.findByRole("button", { name: "移除" }));
-    await waitFor(() => expect(posts.map((p) => p.url)).toContain("/local/v1/accounts/tok_test/remove"));
+    // Method matters: backend remove route must accept this POST
+    // (it once only accepted DELETE and every UI removal got 405).
+    await waitFor(() => expect(posts).toContainEqual(
+      expect.objectContaining({ url: "/local/v1/accounts/tok_test/remove", method: "POST" })));
   });
 });
 

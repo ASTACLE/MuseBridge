@@ -299,6 +299,57 @@ func (s *Store) SetNetworkEnabled(id string, enabled bool) error {
 	return s.setProfile(id, func(tok *Token) { tok.NetworkEnabled = enabled })
 }
 
+// SetVirtualIP records the Link address assigned to one account.
+func (s *Store) SetVirtualIP(id, ip string) error {
+	return s.setProfile(id, func(tok *Token) { tok.VirtualIP = ip })
+}
+
+// AllocateVirtualIP assigns the lowest free 10.0.0.21–10.0.0.254
+// address to id and persists it before returning, so restarts and
+// concurrent pairings cannot collide. extraUsed carries addresses
+// known outside the token file (live node registry reports). An
+// account that already has an address keeps it (idempotent retry).
+func (s *Store) AllocateVirtualIP(id string, extraUsed map[string]bool) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return "", err
+	}
+	used := map[string]bool{}
+	var self *Token
+	for _, tok := range f.Tokens {
+		if tok.VirtualIP != "" {
+			used[tok.VirtualIP] = true
+		}
+		if tok.ID == id {
+			self = tok
+		}
+	}
+	if self == nil {
+		return "", ErrTokenNotFound
+	}
+	if self.VirtualIP != "" {
+		return self.VirtualIP, nil
+	}
+	for ip := range extraUsed {
+		used[ip] = true
+	}
+	for host := 21; host <= 254; host++ {
+		cand := fmt.Sprintf("10.0.0.%d", host)
+		if used[cand] {
+			continue
+		}
+		self.VirtualIP = cand
+		self.UpdatedAt = time.Now().UTC()
+		if err := s.save(f); err != nil {
+			return "", err
+		}
+		return cand, nil
+	}
+	return "", fmt.Errorf("no free Link virtual IP in 10.0.0.21/24 range")
+}
+
 // SetMesh replaces the MuseMesh matrix switches for one account.
 func (s *Store) SetMesh(id string, mesh MeshPerms) error {
 	return s.setProfile(id, func(tok *Token) { tok.Mesh = mesh })

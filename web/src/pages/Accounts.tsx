@@ -64,6 +64,7 @@ type Pending = {
   id: string; name: string; stage: Stage;
   scopes: Scopes; roots: string[];
   reported_name?: string; avatar_url?: string; device?: string;
+  node_fingerprint?: string;
   expires_at: string;
 };
 
@@ -721,7 +722,7 @@ const TERMINAL_TEXT: Record<string, string> = {
 export default function Accounts() {
   const confirm = useConfirm();
   const accountsLoad = useLoad(
-    () => getJson<{ accounts?: Account[]; pending?: Pending[]; workspace?: string }>("/local/v1/accounts"),
+    () => getJson<{ accounts?: Account[]; pending?: Pending[]; workspace?: string; link_secret_set?: boolean }>("/local/v1/accounts"),
     { pollMs: 2500 },
   );
   /* MuseMesh 节点真数据与待批准执行：节点接口读不到时只是不显示
@@ -1037,8 +1038,12 @@ export default function Accounts() {
                         <Badge variant="warn">待批准</Badge>
                         {p.device && <span className="text-sm font-normal text-muted-foreground">设备 {p.device}</span>}
                       </div>
-                      <div className="text-sm text-muted-foreground">
+                      <div className="text-sm break-words text-muted-foreground">
                         正在请求操作这台电脑，选好权限和工作区再允许
+                        {p.node_fingerprint && <> · 节点指纹 <span className="font-mono">{p.node_fingerprint}</span></>}
+                        {accountsLoad.data?.link_secret_set === false && (
+                          <> · 还没填 Link 组网密码：先到设置页填好，不然批准了也下发不了组网配置</>
+                        )}
                       </div>
                     </div>
                     <Button size="sm" onClick={() => {

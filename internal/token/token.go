@@ -42,6 +42,10 @@ type Token struct {
 	// Default off (absent in old records = off); the user toggles it
 	// in the account settings. It never carries a network password.
 	NetworkEnabled bool `json:"network_enabled,omitempty"`
+	// VirtualIP is the Link (EasyTier) address MuseBridge assigned
+	// this account at pairing time (10.0.0.21/24 upward). Persisted
+	// so a restart never hands the same address to another node.
+	VirtualIP string `json:"virtual_ip,omitempty"`
 	// Mesh holds the MuseMesh matrix switches for this node. All
 	// default off (absent in old records = off). CrossExec is the
 	// experimental direct-execution switch; ExecWhitelist lists
@@ -62,6 +66,7 @@ type Public struct {
 	Avatar         string    `json:"avatar,omitempty"`
 	Device         string    `json:"device,omitempty"`
 	NetworkEnabled bool      `json:"network_enabled"`
+	VirtualIP      string    `json:"virtual_ip,omitempty"`
 	Mesh           MeshPerms `json:"mesh"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
@@ -73,7 +78,7 @@ func (t *Token) Public() Public {
 	copy(roots, t.Roots)
 	return Public{
 		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
-		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, Mesh: t.Mesh, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, VirtualIP: t.VirtualIP, Mesh: t.Mesh, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
