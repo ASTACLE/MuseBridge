@@ -137,7 +137,12 @@ export default function Tasks() {
       return rank(a) - rank(b);
     });
   const pillCap = navW > 0 ? Math.min(pillW, Math.max(160, navW * 0.62)) : pillW;
-  const room = navW > 0 ? navW - pillCap - 8 : Number.POSITIVE_INFINITY;
+  // The clear-history trash ball lives on this same row (Xiaowen
+  // 2026-12-13: no row of its own), so reserve its slot before
+  // deciding how many task balls fit; the rest folds into "+N".
+  const trashRoom = finished.length > 0 ? BALL : 0;
+  const room =
+    navW > 0 ? navW - pillCap - 8 - trashRoom : Number.POSITIVE_INFINITY;
   const visibleCount =
     others.length * BALL <= room
       ? others.length
@@ -166,20 +171,9 @@ export default function Tasks() {
   const deletable = (t: TaskInfo) => ["done","stopped","stalled","closeable","paused"].includes(t.status);
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      {(waiting > 0 || finished.length > 0) && (
+      {waiting > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {waiting > 0 && <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">等你确认 {waiting}</span>}
-        {finished.length > 0 && (
-          <Button variant="outline" size="sm" className="ml-auto rounded-full text-muted-foreground shadow-none"
-            onClick={async () => {
-              if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
-              try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
-              if (finished.some((t) => t.id === selected)) setSelected("");
-              refresh();
-            }}>
-            <Trash2Icon className="size-3.5" />清除历史（{finished.length}）
-          </Button>
-        )}
+        <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">等你确认 {waiting}</span>
       </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -225,6 +219,20 @@ export default function Tasks() {
               +{hiddenOthers.length}
               {hiddenOthers.some(unread) && <span className="absolute top-0 right-0 size-2 rounded-full bg-warn ring-2 ring-background" />}
             </button>
+          )}
+          {finished.length > 0 && (
+            <Button variant="ghost" size="icon"
+              aria-label={`清除历史（${finished.length}）`}
+              title={`清除历史（${finished.length}）`}
+              className="ml-auto bg-muted text-muted-foreground hover:bg-secondary hover:text-destructive"
+              onClick={async () => {
+                if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
+                try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
+                if (finished.some((t) => t.id === selected)) setSelected("");
+                refresh();
+              }}>
+              <Trash2Icon className="size-4" />
+            </Button>
           )}
           {moreOpen && hiddenOthers.length > 0 && (
             <div role="menu" aria-label="收起的任务"

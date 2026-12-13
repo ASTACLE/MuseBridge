@@ -301,11 +301,14 @@ const navState = await evalJson(`(() => {
     bottomNavH: document.querySelector(".mb-bottom-nav")?.getBoundingClientRect().height || 999,
     topHasLogsSettings: (() => { const labels=[...document.querySelectorAll(".mb-top-actions button")].map((b)=>b.getAttribute("aria-label")); return labels.includes("日志") && labels.includes("设置"); })(),
     blockedCard: document.body.textContent.includes("已拦下列目录") && !document.body.textContent.includes("通知它重试"),
+    trashBall: (() => { const t=[...nav.querySelectorAll("button")].find((b)=>(b.getAttribute("aria-label")||"").startsWith("清除历史")); if(!t) return null; const r=t.getBoundingClientRect(); const pill=nav.querySelector(":scope > div")?.getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top, pillTop: pill?.top ?? -1, text: t.textContent.trim() }; })(),
+    clearTextButtons: [...document.querySelectorAll("button")].filter((b)=>b.textContent.includes("清除历史")).length,
   };
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
     navState.scrollW > navState.clientW + 1 || navState.navH > 44 || !navState.more ||
-    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 45 || !navState.topHasLogsSettings || !navState.blockedCard) {
+    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 45 || !navState.topHasLogsSettings || !navState.blockedCard ||
+    !navState.trashBall || navState.trashBall.w !== 36 || navState.trashBall.h !== 36 || navState.trashBall.top !== navState.trashBall.pillTop || navState.trashBall.text !== "" || navState.clearTextButtons !== 0) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {
   const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
