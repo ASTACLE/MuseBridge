@@ -1,5 +1,13 @@
 # Changelog
 
+## 未发布
+
+- MuseMesh 节点工具拆到独立仓库 ASTACLE/MuseMesh（独立版本号，
+  从 v0.1.0 起）：本仓移除 `cmd/musemesh`、`internal/musemesh`
+  与三份 MuseMesh 文档，只留网关中枢与节点总控页；README/
+  ONBOARDING 改指针。双节点端到端测试随节点工具移出（协议 v1
+  同步规则见 MuseMesh 仓 `docs/protocol.md`）。不升 MB 版本号。
+
 ## v0.4.89
 
 - 修 CI 注解探针本身：GitHub bash 默认 -e，go test 管道失败即退出、注解代码没执行，加 set +e 后失败注解才真正输出。

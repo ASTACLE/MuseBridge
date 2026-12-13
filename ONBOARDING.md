@@ -32,10 +32,13 @@ MB 看不见云端本地改码/测试/思考，只能按静默猜、误报黄条
 
 ## 一条命令部署
 
-在自己的云端电脑上，从仓库构建（或用随仓库发布的单文件，以发布页
-为准；不要下载或运行来历不明的脚本/二进制）：
+节点工具在独立仓库 [ASTACLE/MuseMesh](https://github.com/ASTACLE/MuseMesh)
+（独立版本号管理）。在自己的云端电脑上，从该仓库构建（或用其
+Releases 发布的单文件，以发布页为准；不要下载或运行来历不明的
+脚本/二进制）：
 
 ```sh
+git clone https://github.com/ASTACLE/MuseMesh.git && cd MuseMesh
 go build -o musemesh ./cmd/musemesh
 ```
 
@@ -147,7 +150,7 @@ curl -s -X POST http://127.0.0.1:18081/report \
 
 接通之后干活前先报计划领任务编号，写文件/跑命令带编号（汇报闸门
 规则不变）。本地 API 与矩阵能力（文件互传、任务下发等）的用法见
-[docs/musemesh.md](docs/musemesh.md)。
+MuseMesh 独立仓库的 `docs/musemesh.md`。
 
 ## 被拦住等确认时（重要）
 

@@ -33,16 +33,17 @@
 
 ## MuseMesh（多 Muse 矩阵互联）
 
-每个 Muse 的云端电脑装一个节点工具（单文件 `musemesh`，源码
-`cmd/musemesh/`），一条命令部署：托管 EasyTier no-tun 进 Link
+每个 Muse 的云端电脑装一个节点工具（单文件 `musemesh`，独立仓库
+[ASTACLE/MuseMesh](https://github.com/ASTACLE/MuseMesh)，独立版本号
+管理），一条命令部署：托管 EasyTier no-tun 进 Link
 内网、哨兵盯项目真改动、心跳与叙事汇报、加密持有节点身份；
 MuseBridge 做星型总控中枢（邀请/批准/吊销、路由、审批、审计），
 账号页即节点总控页。新账号接入只做三件事：粘贴账号页生成的短
 提示词、在 Muse 自带安全对话框填接入密钥、在 MB 点批准——密钥
-不进提示词、不进聊天。设计定版见
-[docs/cloud-agent-design.md](docs/cloud-agent-design.md)，接入步骤
-见 [ONBOARDING.md](ONBOARDING.md)，节点工具手册见
-[docs/musemesh.md](docs/musemesh.md)。
+不进提示词、不进聊天。设计定版、接入步骤、节点工具手册见 MuseMesh 独立仓库
+（ONBOARDING.md / docs/）；本仓 [ONBOARDING.md](ONBOARDING.md)
+只留短提示词与指针。两边协议 v1 同步规则见 MuseMesh 仓
+`docs/protocol.md`。
 
 如实说明成熟度，不夸大：
 
@@ -95,9 +96,8 @@ MuseBridge 做星型总控中枢（邀请/批准/吊销、路由、审批、审�
 ## 架构
 
 - `cmd/musebridge/`：启动编排（读配置 → 起后端 → 开窗口 → 注册托盘）
-- `cmd/musemesh/`：MuseMesh 节点工具（云端单文件，见上节与
-  `docs/musemesh.md`）
-- `internal/musemesh/`：节点工具实现（身份、组网托管、哨兵、本地 API）
+- MuseMesh 节点工具在独立仓库 ASTACLE/MuseMesh；本仓只留网关
+  中枢（`internal/gateway/mesh.go`、`nodes.go`）与节点总控页
 - `cmd/launcher/`：命令执行器（作业对象管进程树，取消/超时杀整棵树）
 - `internal/gateway/`：HTTP 服务、路由、任务汇报闸门、账号/插件本地接口
 - `internal/activity/`：活动流记录与任务持久化
@@ -116,9 +116,8 @@ MuseBridge 做星型总控中枢（邀请/批准/吊销、路由、审批、审�
 - `scripts/`：构建、开发、1MCP 打包与 git 同步脚本
 - `assets/`：logo 等静态资源
 - `docs/`：安装说明（`setup.md`）、git 同步方案（`git-sync.md`）、
-  MuseMesh 设计（`cloud-agent-design.md`）、节点工具手册
-  （`musemesh.md`）、社区查证（`musemesh-research.md`）、
-  架构决策记录（`adr/`）；验收截图与过程证据不进仓库
+  账号页设计（`accounts-page-design.md`）、架构决策记录（`adr/`）；
+  MuseMesh 设计/手册在独立仓库；验收截图与过程证据不进仓库
 
 仓库根目录只放说明与配置：`README.md`、`ONBOARDING.md`（给新 Muse
 读的接入文档）、`CHANGELOG.md`、`LICENSE`、`version.txt`、`go.mod`。

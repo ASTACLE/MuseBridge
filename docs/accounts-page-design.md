@@ -2,7 +2,7 @@
 
 状态：**设计手册，2026-12-13 小文定。MuseMesh 还没搭起，本手册
 分清「现在能做」与「等 MuseMesh 节点数据」，不许造假数据占位
-冒充。** 上位设计见 `cloud-agent-design.md`（MuseMesh 矩阵定版），
+冒充。** 上位设计见 MuseMesh 独立仓库 `docs/cloud-agent-design.md`（矩阵定版），
 视觉规范见 `DESIGN.md`（Muse 对齐定版）。
 
 ## 一句话
