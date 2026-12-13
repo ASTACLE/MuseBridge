@@ -36,23 +36,29 @@ type Token struct {
 	// time: a local filename under <data>/avatars/, or an https URL.
 	Avatar string `json:"avatar,omitempty"`
 	// Device is the self-reported device name from knock time.
-	Device    string    `json:"device,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Device string `json:"device,omitempty"`
+	// NetworkEnabled is the per-account networking switch: may the
+	// Osaka gateway auto-issue this Muse a Link (EasyTier) config.
+	// Default off (absent in old records = off); the user toggles it
+	// in the account settings. It never carries a network password.
+	NetworkEnabled bool      `json:"network_enabled,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Public is the token as the local UI may show it: everything except
 // the hash. The hash never leaves the store, not even to the local UI.
 type Public struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Scopes    Scopes    `json:"scopes"`
-	Roots     []string  `json:"roots"`
-	Status    string    `json:"status"`
-	Avatar    string    `json:"avatar,omitempty"`
-	Device    string    `json:"device,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Scopes         Scopes    `json:"scopes"`
+	Roots          []string  `json:"roots"`
+	Status         string    `json:"status"`
+	Avatar         string    `json:"avatar,omitempty"`
+	Device         string    `json:"device,omitempty"`
+	NetworkEnabled bool      `json:"network_enabled"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // Public returns the token without its hash.
@@ -61,7 +67,7 @@ func (t *Token) Public() Public {
 	copy(roots, t.Roots)
 	return Public{
 		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
-		Status: t.Status, Avatar: t.Avatar, Device: t.Device, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 

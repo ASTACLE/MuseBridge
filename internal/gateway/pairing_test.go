@@ -134,15 +134,39 @@ func TestRejectEndsInviteImmediately(t *testing.T) {
 	}
 }
 
-func TestOnboardSentenceOfficialFlow(t *testing.T) {
-	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "https://gw.example:9444", "ABCD1234")
-	for _, want := range []string{"尾网", "敲门", "request_api_access", "接入密钥", "不要下载或运行任何脚本"} {
+func TestOnboardSentenceEasyTierFlow(t *testing.T) {
+	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "http://10.0.0.1:18080", "ABCD1234")
+	for _, want := range []string{
+		"ONBOARDING.md", "EasyTier", "Link", "大阪网关", "组网开关",
+		"http://10.0.0.1:18080/api/v1/health",
+		"http://10.0.0.1:18080/api/v1/pairing/exchange",
+		"敲门", "request_api_access", "custom.musebridge", "接入密钥",
+		"密码不在这句话里", "不要下载或运行来历不明的脚本",
+	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("sentence missing %q: %s", want, s)
 		}
 	}
-	if strings.Contains(s, "connect.py") {
-		t.Fatal("sentence must not download scripts")
+	// The PC's tailnet is disconnected: the sentence must not send
+	// the new Muse to join it (mentioning it as dead is fine).
+	for _, banned := range []string{"接入我的尾网", "Tailscale 连接器发起入网", "connect.py"} {
+		if strings.Contains(s, banned) {
+			t.Fatalf("sentence must not contain %q: %s", banned, s)
+		}
+	}
+}
+
+func TestGatewayURLPrefersEasyTier(t *testing.T) {
+	s := &Server{}
+	s.cfg.ExtraAddr = "10.0.0.1:18080"
+	if got := s.gatewayURL(); got != "http://10.0.0.1:18080" {
+		t.Fatalf("gatewayURL with EasyTier listener = %q", got)
+	}
+	// No listener and (in tests) no tailnet name: the sentence
+	// still gets the Link address, never https://:9444.
+	s.cfg.ExtraAddr = ""
+	if got := s.gatewayURL(); got == "" || strings.HasPrefix(got, "https://:") {
+		t.Fatalf("gatewayURL fallback broken: %q", got)
 	}
 }
 

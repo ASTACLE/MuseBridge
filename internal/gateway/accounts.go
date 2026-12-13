@@ -105,6 +105,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 			"id": a.ID, "name": a.Name, "scopes": a.Scopes, "roots": a.Roots,
 			"state": state, "running_tasks": running[a.ID],
 			"created_at": a.CreatedAt, "has_access_key": hasKey[a.ID],
+			"network_enabled": a.NetworkEnabled,
 		}
 		if a.Device != "" {
 			row["device"] = a.Device
@@ -208,12 +209,13 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	// (a scope, the workspace) and rename changes only the name;
 	// omitted fields keep their current values.
 	var req struct {
-		Name   *string   `json:"name"`
-		Search *bool     `json:"search"`
-		Read   *bool     `json:"read"`
-		Write  *bool     `json:"write"`
-		Exec   *bool     `json:"exec"`
-		Roots  *[]string `json:"roots"`
+		Name           *string   `json:"name"`
+		Search         *bool     `json:"search"`
+		Read           *bool     `json:"read"`
+		Write          *bool     `json:"write"`
+		Exec           *bool     `json:"exec"`
+		Roots          *[]string `json:"roots"`
+		NetworkEnabled *bool     `json:"network_enabled"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -261,7 +263,14 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": tok.Name})
+	if req.NetworkEnabled != nil {
+		if err := s.tokens.SetNetworkEnabled(tok.ID, *req.NetworkEnabled); err != nil {
+			writeError(w, err)
+			return
+		}
+		tok.NetworkEnabled = *req.NetworkEnabled
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": tok.Name, "network_enabled": tok.NetworkEnabled})
 }
 
 // accountAccessKeyHandler returns the freshly minted access key

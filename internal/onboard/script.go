@@ -123,7 +123,7 @@ func GenerateText(gatewayURL, tokenPlaintext, name string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `请把 MuseBridge 连接器装到你的云电脑上，装好后验证一次。MuseBridge 是我电脑上的程序，你装好这个连接器，就能通过内网操作我电脑授权目录里的文件和命令（列目录、读、写、搜、跑命令）。
 
-第零步（先做这个）：确认你自己已经加入我的 Tailscale 尾网。没加入的话，先装 Tailscale 连接器、发起入网，我会在 Muse 里点批准卡；等入网成功（能看到我的电脑设备）再继续。没入网的话下面所有连接都会失败。
+第零步（先做这个）：确认你自己已经加入我的 EasyTier 内网 Link。没加入的话：如果我另外给了你大阪网关入口，先经大阪网关验身份，它会按我在 MuseBridge 账号设置里给这个账号开的组网开关自动发 Link 组网配置；没给大阪网关入口，就在你云电脑上装官方版 EasyTier，加入网络名 Link（密码不在这段文字里，向我要、只走安全输入，不要打在聊天里，也不要写进记忆或日志；虚拟 IP 选一个没被占的、先跟我确认，不要用我电脑的 10.0.0.1）。入网后先验网关健康接口通了再继续；没入网的话下面所有连接都会失败，也不要改走尾网（我电脑的尾网已断开）。
 
 第一步，建目录 ~/workspace/custom-connectors/custom.musebridge/bin/，写入两个文件：
 
@@ -145,19 +145,20 @@ python3 bin/musebridge.py report --project "项目名" --workspace "项目目录
 }
 
 // ConnectFile is the generic, secret-free file the user drags into
-// any Muse chat. It tells Muse to (1) join the tailnet — the
-// Tailscale connect window — and (2) immediately pop the secure
-// secret-paste window for the pairing string, then install the
-// connector and verify. No wizard: token + this file is the flow.
+// any Muse chat. It tells Muse to (1) join the Link network
+// (EasyTier, or via the Osaka gateway when the user hands over a
+// gateway entry) and (2) immediately pop the secure secret-paste
+// window for the pairing string, then install the connector and
+// verify. No wizard: token + this file is the flow.
 func ConnectFile() string {
 	var b strings.Builder
 	b.WriteString(`# 把 MuseBridge 接到这台 Muse
 
 用户把这个文件发给你，意思是：把他电脑上的 MuseBridge 接到你这里，之后你就能通过内网操作他电脑授权目录里的文件和命令（列目录、读、写、搜、跑命令）。请立刻按下面做，不要先问一堆问题。
 
-## 第一步：入尾网（弹连接窗口）
+## 第一步：组网进 Link（EasyTier 主通道）
 
-确认你已经加入用户的 Tailscale 尾网。没加入就装 Tailscale 连接器并发起入网，让用户点批准卡；等入网成功再继续。
+确认你已经加入用户的 EasyTier 内网 Link。没加入的话：如果用户另外给了大阪网关入口，先经大阪网关验身份，它会按用户在 MuseBridge 账号设置里给这个账号开的组网开关自动发 Link 组网配置；没给大阪网关入口，就在你云电脑上装官方版 EasyTier，加入网络名 Link（密码不在这个文件里，向用户要、只走安全输入，不要打在聊天里，也不要写进记忆或日志；虚拟 IP 选一个没被占的、先跟用户确认，不要用用户电脑的 10.0.0.1）。入网后先验 http://10.0.0.1:18080/api/v1/health 通了再继续；没通不许跳过，也不要改走尾网（用户电脑的尾网已断开）。
 
 ## 第二步：要密钥（弹贴密码窗口）
 

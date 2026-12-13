@@ -28,6 +28,9 @@ type tokenRequest struct {
 	Write  bool     `json:"write"`
 	Exec   bool     `json:"exec"`
 	Roots  []string `json:"roots"`
+	// NetworkEnabled: per-account networking switch (Osaka gateway
+	// may auto-issue a Link config). Default off.
+	NetworkEnabled bool `json:"network_enabled"`
 }
 
 // tokenResponse is one token as the local UI sees it, plus the
@@ -85,6 +88,10 @@ func (s *Server) tokensCreateHandler(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, err)
 		return
+	}
+	if req.NetworkEnabled {
+		_ = s.tokens.SetNetworkEnabled(tok.ID, true)
+		tok.NetworkEnabled = true
 	}
 	writeJSON(w, http.StatusCreated, tokenResponse{Public: tok.Public(), Plaintext: plaintext, Pairing: s.pairingFor(plaintext)})
 }

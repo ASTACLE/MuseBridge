@@ -22,6 +22,7 @@ type Account = {
   state: "online" | "offline" | "disabled";
   running_tasks: number; last_activity?: string; current_task?: string;
   avatar_url?: string; device?: string; has_access_key?: boolean;
+  network_enabled?: boolean;
 };
 type Stage = "waiting_join" | "waiting_approval" | "joining" | "rejected" | "cancelled" | "expired";
 type Pending = {
@@ -121,6 +122,24 @@ function ScopePicker({ scopes, setScopes }: { scopes: Scopes; setScopes: (s: Sco
   );
 }
 
+/* 组网开关：开 = 大阪网关可以给这个账号自动发 Link 组网配置；
+ * 关 = 它自己装 EasyTier 进 Link。默认关。大阪网关未上线前，
+ * 开关只记录选择，不会自动发配置。 */
+function NetworkPicker({ enabled, setEnabled }: { enabled: boolean; setEnabled: (v: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <Checkbox checked={enabled}
+          onCheckedChange={(z) => setEnabled(z === true)} />
+        允许经大阪网关自动组网进 Link
+      </label>
+      <div className="text-sm text-muted-foreground">
+        默认关。关着时它自己装 EasyTier 进 Link 敲门；开着时大阪网关验完身份自动发组网配置（网关未上线前只记录这个选择）。
+      </div>
+    </div>
+  );
+}
+
 function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: string) => void }) {
   const [folders, setFolders] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
@@ -182,8 +201,8 @@ export default function Accounts() {
   const [now, setNow] = useState(() => Date.now());
   // 展开中的行：账号 id（改权限和工作区）或待批准 id（选权限和工作区后允许）
   const [openId, setOpenId] = useState<string | null>(null);
-  const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string } | null>(null);
-  const [approve, setApprove] = useState<{ scopes: Scopes; roots: string }>({ scopes: READ_ONLY, roots: "" });
+  const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string; network: boolean } | null>(null);
+  const [approve, setApprove] = useState<{ scopes: Scopes; roots: string; network: boolean }>({ scopes: READ_ONLY, roots: "", network: false });
 
   const load = useCallback(() => {
     fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
@@ -242,7 +261,7 @@ export default function Accounts() {
   const decide = async (p: Pending, ok: boolean) => {
     try {
       await post(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
-        ok ? { ...approve.scopes, roots: rootsList(approve.roots) } : undefined);
+        ok ? { ...approve.scopes, roots: rootsList(approve.roots), network_enabled: approve.network } : undefined);
       toast.success(ok
         ? `已允许「${p.reported_name || p.name}」接入，在它那一行点复制接入密钥，填进它弹出的连接卡`
         : `已拒绝「${p.reported_name || p.name}」，没有建账号`);
@@ -254,7 +273,7 @@ export default function Accounts() {
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim(), roots: rootsList(edit.roots) });
+      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim(), roots: rootsList(edit.roots), network_enabled: edit.network });
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
@@ -323,7 +342,7 @@ export default function Accounts() {
                       </div>
                     </div>
                     <Button size="sm" onClick={() => {
-                      setApprove({ scopes: READ_ONLY, roots: "" });
+                      setApprove({ scopes: READ_ONLY, roots: "", network: false });
                       setOpenId(open ? null : p.id);
                     }}>允许</Button>
                     <Button size="sm" variant="destructive" onClick={() => decide(p, false)}>拒绝</Button>
@@ -332,6 +351,8 @@ export default function Accounts() {
                     <div className="flex flex-col gap-3 border-t border-warn/30 px-4 py-3">
                       <ScopePicker scopes={approve.scopes}
                         setScopes={(s) => setApprove({ ...approve, scopes: s })} />
+                      <NetworkPicker enabled={approve.network}
+                        setEnabled={(v) => setApprove({ ...approve, network: v })} />
                       <WorkspacePicker roots={approve.roots}
                         setRoots={(r) => setApprove({ ...approve, roots: r })} />
                       <div className="text-sm text-muted-foreground">
@@ -359,7 +380,7 @@ export default function Accounts() {
                       {p.stage === "joining"
                         ? "已允许，正在生成接入密钥…"
                         : <>邀请已发出 · 等待对方加入 · 还剩 {countdown(p.expires_at, now)} 过期
-                            {p.new_peers.length > 0 && <> · 尾网里出现了新设备「{p.new_peers.join("、")}」</>}</>}
+                            {p.new_peers.length > 0 && <> · 出现了新设备「{p.new_peers.join("、")}」</>}</>}
                     </div>
                   </div>
                   {p.stage === "waiting_join" && (
@@ -397,7 +418,7 @@ export default function Accounts() {
                 <div className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/50"
                   onClick={() => {
                     if (open) { setOpenId(null); return; }
-                    setEdit({ name: a.name, scopes: a.scopes, roots: relRoots(a.roots, workspace) });
+                    setEdit({ name: a.name, scopes: a.scopes, roots: relRoots(a.roots, workspace), network: !!a.network_enabled });
                     setOpenId(a.id);
                   }}>
                   <span className="relative shrink-0">
@@ -429,6 +450,8 @@ export default function Accounts() {
                       <Input value={edit.name} className="w-52"
                         onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                     </div>
+                    <NetworkPicker enabled={edit.network}
+                      setEnabled={(v) => setEdit({ ...edit, network: v })} />
                     <WorkspacePicker roots={edit.roots} setRoots={(r) => setEdit({ ...edit, roots: r })} />
                     <div className="flex gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>

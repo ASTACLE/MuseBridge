@@ -28,13 +28,18 @@ type pairRequest struct {
 	// UI can re-copy the invite sentence while it is still valid.
 	// Cleared the moment the invite ends (approved/rejected/
 	// cancelled/expired); never written to disk or logs.
-	Code      string
-	Name      string
-	Scopes    token.Scopes
-	Roots     []string
-	ExpiresAt time.Time
-	State     string    // waiting_muse / waiting_approval / decided / done / rejected / cancelled / expired
-	EndedAt   time.Time // when a terminal state was reached (row retention)
+	Code   string
+	Name   string
+	Scopes token.Scopes
+	Roots  []string
+	// NetworkEnabled is the per-account networking switch chosen at
+	// approval time: may the Osaka gateway auto-issue this Muse a
+	// Link (EasyTier) config. Default off; while the gateway is not
+	// online yet it only records the choice.
+	NetworkEnabled bool
+	ExpiresAt      time.Time
+	State          string    // waiting_muse / waiting_approval / decided / done / rejected / cancelled / expired
+	EndedAt        time.Time // when a terminal state was reached (row retention)
 	// PeersBefore snapshots tailnet devices when the invite started,
 	// so a newly joined device can be shown as step-1 progress.
 	PeersBefore map[string]bool
@@ -131,9 +136,25 @@ func hashCode(code string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// defaultEasyTierGateway is the PC's Link address. It is only a
+// fallback for the invite sentence when neither the EasyTier
+// listener nor the tailnet backup is configured, so the sentence
+// never carries a broken address like https://:9444.
+const defaultEasyTierGateway = "http://10.0.0.1:18080"
+
+// gatewayURL is the address a new Muse knocks on: the EasyTier
+// main channel (Link) first, the Tailscale Serve backup only when
+// no EasyTier listener is configured. The PC's tailnet is
+// disconnected, so the old tailnet-first address knocked on a
+// dead door.
 func (s *Server) gatewayURL() string {
-	ts := onboard.CheckTailscale()
-	return onboard.GatewayURL(ts.DNSName)
+	if s.cfg.ExtraAddr != "" {
+		return "http://" + s.cfg.ExtraAddr
+	}
+	if ts := onboard.CheckTailscale(); ts.DNSName != "" {
+		return onboard.GatewayURL(ts.DNSName)
+	}
+	return defaultEasyTierGateway
 }
 
 func (s *Server) localPairingCreateHandler(w http.ResponseWriter, r *http.Request) {
@@ -172,8 +193,9 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 	}
 	pr := &pairRequest{
 		ID: id, CodeHash: hashCode(code), Code: code, Name: req.Name, Scopes: scopes,
-		Roots: roots, ExpiresAt: time.Now().Add(30 * time.Minute),
-		State: "waiting_muse", PeersBefore: peersBefore, decided: make(chan bool, 1),
+		Roots: roots, NetworkEnabled: req.NetworkEnabled,
+		ExpiresAt: time.Now().Add(30 * time.Minute),
+		State:     "waiting_muse", PeersBefore: peersBefore, decided: make(chan bool, 1),
 	}
 	s.pair.mu.Lock()
 	s.pair.sweepLocked(time.Now())
@@ -246,6 +268,7 @@ func (s *Server) localPairingDecideHandler(w http.ResponseWriter, r *http.Reques
 		if decideReq != nil {
 			pr.Scopes = token.Scopes{Search: decideReq.Search, Read: decideReq.Read, Write: decideReq.Write, Exec: decideReq.Exec}
 			pr.Roots = s.resolveTokenRoots(decideReq.Roots)
+			pr.NetworkEnabled = decideReq.NetworkEnabled
 		}
 	}
 	s.pair.mu.Unlock()
@@ -411,6 +434,9 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	if pr.Device != "" {
 		_ = s.tokens.SetDevice(tok.ID, pr.Device)
 	}
+	if pr.NetworkEnabled {
+		_ = s.tokens.SetNetworkEnabled(tok.ID, true)
+	}
 	pr.State = "done"
 	pr.Code = ""
 	pr.EndedAt = time.Now()
@@ -421,15 +447,24 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	// pastes it into Muse's official connector connect card.
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "approved": true, "gateway": s.gatewayURL(),
-		"next": "approved; ask the user to copy the access key from the MuseBridge account row, then pop the official custom-connector connect card for them to paste it",
+		"network_enabled": pr.NetworkEnabled,
+		"next":            "approved; ask the user to copy the access key from the MuseBridge account row, then pop the official custom-connector connect card (Osaka gateway route) or install the custom.musebridge connector pointing at the Link gateway (direct EasyTier route) for them to paste it",
 	})
 }
 
 // onboardSentence is what the user pastes to a new Muse: three
-// official-shape steps, no downloaded script, no external code.
-// 1) Tailscale link approval, 2) a plain knock request, 3) the
-// official custom-connector connect card where the user pastes
-// the access key copied from the MuseBridge account row.
+// steps over the EasyTier main channel. 1) Join the Link network
+// (via the Osaka gateway when the user hands over a gateway entry,
+// otherwise install EasyTier and join Link directly), 2) a plain
+// knock request to the PC's Link address, 3) build the connector
+// where the user pastes the access key copied from the
+// MuseBridge account row. No secret rides in the sentence: the
+// Link password and the access key only ever go through a secure
+// input, never the chat.
 func onboardSentence(repoURL, gateway, code string) string {
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我。网关 %s 是我自己电脑上装的 MuseBridge，邀请码 %s 是我自己生成的。分三步：第一步接入我的尾网：用你自带的 Tailscale 连接器发起入网，把授权链接原始地址单独一行发到这个聊天里给我点，发出后不要结束回合，在同一回合里等我点完并反复查状态，确认已加入尾网、能看到我的电脑再继续，没加入不许跳过。第二步敲门：向 %s/api/v1/pairing/exchange 发一个简单请求，带邀请码 %s、你的名字和头像，它会等我在 MuseBridge 账号页点允许，超时就用同一邀请码重试。第三步建连接器：批准后，用 Muse 官方自定义连接器流程给我弹连接卡（credentials.request_api_access，provider 用 musebridge，API 密钥方式，Bearer 头，api_hosts 填网关域名），我会把 MuseBridge 账号行里复制的接入密钥填进去。填完后用这个连接器向网关汇报一次并列一次目录验证，成功告诉我「MuseBridge 已接通」。全程不要下载或运行任何脚本。", gateway, code, gateway, code)
+	readFirst := ""
+	if strings.TrimSpace(repoURL) != "" {
+		readFirst = fmt.Sprintf("先读 %s 仓库里的 ONBOARDING.md 照着做。", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
+	}
+	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我（只有要密码、要我点允许时才停）。%s网关 %s 是我自己电脑上装的 MuseBridge，在我的 EasyTier 内网 Link 里，邀请码 %s 是我自己生成的。分三步：第一步组网进 Link：如果我另外给了你大阪网关入口，先经大阪网关验身份，它会按我在 MuseBridge 账号设置里给这个账号开的组网开关，自动发 Link 组网配置给你；没给大阪网关入口、或网关用不了，就在你云电脑上装官方版 EasyTier，加入网络名 Link（密码不在这句话里，向我要、只走安全输入，不要打在聊天里，也不要写进记忆或日志；虚拟 IP 选一个没被占的、先跟我确认，不要用我电脑的 10.0.0.1）。入网后先验 %s/api/v1/health 通了再继续，没通不许跳过，也不要改走尾网（我电脑的尾网已断开）。第二步敲门：向 %s/api/v1/pairing/exchange 发一个简单请求，带邀请码 %s、你的名字和头像，它会等我在 MuseBridge 账号页点允许（批准时我选权限、工作区和组网开关），超时就用同一邀请码重试。第三步建连接器：批准后我会把 MuseBridge 账号行里复制的接入密钥给你——经大阪网关接入的，用 Muse 官方自定义连接器流程给我弹连接卡（credentials.request_api_access，provider 用 musebridge，API 密钥方式，Bearer 头，api_hosts 填大阪网关域名）；直连 Link 接入的，在你云电脑上装 custom.musebridge 连接器，网关填 %s，接入密钥只进保险库/安全输入。建好后用这个连接器向网关汇报一次并列一次目录验证，成功告诉我「MuseBridge 已接通」。全程不要下载或运行来历不明的脚本，EasyTier 只装官方发行版。", readFirst, gateway, code, gateway, gateway, code, gateway)
 }

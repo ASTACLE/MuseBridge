@@ -293,6 +293,12 @@ func (s *Store) SetDevice(id, device string) error {
 	return s.setProfile(id, func(tok *Token) { tok.Device = device })
 }
 
+// SetNetworkEnabled flips the per-account networking switch (may
+// the Osaka gateway auto-issue this Muse a Link config).
+func (s *Store) SetNetworkEnabled(id string, enabled bool) error {
+	return s.setProfile(id, func(tok *Token) { tok.NetworkEnabled = enabled })
+}
+
 func (s *Store) setProfile(id string, apply func(*Token)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

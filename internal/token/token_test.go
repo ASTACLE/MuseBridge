@@ -171,3 +171,32 @@ func TestCreateValidation(t *testing.T) {
 		t.Fatalf("relative root was accepted")
 	}
 }
+
+// The per-account networking switch defaults off and persists.
+func TestNetworkEnabledToggle(t *testing.T) {
+	s := testStore(t)
+	tok, _, err := s.Create("net-muse", Scopes{Read: true}, []string{`D:\Workspace\Muse`})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if tok.NetworkEnabled || tok.Public().NetworkEnabled {
+		t.Fatal("networking must default off")
+	}
+	if err := s.SetNetworkEnabled(tok.ID, true); err != nil {
+		t.Fatalf("SetNetworkEnabled(true): %v", err)
+	}
+	got, err := s.Get(tok.ID)
+	if err != nil || !got.NetworkEnabled || !got.Public().NetworkEnabled {
+		t.Fatalf("after enable: %+v err=%v", got, err)
+	}
+	if err := s.SetNetworkEnabled(tok.ID, false); err != nil {
+		t.Fatalf("SetNetworkEnabled(false): %v", err)
+	}
+	got, err = s.Get(tok.ID)
+	if err != nil || got.NetworkEnabled {
+		t.Fatalf("after disable: %+v err=%v", got, err)
+	}
+	if err := s.SetNetworkEnabled("tok_missing", true); !errors.Is(err, ErrTokenNotFound) {
+		t.Fatalf("missing token: got %v, want ErrTokenNotFound", err)
+	}
+}

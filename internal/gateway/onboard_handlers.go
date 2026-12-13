@@ -123,13 +123,8 @@ func (s *Server) localOnboardTokenHandler(w http.ResponseWriter, r *http.Request
 	if name == "" {
 		name = "Muse"
 	}
-	ts := onboard.CheckTailscale()
-	if ts.DNSName == "" {
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error": "Tailscale 还没登录或不在尾网里，先完成上一步",
-		})
-		return
-	}
+	// EasyTier (Link) is the main channel: minting no longer waits
+	// for the tailnet, which may be disconnected.
 	var roots []string
 	if dir, ok := s.roots.Dir("muse"); ok {
 		roots = []string{dir}
@@ -141,7 +136,7 @@ func (s *Server) localOnboardTokenHandler(w http.ResponseWriter, r *http.Request
 		writeError(w, err)
 		return
 	}
-	gatewayURL := onboard.GatewayURL(ts.DNSName)
+	gatewayURL := s.gatewayURL()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token_id":    tok.ID,
 		"name":        name,
@@ -226,10 +221,10 @@ func (s *Server) localConnectFileHandler(w http.ResponseWriter, r *http.Request)
 }
 
 // pairingFor builds the mb1. string for a freshly minted token.
+// The gateway inside is the EasyTier Link address first (see
+// gatewayURL), not the disconnected tailnet name.
 func (s *Server) pairingFor(plaintext string) string {
-	ts := onboard.CheckTailscale()
-	gateway := "https://" + ts.DNSName + ":9444"
-	return onboard.PairingString(gateway, plaintext)
+	return onboard.PairingString(s.gatewayURL(), plaintext)
 }
 
 func (s *Server) localMCPUpgradeHandler(w http.ResponseWriter, r *http.Request) {

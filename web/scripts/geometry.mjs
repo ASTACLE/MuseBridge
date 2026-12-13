@@ -298,13 +298,14 @@ const navState = await evalJson(`(() => {
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
     bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>/^[0-9]*[+]?$/.test(b.textContent.trim())); })(),
+    bottomNavH: document.querySelector(".mb-bottom-nav")?.getBoundingClientRect().height || 999,
     topHasLogsSettings: (() => { const labels=[...document.querySelectorAll(".mb-top-actions button")].map((b)=>b.getAttribute("aria-label")); return labels.includes("日志") && labels.includes("设置"); })(),
     blockedCard: document.body.textContent.includes("已拦下列目录") && !document.body.textContent.includes("通知它重试"),
   };
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
     navState.scrollW > navState.clientW + 1 || navState.navH > 44 || !navState.more ||
-    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || !navState.topHasLogsSettings || !navState.blockedCard) {
+    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 45 || !navState.topHasLogsSettings || !navState.blockedCard) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {
   const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
