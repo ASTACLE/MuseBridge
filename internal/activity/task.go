@@ -103,6 +103,14 @@ type Task struct {
 	// current silent spell. Persisted; cleared on any activity.
 	StallFeedbackCount int        `json:"stall_feedback_count,omitempty"`
 	StallFeedbackAt    *time.Time `json:"stall_feedback_at,omitempty"`
+	// Local-work heartbeat (sentinel on the agent's machine):
+	// real file changes prove local work that never passes the
+	// gateway. Silence = now - max(LastActivityAt,
+	// LastHeartbeatAt). Heartbeat never refreshes report gates.
+	LastHeartbeatAt *time.Time `json:"last_heartbeat_at,omitempty"`
+	HeartbeatPhase  string     `json:"heartbeat_phase,omitempty"`
+	HeartbeatDetail string     `json:"heartbeat_detail,omitempty"`
+	HeartbeatFiles  int        `json:"heartbeat_files,omitempty"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.

@@ -173,6 +173,10 @@ export interface TaskInfo {
   status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable" | "waiting";
   directives?: { text: string; at: string; source?: string }[];
   stall_feedback_count?: number;
+  last_heartbeat_at?: string;
+  heartbeat_phase?: string;
+  heartbeat_detail?: string;
+  heartbeat_files?: number;
   instruction?: string;
   waiting?: string;
   waiting_reason?: string;
@@ -208,6 +212,7 @@ export interface ActivityEvent {
   output?: string;
   summary?: { conclusion: string; evidence: string[]; files: string[] };
   reason_code?: string;
+  source?: string;
   next_step?: string;
 }
 

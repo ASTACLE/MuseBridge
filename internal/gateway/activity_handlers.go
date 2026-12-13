@@ -153,7 +153,7 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 			out["auto_continue"] = true
 			out["auto_continue_in_sec"] = int(activity.AutoContinueDelay.Seconds())
 			out["instruction"] = "已授权项目自动继续已开启：等 5 秒倒计时结束直接继续刚才的工作，不要停下回合，不要再问用户；任务页横幅会显示倒计时并记录日志"
-			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: "等待确认（将自动继续）：" + task.WaitingReason, Status: "ok", Category: "directive"})
+			s.act.Record(activity.Event{TokenID: tok.ID, TaskID: task.ID, Tool: "report", Target: "等待确认（将自动继续）：" + task.WaitingReason, Status: "ok", Category: "directive", Source: "system"})
 			s.auditLog(tok.ID, audit.OpReport, "auto-continue armed "+task.ID+" "+task.WaitingReason, "ok")
 		} else {
 			out["auto_continue"] = false

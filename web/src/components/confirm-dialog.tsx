@@ -20,7 +20,8 @@ import {
 } from "@/components/ui/dialog";
 
 export type ConfirmOptions = {
-  /** 同类操作共用一个 key，勾了「下次不要再提示」后同类直接执行 */
+  /** 同类操作共用一个 key。不可逆（destructive）操作永远不许
+   * 永久跳过：不显示「下次不要再提示」，旧的跳过记录也作废。 */
   key: string;
   title: string;
   description?: string;
@@ -70,7 +71,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   // key was just granted "don't ask again".
   const advance = useCallback(() => {
     let next = queueRef.current.shift() ?? null;
-    while (next && skipped(next.opts.key)) {
+    while (next && !next.opts.destructive && skipped(next.opts.key)) {
       next.resolve(true);
       next = queueRef.current.shift() ?? null;
     }
@@ -79,7 +80,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
 
   const confirm = useCallback<ConfirmFn>(
     (opts) => {
-      if (skipped(opts.key)) return Promise.resolve(true);
+      if (!opts.destructive && skipped(opts.key)) return Promise.resolve(true);
       return new Promise<boolean>((resolve) => {
         const entry: Entry = { opts, resolve };
         if (currentRef.current) queueRef.current.push(entry);
@@ -94,7 +95,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       const entry = currentRef.current;
       if (!entry) return; // already settled (e.g. Dialog close echo)
       currentRef.current = null;
-      if (ok && dontAsk) {
+      if (ok && dontAsk && !entry.opts.destructive) {
         try {
           localStorage.setItem(skipKey(entry.opts.key), "1");
         } catch { /* storage unavailable; just ask again next time */ }
@@ -114,6 +115,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     },
     [],
   );
+
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<Element | null>(null);
+  useEffect(() => {
+    if (current) {
+      if (!returnFocusRef.current) returnFocusRef.current = document.activeElement;
+      // Initial focus lands on 取消， never on the destructive
+      // button: Enter/Space by reflex must not confirm.
+      const t = setTimeout(() => cancelRef.current?.focus(), 0);
+      return () => clearTimeout(t);
+    }
+    const el = returnFocusRef.current as HTMLElement | null;
+    returnFocusRef.current = null;
+    el?.focus?.();
+  }, [current]);
 
   const opts = current?.opts ?? null;
   return (
@@ -145,15 +161,21 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
               )}
             </div>
           </DialogHeader>
-          <label className="flex cursor-pointer items-center gap-2 px-6 pt-3 pb-1 text-sm text-muted-foreground select-none">
-            <Checkbox
-              checked={dontAsk}
-              onCheckedChange={(v) => setDontAsk(v === true)}
-            />
-            下次不要再提示
-          </label>
+          {opts?.destructive ? (
+            <p className="px-6 pt-3 pb-1 text-sm text-muted-foreground">
+              这是不可逆操作，每次都会问，不提供「下次不要再提示」。
+            </p>
+          ) : (
+            <label className="flex cursor-pointer items-center gap-2 px-6 pt-3 pb-1 text-sm text-muted-foreground select-none">
+              <Checkbox
+                checked={dontAsk}
+                onCheckedChange={(v) => setDontAsk(v === true)}
+              />
+              下次不要再提示
+            </label>
+          )}
           <DialogFooter className="px-6 pt-3 pb-6">
-            <Button variant="outline" onClick={() => settle(false)}>
+            <Button variant="outline" ref={cancelRef} onClick={() => settle(false)}>
               取消
             </Button>
             <Button

@@ -92,8 +92,8 @@
    "reason": "segmented mode selector row"
   },
   "pages/Accounts.tsx": {
-   "count": 1,
-   "reason": "workspace folder list row"
+   "count": 2,
+   "reason": "workspace folder list row + account row expand button (list-row click target, keyboard reachable)"
   },
   "pages/Dashboard.tsx": {
    "count": 2,

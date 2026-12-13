@@ -149,12 +149,14 @@ export default function Settings() {
 
       <Card>
         <CardContent className="flex flex-col gap-2 pt-4 text-sm">
-          <div className="font-medium">网关端口</div>
+          <label htmlFor="mb-setting-port" className="font-medium">网关端口{port.trim() !== "" && <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>}</label>
           <p className="text-muted-foreground">
             现在用的是 {connection?.gateway_addr ?? (connectionError ? "（读取失败）" : "（加载中）")}。端口被别的程序占了可以改一个，保存后重启生效；启动时端口被占也会自动往后找空闲的。
           </p>
           <div className="flex gap-2">
             <Input
+              id="mb-setting-port"
+              aria-label="网关端口"
               value={port}
               onChange={(e) => setPort(e.target.value)}
               placeholder="比如 18081"
@@ -170,13 +172,13 @@ export default function Settings() {
 
       <Card>
         <CardContent className="flex flex-col gap-2 pt-4 text-sm">
-          <div className="font-medium">接入说明仓库</div>
+          <label htmlFor="mb-setting-repo" className="font-medium">接入说明仓库{repoEdit !== null && repoEdit !== (settingsLoad.data?.repo_url ?? "") && <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>}</label>
           <p className="text-muted-foreground">
             项目仓库发布后把地址填这里，添加账号时只给 Muse 一句话，让它读仓库里的
             ONBOARDING.md 照着接入。留空则用内置的简短步骤。
           </p>
           <div className="flex gap-2">
-            <Input value={repo} disabled={!settingsReady} onChange={(e) => setRepoEdit(e.target.value)}
+            <Input id="mb-setting-repo" aria-label="接入说明仓库地址" value={repo} disabled={!settingsReady} onChange={(e) => setRepoEdit(e.target.value)}
               placeholder={settingsReady ? "比如 https://github.com/ASTACLE/MuseBridge" : "正在加载已保存的地址…"} className="max-w-md" />
             <Button variant="outline" disabled={!settingsReady} onClick={saveRepo}>保存</Button>
           </div>
@@ -185,14 +187,14 @@ export default function Settings() {
 
       <Card>
         <CardContent className="flex flex-col gap-2 pt-4 text-sm">
-          <div className="font-medium">大阪网关入口</div>
+          <label htmlFor="mb-setting-osaka" className="font-medium">大阪网关入口{osakaEdit !== null && osakaEdit !== (settingsLoad.data?.osaka_gateway_url ?? "") && <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>}</label>
           <p className="text-muted-foreground">
             大阪网关公网入口上线后把 https 地址填这里，添加账号时复制的提示词就只带这个入口和邀请码，
             新 Muse 经网关验身份、按账号组网开关自动拿配置进内网。还没上线就留空，
             提示词用内网地址版手动组网，不要填一个打不开的入口。
           </p>
           <div className="flex gap-2">
-            <Input value={osakaEntry} disabled={!settingsReady} onChange={(e) => setOsakaEdit(e.target.value)}
+            <Input id="mb-setting-osaka" aria-label="大阪网关入口地址" value={osakaEntry} disabled={!settingsReady} onChange={(e) => setOsakaEdit(e.target.value)}
               placeholder={settingsReady ? "网关上线后填 https 入口，没上线留空" : "正在加载已保存的入口…"} className="max-w-md" />
             <Button variant="outline" disabled={!settingsReady} onClick={saveOsakaEntry}>保存</Button>
           </div>

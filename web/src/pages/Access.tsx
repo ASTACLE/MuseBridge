@@ -21,6 +21,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { cn } from "@/lib/utils";
+import { useConfirm } from "@/components/confirm-dialog";
 
 /* Tool catalog, Claude-style: the gateway tools Muse can call are
  * grouped read vs write, each row carries a plain-language
@@ -36,6 +37,7 @@ interface ElevatedRequest {
 }
 
 export default function Access() {
+  const confirm = useConfirm();
   const { activity, activityError, refresh } = useStatus();
   const gatewayLoad = useLoad<GatewayTool[]>(() => listTools().then((r) => r.gateway));
   const gateway = gatewayLoad.data;
@@ -174,7 +176,10 @@ export default function Access() {
           )}
           <div className="flex flex-wrap gap-2">
             {etConnected ? (
-              <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/easytier/stop", "主通道已暂停，备用通道仍可用")}>暂停连接</Button>
+              <Button variant="outline" size="sm" disabled={connUnknown} onClick={async () => {
+                if (await confirm({ key: "pause-main-channel", title: "暂停 EasyTier 主通道？", description: "暂停后 Muse 只能走尾网备用通道；备用也不可用时它将连不上这台电脑。随时可以再开启。", confirmLabel: "暂停主通道" }))
+                  act("/local/v1/easytier/stop", "主通道已暂停，备用通道仍可用");
+              }}>暂停连接</Button>
             ) : (
               <Button size="sm" disabled={connUnknown || !et?.addr} onClick={() => act("/local/v1/easytier/start", "主通道已开启")}>开启连接</Button>
             )}
@@ -203,7 +208,10 @@ export default function Access() {
           )}
           <div className="flex flex-wrap gap-2">
             {tsConnected ? (
-              <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/onboard/serve/stop", "备用通道已暂停")}>暂停备用</Button>
+              <Button variant="outline" size="sm" disabled={connUnknown} onClick={async () => {
+                if (await confirm({ key: "pause-backup-channel", title: "暂停尾网备用通道？", description: "暂停后只剩 EasyTier 主通道；主通道断时 Muse 将连不上。随时可以再开启。", confirmLabel: "暂停备用" }))
+                  act("/local/v1/onboard/serve/stop", "备用通道已暂停");
+              }}>暂停备用</Button>
             ) : (
               <Button variant="outline" size="sm" disabled={connUnknown || !ts?.installed || !ts?.running} onClick={async () => {
                 try { await onboardServe(); toast.success("备用通道已开启"); loadConn(); }
@@ -227,7 +235,10 @@ export default function Access() {
             <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/mcp/restart", "已尝试拉起 1MCP")}>
               拉起 / 重连 1MCP
             </Button>
-            <Button variant="outline" size="sm" disabled={connUnknown} onClick={() => act("/local/v1/mcp/upgrade", "升级已开始，稍等看状态")}>
+            <Button variant="outline" size="sm" disabled={connUnknown} onClick={async () => {
+              if (await confirm({ key: "upgrade-1mcp", title: "升级 1MCP？", description: "升级期间工具会短暂不可用，正在跑的工具调用可能失败；升级后自动重连。", confirmLabel: "开始升级" }))
+                act("/local/v1/mcp/upgrade", "升级已开始，稍等看状态");
+            }}>
               升级 1MCP
             </Button>
           </div>
@@ -256,7 +267,10 @@ export default function Access() {
               </div>
               {r.status === "pending" && (<>
                 <Button size="sm" onClick={() => decideElev(r, true)}>批准</Button>
-                <Button variant="outline" size="sm" onClick={() => decideElev(r, false)}>拒绝</Button>
+                <Button variant="outline" size="sm" onClick={async () => {
+                  if (await confirm({ key: "reject-elevated", title: "拒绝这次提权请求？", description: "拒绝后这个管理员操作不会执行，Muse 会收到被拒绝的结果；需要时它会重新申请。", confirmLabel: "拒绝", destructive: true }))
+                    decideElev(r, false);
+                }}>拒绝</Button>
               </>)}
             </div>
           ))}
@@ -349,7 +363,10 @@ function ToolGroup({
                 </div>
               </div>
               {t.locked ? (
-                <span className="text-sm text-muted-foreground">始终允许</span>
+                <span className="max-w-56 text-right text-sm text-muted-foreground">
+                  始终允许
+                  <span className="block text-xs">汇报工具不能关：关了 Muse 就没法报计划，所有写/执行都会被网关拒绝，所以这里没有开关。</span>
+                </span>
               ) : (
                 <Segmented
                   options={(Object.keys(TIER_LABEL) as ToolTier[]).map(

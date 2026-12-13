@@ -90,9 +90,32 @@ function durationWord(ms: number): string {
 type StreamItem =
   | { kind: "narration"; key: string; text: string; detail?: string; at: string }
   | { kind: "directive"; key: string; text: string; at: string }
+  | { kind: "system"; key: string; text: string; count: number; at: string }
   | { kind: "finish"; key: string; e: ActivityEvent; at: string }
   | { kind: "blocked"; key: string; e: ActivityEvent; count: number }
   | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
+
+/* Who produced a directive event. New events carry source
+ * (user/system/stall-feedback) — root fix in the backend.
+ * Legacy events have no source: classify by their known system
+ * phrasing so old auto-feedback yellow cards fold into one grey
+ * system line, while anything unrecognized stays a user
+ * instruction card (never hide a real correction). */
+export function directiveSource(e: ActivityEvent): "user" | "system" {
+  if (e.source === "user") return "user";
+  if (e.source) return "system";
+  const t = e.target || "";
+  if (
+    t.startsWith("已向 Muse 反馈") ||
+    t.startsWith("系统已向 Muse 反馈") ||
+    t.startsWith("你在 MuseBridge 点了") ||
+    t.startsWith("你暂停了这个任务") ||
+    t.startsWith("你恢复了这个任务") ||
+    t.startsWith("你停止了这个任务") ||
+    t.startsWith("等待确认（将自动继续）")
+  ) return "system";
+  return "user";
+}
 
 export function buildStream(events: ActivityEvent[]): StreamItem[] {
   const chronological = [...events].sort((a, b) => a.id - b.id);
@@ -102,12 +125,27 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       items.push({ kind: "finish", key: String(e.id), e, at: e.at });
       continue;
     }
-    if (e.tool === "report") {
-      items.push({ kind: "narration", key: String(e.id), text: e.target, detail: e.detail, at: e.at });
+    if (e.category === "directive" || e.tool === "directive") {
+      if (directiveSource(e) === "system") {
+        // Auto/system feedback never becomes a big card: merge
+        // consecutive ones into one grey line with a count.
+        const last = items[items.length - 1];
+        if (last?.kind === "system") { last.count++; last.at = e.at; }
+        else items.push({ kind: "system", key: String(e.id), text: e.target, count: 1, at: e.at });
+      } else {
+        items.push({ kind: "directive", key: String(e.id), text: e.target, at: e.at });
+      }
       continue;
     }
-    if (e.category === "directive" || e.tool === "directive") {
-      items.push({ kind: "directive", key: String(e.id), text: e.target, at: e.at });
+    if (e.tool === "report") {
+      // Semantic in-place update: a repeated narration replaces
+      // the previous line instead of stacking duplicates.
+      const last = items[items.length - 1];
+      if (last?.kind === "narration" && last.text === e.target) {
+        last.at = e.at; last.detail = e.detail;
+      } else {
+        items.push({ kind: "narration", key: String(e.id), text: e.target, detail: e.detail, at: e.at });
+      }
       continue;
     }
     if (e.status === "blocked") {
@@ -127,7 +165,7 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
   return items;
 }
 
-function EventDetail({ e }: { e: ActivityEvent }) {
+function EventDetail({ e, hideObject = false }: { e: ActivityEvent; hideObject?: boolean }) {
   return (
     <div className="py-1">
       <div className="flex items-start gap-2 text-sm">
@@ -138,8 +176,11 @@ function EventDetail({ e }: { e: ActivityEvent }) {
           )}
         />
         <span className="min-w-0 flex-1 text-xs break-all text-muted-foreground" title={e.detail || e.target}>
-          <span className="font-medium text-foreground/80">{shortObject(e)}</span>
-          {e.detail && e.detail !== e.target ? <span> · {e.detail}</span> : null}
+          {/* Single-event group: the summary line already said the
+              object; repeating it here was the duplicate row. */}
+          {!hideObject && <span className="font-medium text-foreground/80">{shortObject(e)}</span>}
+          {e.detail && e.detail !== e.target ? <span>{hideObject ? e.detail : ` · ${e.detail}`}</span> : null}
+          {hideObject && !(e.detail && e.detail !== e.target) && <span>详情</span>}
         </span>
         {(e.lines_added || e.lines_removed) ? (
           <span className="shrink-0 text-xs tabular-nums">
@@ -175,7 +216,7 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
   return (
     <div>
       <button
-        className="flex w-full items-start gap-2 rounded-md px-1 py-1 text-left text-sm text-muted-foreground hover:bg-muted/50"
+        className="flex w-full items-start gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
@@ -192,7 +233,7 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
       {shown && (
         <div className="ml-2 border-l pl-3">
           {events.map((e) => (
-            <EventDetail key={e.id} e={e} />
+            <EventDetail key={e.id} e={e} hideObject={events.length === 1} />
           ))}
         </div>
       )}

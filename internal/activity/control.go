@@ -39,8 +39,9 @@ func (s *Store) AddDirective(id, text string) (Task, bool) {
 	if !ok {
 		return Task{}, false
 	}
-	t.Directives = append(t.Directives, Directive{Text: text, At: time.Now().UTC()})
-	t.LastActivityAt = time.Now().UTC()
+	// Steering is not agent activity: do not refresh the
+	// silence clock, or a correction masks a real stall.
+	t.Directives = append(t.Directives, Directive{Text: text, At: time.Now().UTC(), Source: "user"})
 	s.bumpLocked()
 	s.persistLocked()
 	return *t, true

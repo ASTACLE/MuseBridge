@@ -32,12 +32,12 @@ func (s *Server) localTaskControlHandler(w http.ResponseWriter, r *http.Request)
 	case "directive":
 		task, ok = s.act.AddDirective(id, req.Text)
 		if ok {
-			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: strings.TrimSpace(req.Text), Status: "ok", Category: "directive"})
+			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: strings.TrimSpace(req.Text), Status: "ok", Category: "directive", Source: "user"})
 		}
 	case "approve-waiting":
 		task, ok = s.act.ApproveWaiting(id)
 		if ok {
-			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: "你在 MuseBridge 点了确认继续", Status: "ok", Category: "directive"})
+			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: "你在 MuseBridge 点了确认继续", Status: "ok", Category: "directive", Source: "system"})
 		}
 	case "pause", "resume", "stop":
 		task, ok = s.act.SetTaskControl(id, req.Action)
@@ -48,7 +48,7 @@ func (s *Server) localTaskControlHandler(w http.ResponseWriter, r *http.Request)
 					label += "，正在跑的命令已取消"
 				}
 			}
-			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: label, Status: "ok", Category: "directive"})
+			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: label, Status: "ok", Category: "directive", Source: "system"})
 		}
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "不支持的操作"})

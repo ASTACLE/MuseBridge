@@ -14,7 +14,7 @@ func TestStallFeedbackCountsAndClears(t *testing.T) {
 	task := s.StartTask("tok", "卡住项目", "ws", []string{"一步"}, "做", "验")
 	now := time.Now().UTC()
 	s.mu.Lock()
-	s.tasks[task.ID].LastActivityAt = now.Add(-2 * time.Minute)
+	s.tasks[task.ID].LastActivityAt = now.Add(-4 * time.Minute)
 	changed := s.sweepStallFeedbackLocked(now)
 	s.mu.Unlock()
 	if !changed {

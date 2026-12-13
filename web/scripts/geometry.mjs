@@ -32,7 +32,7 @@ const task = {
     { title: "验证交付", status: "pending" },
   ],
   doing: "正在落地改动", purpose: "视觉回归示例任务", status: "running",
-  started_at: iso(12), last_report_at: iso(2), last_activity_at: iso(2), stall_feedback_count: 2,
+  started_at: iso(12), last_report_at: iso(4), last_activity_at: iso(4), stall_feedback_count: 2,
 };
 const mocks = {
   "/local/v1/connection": {

@@ -9,6 +9,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
+import { TASK_STATUS_DOT as STATUS_DOT, TASK_STATUS_LABEL as STATUS_LABEL } from "@/lib/task-status";
 
 /* Feedback-stream task page: pick a task, read its narrative
  * ledger, pause/stop it from the bottom bar. The switcher labels each
@@ -26,25 +27,6 @@ export function taskLabel(t: TaskInfo): string {
   return `${name} · ${hh}:${mm}`;
 }
 
-const STATUS_LABEL: Record<TaskInfo["status"], string> = {
-  running: "进行中",
-  paused: "已暂停",
-  done: "已完成",
-  stopped: "已停止",
-  stalled: "已停滞",
-  closeable: "可关闭",
-  waiting: "等你确认",
-};
-
-const STATUS_DOT: Record<TaskInfo["status"], string> = {
-  running: "bg-ok animate-pulse",
-  paused: "bg-warn",
-  done: "bg-primary/60",
-  stopped: "bg-muted-foreground/40",
-  stalled: "bg-warn",
-  closeable: "bg-muted-foreground/40",
-  waiting: "bg-warn animate-pulse",
-};
 
 
 export default function Tasks() {
@@ -98,6 +80,7 @@ export default function Tasks() {
   const hasTasks = tasks.length > 0;
   const navRef = useRef<HTMLElement | null>(null);
   const pillLabelRef = useRef<HTMLSpanElement | null>(null);
+  const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     const el = navRef.current;
     if (!el) return;
@@ -120,7 +103,10 @@ export default function Tasks() {
       if (!navRef.current?.contains(e.target as Node)) setMoreOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMoreOpen(false);
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        moreBtnRef.current?.focus();
+      }
     };
     document.addEventListener("pointerdown", onDown);
     document.addEventListener("keydown", onKey);
@@ -187,7 +173,12 @@ export default function Tasks() {
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
       {waiting > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">等你确认 {waiting}</span>
+        <Button variant="ghost" size="sm"
+          onClick={() => { const w = tasks.find((t) => t.status === "waiting"); if (w) setSelected(w.id); }}
+          className="mb-hit mb-hit-y8 h-auto rounded-full bg-warn-bg px-3 py-2 text-xs font-medium text-warn-foreground hover:bg-warn-bg hover:brightness-95"
+          title="跳到等你确认的任务">
+          等你确认 {waiting} · 点开处理
+        </Button>
       </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -219,13 +210,15 @@ export default function Tasks() {
             <button key={t.id} onClick={() => setSelected(t.id)}
               aria-label={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
               title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
-              className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-secondary">
-              <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
+              className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold transition-colors hover:bg-secondary">
+              {/* 任务球加首字：光靠颜色分不清是哪个任务 */}
+              <span aria-hidden>{[...taskLabel(t)][0] ?? "任"}</span>
+              <span className={cn("absolute right-0 bottom-0 block size-2.5 rounded-full ring-2 ring-background", STATUS_DOT[t.status])} />
               {unread(t) && <span className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background" />}
             </button>
           ))}
           {hiddenOthers.length > 0 && (
-            <button onClick={() => setMoreOpen((v) => !v)}
+            <button ref={moreBtnRef} onClick={() => setMoreOpen((v) => !v)}
               aria-expanded={moreOpen} aria-haspopup="true"
               aria-label={`还有 ${hiddenOthers.length} 个任务，点开看详情`}
               title={`还有 ${hiddenOthers.length} 个任务`}

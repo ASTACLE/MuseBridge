@@ -65,4 +65,17 @@ describe("ConfirmProvider queue", () => {
     await expect(second).resolves.toBe(true);
     expect(screen.queryByText("同类二？")).not.toBeInTheDocument();
   });
+
+  it("destructive confirms can never be permanently skipped", async () => {
+    localStorage.setItem("mb-confirm-skip:del", "1");
+    setup();
+    const p = confirmFn({ key: "del", title: "删除？", destructive: true, confirmLabel: "删除" });
+    expect(await screen.findByText("删除？")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(screen.getByText(/不可逆操作/)).toBeInTheDocument();
+    // Initial focus is on cancel, not the destructive button.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "取消" }));
+    await userEvent.click(screen.getByRole("button", { name: "取消" }));
+    await expect(p).resolves.toBe(false);
+  });
 });

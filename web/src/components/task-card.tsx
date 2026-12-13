@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon,
-  ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon, MoreHorizontalIcon, PlayIcon } from "lucide-react";
-import { controlTask, type ActivityEvent, type TaskInfo } from "@/lib/api";
+  ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon, MoreHorizontalIcon } from "lucide-react";
+import type { ActivityEvent, TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { blockedText, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
+import { silenceState, silentWord, TASK_STATUS_DOT } from "@/lib/task-status";
+import { useStatus } from "@/lib/status";
 import { ControlBar } from "@/components/task-controls";
 import { Button } from "@/components/ui/button";
 
@@ -21,8 +23,13 @@ export function TaskCard({
   now: number;
   compact?: boolean;
 }) {
-  const lastAgeSec = Math.floor((now - new Date(task.last_activity_at).getTime()) / 1000);
-  const silent = task.status === "running" && lastAgeSec > 60;
+  // Disconnect freeze: while reconnecting, silence timers stop
+  // at the last successful fetch and the header says 重连中 —
+  // counting up on stale data cried stall during network drops.
+  const { reconnecting, activityOkAt } = useStatus();
+  const effNow = reconnecting && activityOkAt ? activityOkAt : now;
+  const { state: silence, silentSec } = silenceState(task, effNow);
+  const lastAction = task.heartbeat_detail || task.doing || "（还没汇报）";
   const endMs = task.status === "waiting" && task.waiting_since
     ? new Date(task.waiting_since).getTime()
     : task.finished_at ? new Date(task.finished_at).getTime() : now;
@@ -163,11 +170,9 @@ export function TaskCard({
     setManual(next);
     try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, next); } catch { /* ignore */ }
   };
-  const doneSteps = task.plan.filter((x) => x.status === "done");
-  const restSteps = task.plan.filter((x) => x.status !== "done");
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
   const elapsedWord = elapsed(task, endMs);
-  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-ok animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
+  const dotCls = TASK_STATUS_DOT[task.status];
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
     <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-5", step.status === "in_progress" && "font-medium")}>
       {step.status === "done" ? (
@@ -195,13 +200,10 @@ export function TaskCard({
           <p className="mt-1 text-xs opacity-90">
             {autoInSec !== null
               ? "已授权项目自动继续已开启，倒计时结束自动放行并记录日志；删除/公开/凭据类不会自动放行。"
-              : "点头方式：点下面「确认继续」，或回聊天说「确认继续」。时长已冻结，这不是假运行，也不是停滞。"}
+              : "点头方式：点底部胶囊的「确认继续」，或回聊天说「确认继续」。时长已冻结，这不是假运行，也不是停滞。"}
           </p>
-          {autoInSec === null && (
-            <Button size="sm" className="mt-2 rounded-full" onClick={() => void controlTask(task.id, "approve-waiting", "")}>
-              <PlayIcon className="size-3.5" /> 确认继续
-            </Button>
-          )}
+          {/* 确认只留一个入口：底部胶囊的「确认继续」。横幅只说明，
+              不再放第二个按钮免得两处状态不一致。 */}
         </div>
       )}
       {task.status === "stalled" && (
@@ -224,6 +226,12 @@ export function TaskCard({
             <span className={cn("size-2.5 shrink-0 rounded-full", dotCls)} />
             <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            {silence !== "normal" && (
+              <span className="shrink-0 rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
+                {silence === "feedback" ? `卡住？已反馈 ${task.stall_feedback_count ?? 0} 次` : `已静默 ${silentWord(silentSec)}`}
+              </span>
+            )}
+            {reconnecting && <span className="shrink-0 text-xs text-muted-foreground">重连中…</span>}
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{finished || task.status !== "running" ? statusWord : projectName}</span>
             <span className="shrink-0 text-xs text-muted-foreground">计划</span>
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -245,31 +253,48 @@ export function TaskCard({
               <ChevronUpIcon className="size-4" />
             </Button>
           </div>
-          {silent && (
+          {reconnecting && (
+            <span className="w-fit rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
+              与 MuseBridge 断开，正在重连…静默计时已冻结，不会误报卡住
+            </span>
+          )}
+          {!reconnecting && silence === "hint" && (
+            <span className="w-fit rounded-full bg-warn-bg/60 px-2 py-1 text-xs text-warn-foreground">
+              已静默 {silentWord(silentSec)} · 最后动作：{lastAction}（先弱提示，不打断它）
+            </span>
+          )}
+          {!reconnecting && silence === "feedback" && (
             <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
-              超过 1 分钟没动静，已向 Muse 反馈 {task.stall_feedback_count ?? 0} 次
+              超过 3 分钟没动静，已向 Muse 反馈 {task.stall_feedback_count ?? 0} 次 · 最后动作：{lastAction}
+            </span>
+          )}
+          {task.status === "running" && silence === "normal" && task.last_heartbeat_at && (
+            <span className="w-fit px-1 text-xs text-ok-foreground">
+              本地干活中 · {task.heartbeat_detail || "有文件改动"} · 心跳 {timeAgo(task.last_heartbeat_at)}
             </span>
           )}
           {(() => { const userDirs = (task.directives ?? []).filter((d) => d.source !== "stall-feedback"); return userDirs.length > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn-foreground">纠偏变更：{userDirs[userDirs.length-1].text}</p>; })()}
-          {task.plan.length > 0 && (
+          {task.plan.length > 0 && (() => {
+            // Plan height cap （批3）: default shows only previous /
+            // current / next step; expand reveals the whole list.
+            const cur = Math.max(0, Math.min(task.plan.length - 1, (task.current_step || 1) - 1));
+            const windowIdx = [cur - 1, cur, cur + 1].filter((i) => i >= 0 && i < task.plan.length);
+            const shownIdx = showDone ? task.plan.map((_, i) => i) : windowIdx;
+            const hidden = task.plan.length - windowIdx.length;
+            return (
             <ol className="flex flex-col">
-              {doneSteps.length > 0 && !showDone && (
+              {shownIdx.map((i) => stepRow(task.plan[i], i))}
+              {hidden > 0 && (
                 <li>
-                  <Button variant="ghost" size="sm" onClick={() => setShowDone(true)} className="justify-start px-2 font-normal text-muted-foreground">
-                    <CheckIcon className="size-3.5 shrink-0 text-ok-foreground" /> 已完成 {doneSteps.length} 步
-                    <ChevronRightIcon className="size-3.5" />
+                  <Button variant="ghost" size="sm" onClick={() => setShowDone(!showDone)} className="justify-start px-2 font-normal text-muted-foreground" aria-expanded={showDone}>
+                    {showDone ? "收起计划" : `展开全部 ${task.plan.length} 步（还有 ${hidden} 步没显示）`}
+                    <ChevronRightIcon className={cn("size-3.5 transition-transform", showDone && "rotate-90")} />
                   </Button>
                 </li>
               )}
-              {showDone && doneSteps.map(stepRow)}
-              {showDone && doneSteps.length > 0 && (
-                <li>
-                  <Button variant="link" size="sm" onClick={() => setShowDone(false)} className="px-2 text-xs text-muted-foreground">收起已完成</Button>
-                </li>
-              )}
-              {restSteps.map(stepRow)}
             </ol>
-          )}
+            );
+          })()}
         </div>
       )}
 
@@ -288,7 +313,7 @@ export function TaskCard({
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
             {task.instruction && (
-              <div className="my-2 rounded-r-xl border-l-4 border-primary bg-muted/50 px-3 py-2 text-sm">
+              <div className="my-1 rounded-r-lg border-l-2 border-primary bg-muted/50 px-3 py-2 text-sm">
                 <span className="mr-2 text-xs font-semibold text-primary">你的原话</span>
                 {task.instruction}
               </div>
@@ -331,9 +356,15 @@ export function TaskCard({
                     </div>
                   );
                 }
+                case "system":
+                  return (
+                    <p key={item.key} className="px-1 py-1 text-xs text-muted-foreground">
+                      · {item.text}{item.count > 1 ? `（共 ${item.count} 次，已合并）` : ""}
+                    </p>
+                  );
                 case "directive":
                   return (
-                    <div key={item.key} className="my-2 rounded-r-xl border-l-4 border-warn bg-warn-bg/50 px-3 py-2 text-sm">
+                    <div key={item.key} className="my-1 rounded-r-lg border-l-2 border-warn bg-warn-bg/40 px-3 py-2 text-sm">
                       <span className="mr-2 text-xs font-semibold text-warn-foreground">你的指令</span>
                       {item.text}
                     </div>
@@ -344,10 +375,10 @@ export function TaskCard({
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
-                case "group": {
-                  const isLatestGroup = !stream.slice(stream.indexOf(item) + 1).some((x) => x.kind === "group");
-                  return <GroupLine key={item.key} category={item.category} events={item.events} now={now} defaultOpen={isLatestGroup} />;
-                }
+                case "group":
+                  // Default folded one-line summary; running/error
+                  // groups open themselves inside GroupLine.
+                  return <GroupLine key={item.key} category={item.category} events={item.events} now={now} />;
               }
             })}
           </div>

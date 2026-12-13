@@ -42,7 +42,7 @@ func (s *Store) ClaimRecovery(taskID, tokenID string, minStall time.Duration) Re
 	default:
 		return RecoveryClaim{Reason: "status " + t.Status + " is never auto-recovered", Recoveries: t.RecoveryCount}
 	}
-	if now.Sub(t.LastActivityAt) < minStall {
+	if now.Sub(t.LastSeenAt()) < minStall {
 		return RecoveryClaim{Reason: "heartbeat still fresh", Recoveries: t.RecoveryCount}
 	}
 	if t.RecoveryLeaseUntil != nil && now.Before(*t.RecoveryLeaseUntil) {
@@ -96,7 +96,7 @@ func (s *Store) StalledTasks(tokenID string, minStall time.Duration) []Task {
 		if t.Status != TaskRunning && t.Status != TaskStalled {
 			continue
 		}
-		if now.Sub(t.LastActivityAt) >= minStall {
+		if now.Sub(t.LastSeenAt()) >= minStall {
 			out = append(out, *t)
 		}
 	}

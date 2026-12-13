@@ -373,8 +373,10 @@ export default function Accounts() {
                     <Button size="sm" onClick={() => {
                       setApprove({ scopes: READ_ONLY, roots: null, network: false });
                       setOpenId(open ? null : p.id);
-                    }}>允许</Button>
-                    <Button size="sm" variant="destructive" onClick={() => decide(p, false)}>拒绝</Button>
+                    }}>查看并批准</Button>
+                    <Button size="sm" variant="destructive" onClick={async () => {
+                      if (await confirm({ key: "reject-pairing", title: `拒绝「${displayName}」接入？`, description: "拒绝后不会建账号，对方这次敲门作废；想再接入需要重新发邀请。", confirmLabel: "拒绝", destructive: true })) decide(p, false);
+                    }}>拒绝</Button>
                   </div>
                   {open && (
                     <div className="flex flex-col gap-3 border-t border-warn/30 px-4 py-3">
@@ -446,12 +448,16 @@ export default function Accounts() {
               : a.state === "disabled" ? "已停用" : "离线";
             return (
               <div key={a.id} className="border-b last:border-b-0">
-                <div className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/50"
-                  onClick={() => {
-                    if (open) { setOpenId(null); return; }
-                    setEdit({ name: a.name, scopes: a.scopes, roots: relRoots(a.roots, workspace), network: !!a.network_enabled });
-                    setOpenId(a.id);
-                  }}>
+                <div className="flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-muted/50">
+                  {/* 账号行是真按钮：键盘可达、读屏可辨，不再是 div 点击 */}
+                  <button type="button" aria-expanded={open}
+                    aria-label={`${a.name}，${stateText}，${open ? "收起设置" : "展开设置"}`}
+                    className="flex min-w-0 flex-1 flex-wrap items-center gap-3 text-left"
+                    onClick={() => {
+                      if (open) { setOpenId(null); return; }
+                      setEdit({ name: a.name, scopes: a.scopes, roots: relRoots(a.roots, workspace), network: !!a.network_enabled });
+                      setOpenId(a.id);
+                    }}>
                   <span className="relative shrink-0">
                     <Avatar name={a.name} url={a.avatar_url} dim={a.state === "disabled"} />
                     <span className={`absolute right-0 bottom-0 size-3 rounded-full border-2 border-background ${dot}`} />
@@ -471,8 +477,9 @@ export default function Accounts() {
                       {permText(a.scopes, a.roots, workspace)}
                     </div>
                   </div>
+                  </button>
                   {a.has_access_key && (
-                    <Button size="sm" onClick={(e) => { e.stopPropagation(); copyAccessKey(a); }}>
+                    <Button size="sm" onClick={() => copyAccessKey(a)}>
                       复制接入密钥
                     </Button>
                   )}

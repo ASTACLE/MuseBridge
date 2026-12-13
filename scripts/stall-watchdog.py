@@ -1,5 +1,13 @@
 #!/usr/bin/env python3
-"""MuseBridge stall watchdog (VM side, run by cron every 2 min).
+"""MuseBridge stall watchdog — OPTIONAL agent-side component.
+
+Not a product mechanism: MB's built-in ticker/state machine does
+the stall detection and feedback queueing. This script only adds
+what MB cannot do — claim a stalled task from a live agent-side
+process and print its context pack for resumption. Schedule it
+however the deployment likes (cron/systemd/manual) or not at
+all; without it stalled tasks simply wait as 已停滞. See README
+「机制说明」.
 
 Scans MuseBridge for running/stalled tasks whose heartbeat is
 older than 5 minutes, claims each for recovery (lease prevents

@@ -44,3 +44,34 @@ describe("feedback stream content", () => {
     expect(items[0].kind === "blocked" && items[0].count).toBe(2);
   });
 });
+
+describe("system vs user directive separation", () => {
+  it("auto feedback folds into one system line, never a directive card", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "directive", category: "directive", source: "stall-feedback", target: "系统已向 Muse 反馈：超过 3 分钟没动静" }),
+      ev({ id: 2, tool: "directive", category: "directive", source: "stall-feedback", target: "系统已向 Muse 反馈：超过 3 分钟没动静" }),
+      ev({ id: 3, tool: "directive", category: "directive", source: "user", target: "先做前端，别碰后端" }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["system", "directive"]);
+    expect(items[0].kind === "system" && items[0].count).toBe(2);
+  });
+
+  it("legacy auto yellow cards fold by phrasing; real corrections stay", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "directive", category: "directive", target: "已向 Muse 反馈 1 次：任务超过 1 分钟没动静" }),
+      ev({ id: 2, tool: "directive", category: "directive", target: "已向 Muse 反馈 2 次：任务超过 1 分钟没动静" }),
+      ev({ id: 3, tool: "directive", category: "directive", target: "你暂停了这个任务" }),
+      ev({ id: 4, tool: "directive", category: "directive", target: "胶囊位置不对，改回右下角" }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["system", "directive"]);
+    expect(items[0].kind === "system" && items[0].count).toBe(3);
+  });
+
+  it("repeated narration updates in place instead of stacking", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "report", category: "report", target: "正在跑几何测试，因为要验证窄框" }),
+      ev({ id: 2, tool: "report", category: "report", target: "正在跑几何测试，因为要验证窄框" }),
+    ]);
+    expect(items).toHaveLength(1);
+  });
+});

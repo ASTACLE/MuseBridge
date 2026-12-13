@@ -29,12 +29,12 @@ func (s *Store) sweepStalledLocked(now time.Time) {
 			}
 			continue
 		}
-		if t.Status == TaskStalled && now.Sub(t.LastActivityAt) > CloseableAfter {
+		if t.Status == TaskStalled && now.Sub(t.LastSeenAt()) > CloseableAfter {
 			t.Status = TaskCloseable
 			changed = true
 			continue
 		}
-		if t.Status == TaskRunning && now.Sub(t.LastActivityAt) > StalledAfter {
+		if t.Status == TaskRunning && now.Sub(t.LastSeenAt()) > StalledAfter {
 			if t.IsTest {
 				delete(s.tasks, id)
 				delete(s.eventsByTask, id)
@@ -47,7 +47,7 @@ func (s *Store) sweepStalledLocked(now time.Time) {
 				continue
 			}
 			t.Status = TaskStalled
-			if now.Sub(t.LastActivityAt) > CloseableAfter {
+			if now.Sub(t.LastSeenAt()) > CloseableAfter {
 				t.Status = TaskCloseable
 			}
 			fin := t.LastActivityAt

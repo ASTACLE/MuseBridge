@@ -60,7 +60,7 @@ describe("Accounts permission editing", () => {
       expires_at: new Date(Date.now() + 600_000).toISOString(),
     }];
     setup();
-    await userEvent.click(await screen.findByRole("button", { name: "允许" }));
+    await userEvent.click(await screen.findByRole("button", { name: "查看并批准" }));
     const confirmBtn = await screen.findByRole("button", { name: "确认允许接入" });
     expect(confirmBtn).toBeDisabled();
     expect(screen.getAllByText(/还没选工作区/).length).toBeGreaterThan(0);

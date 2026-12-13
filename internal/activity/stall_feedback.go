@@ -22,7 +22,13 @@ import (
 // Any real activity clears the counter; the queued directive is
 // still delivered at that report/tool call, then gone.
 
-const StallFeedbackAfter = time.Minute
+// Three states (2026-12-13 user定版): silent 1-3min is a weak
+// yellow hint in the UI only (no count, no directive, no event);
+// at 3min formal feedback starts, once a minute, with the
+// counter banner. Local-work heartbeats (sentinel file changes)
+// count as activity, so real local work never reaches either.
+const StallHintAfter = time.Minute
+const StallFeedbackAfter = 3 * time.Minute
 const StallFeedbackEvery = time.Minute
 
 const stallDirectiveSource = "stall-feedback"
@@ -77,7 +83,7 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 			}
 			continue
 		}
-		silentFor := now.Sub(t.LastActivityAt)
+		silentFor := now.Sub(t.LastSeenAt())
 		if silentFor <= StallFeedbackAfter {
 			if clearStallFeedbackLocked(t) {
 				changed = true
@@ -87,10 +93,14 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 		if t.StallFeedbackAt != nil && now.Sub(*t.StallFeedbackAt) < StallFeedbackEvery {
 			continue
 		}
+		if t.StallFeedbackCount == 0 {
+			s.stallStats.Episodes++
+		}
 		t.StallFeedbackCount++
+		s.stallStats.FeedbackTotal++
 		at := now
 		t.StallFeedbackAt = &at
-		text := fmt.Sprintf("MuseBridge 自动反馈（第 %d 次）：这个任务已超过 1 分钟没有汇报或动作，用户在任务页等着。请立刻在反馈流汇报延迟原因（在等什么、卡在哪、还要多久），或者继续有动作；每完成一个小动作至少每分钟报一次心跳，不要让页面报停滞而你其实在干活。", t.StallFeedbackCount)
+		text := fmt.Sprintf("MuseBridge 自动反馈（第 %d 次）：这个任务已超过 3 分钟没有汇报、动作或本地文件改动，用户在任务页等着。请立刻在反馈流汇报延迟原因（在等什么、卡在哪、还要多久），或者继续有动作。本地干活请确保进展哨兵在跑，它会用真实文件改动自动报进展，不用你自觉每分钟发心跳。", t.StallFeedbackCount)
 		// One pending stall directive, refreshed in place: queueing
 		// a new one every minute would flood delivery with copies.
 		replaced := false
@@ -104,12 +114,18 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 		if !replaced {
 			t.Directives = append(t.Directives, Directive{Text: text, At: now, Source: stallDirectiveSource})
 		}
-		s.nextID++
-		s.appendEventLocked(Event{
-			ID: s.nextID, At: now, TokenID: t.TokenID, TaskID: t.ID,
-			Tool: "directive", Category: "directive", Status: "ok",
-			Target: fmt.Sprintf("已向 Muse 反馈 %d 次：任务超过 1 分钟没动静，要求汇报延迟原因或继续动作（反馈已排队，下次汇报/调工具时送达）", t.StallFeedbackCount),
-		})
+		// One system line per silent episode, not one per minute:
+		// the counter in the header carries the running total.
+		// Source tags it system so it can never render as the
+		// user's own instruction card.
+		if t.StallFeedbackCount == 1 {
+			s.nextID++
+			s.appendEventLocked(Event{
+				ID: s.nextID, At: now, TokenID: t.TokenID, TaskID: t.ID,
+				Tool: "directive", Category: "directive", Status: "ok", Source: stallDirectiveSource,
+				Target: "系统已向 Muse 反馈：任务超过 3 分钟没动静，要求汇报延迟原因或继续动作（反馈已排队，下次汇报/调工具时送达）",
+			})
+		}
 		changed = true
 	}
 	return changed

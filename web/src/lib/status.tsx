@@ -33,6 +33,11 @@ type StatusState = {
    * old data. `stale` alone could not express the first two. */
   connectionError: string | null;
   activityError: string | null;
+  /* When activity last fetched OK. While reconnecting, silence
+   * timers freeze at this instant instead of counting up on
+   * stale data and crying stall. */
+  activityOkAt: number | null;
+  reconnecting: boolean;
   refresh: () => void;
 };
 
@@ -42,6 +47,8 @@ const StatusContext = createContext<StatusState>({
   stale: false,
   connectionError: null,
   activityError: null,
+  activityOkAt: null,
+  reconnecting: false,
   refresh: () => {},
 });
 
@@ -51,6 +58,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   const [stale, setStale] = useState(false);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const [activityOkAt, setActivityOkAt] = useState<number | null>(null);
   const inFlight = useRef(false);
 
   const refresh = useCallback(() => {
@@ -67,6 +75,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
         if (act.status === "fulfilled") {
           setActivity(act.value);
           setActivityError(null);
+          setActivityOkAt(Date.now());
         } else setActivityError(msg(act.reason));
         setStale(conn.status !== "fulfilled" || act.status !== "fulfilled");
       })
@@ -111,7 +120,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   return (
-    <StatusContext.Provider value={{ connection, activity, stale, connectionError, activityError, refresh }}>
+    <StatusContext.Provider value={{ connection, activity, stale, connectionError, activityError, activityOkAt, reconnecting: activity !== null && activityError !== null, refresh }}>
       {children}
     </StatusContext.Provider>
   );

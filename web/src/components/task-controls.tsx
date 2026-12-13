@@ -7,6 +7,7 @@ import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 import { elapsedMs, useNow } from "@/components/task-stream";
+import { TASK_STATUS_DOT } from "@/lib/task-status";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
@@ -89,6 +90,15 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       .catch((e: Error) => setLoadError(`项目文件夹没读到：${e.message}`));
   }, [task.token_id]);
   useEffect(() => { if (menu) load(); }, [menu, load]);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setMenu(false); setWsOpen(false); menuBtnRef.current?.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [menu]);
 
   if (["done", "stopped", "stalled", "closeable"].includes(task.status)) return null;
 
@@ -108,7 +118,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   const setWorkspace = async (rel: string) => {
     try {
       await postJson(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
-      flash(rel ? `工作区已切到 ${rel}` : "工作区已切到全部项目");
+      flash(rel ? `这个账号的工作区已切到 ${rel}` : "这个账号的工作区已切到全部项目");
       setWsOpen(false); load();
     } catch (e) { flash((e as Error).message); }
   };
@@ -136,8 +146,20 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
-  const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
+  const dot = TASK_STATUS_DOT[task.status].replace(" animate-pulse", "");
   const accentBtn = "mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
+  // Stop is downgraded to outline/light-red （批3）: it must not
+  // compete with the primary action, but stays visible in every
+  // non-finished state including waiting/paused.
+  const stopBtn = "mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-bad/40 bg-bad-bg/60 px-3 text-sm text-bad-foreground transition hover:bg-bad-bg active:scale-95 disabled:opacity-50";
+  const stopButton = (
+    <button type="button" disabled={busy} className={stopBtn}
+      onClick={async () => {
+        if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝，正在跑的命令会被取消。任务记录保留。", confirmLabel: "停止", destructive: true })) void act("stop");
+      }}>
+      <SquareIcon className="size-3 fill-current" />停止
+    </button>
+  );
   const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
   return (
     <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
@@ -153,7 +175,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
               <Switch aria-label="自动审批" checked={!!auto} disabled={auto === null} onCheckedChange={() => void toggleAuto()} />
             </div>
             <Button type="button" variant="ghost" className={menuItem} disabled={roots === null} onClick={() => setWsOpen(!wsOpen)}
-              title="它只能在选中的项目文件夹里干活">
+              title="只对这个账号生效：它只能在选中的项目文件夹里干活，不影响其他账号">
               <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">工作区：{rootLabel}</span>
               <ChevronDownIcon className={cn("size-3.5 shrink-0 opacity-60 transition-transform", wsOpen && "rotate-180")} />
@@ -177,7 +199,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
                   </Button>
                 ))}
                 <Button type="button" variant="ghost" className={menuItem} onClick={() => void pickFolder()}>
-                  <PlusIcon className="size-4 shrink-0" />添加工作区…
+                  <PlusIcon className="size-4 shrink-0" />添加工作区（只对这个账号生效）…
                 </Button>
               </div>
             )}
@@ -211,30 +233,34 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
           {statusWord} {clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now)}
         </span>
         {waiting && !task.waiting_auto_at ? (
-          <button type="button" disabled={busy} onClick={() => void act("approve-waiting")} className={accentBtn}>
-            <PlayIcon className="size-3.5" />确认继续
-          </button>
+          <>
+            <button type="button" disabled={busy} onClick={() => void act("approve-waiting")} className={accentBtn}>
+              <PlayIcon className="size-3.5" />确认继续
+            </button>
+            {stopButton}
+          </>
         ) : paused ? (
-          <button type="button" disabled={busy} onClick={() => void act("resume")} className={accentBtn}>
-            <PlayIcon className="size-3.5" />恢复
-          </button>
+          <>
+            <button type="button" disabled={busy} onClick={() => void act("resume")} className={accentBtn}>
+              <PlayIcon className="size-3.5" />恢复
+            </button>
+            {stopButton}
+          </>
         ) : waiting ? (
-          <span className="px-2 text-sm text-muted-foreground">自动继续倒计时中</span>
+          <>
+            <span className="px-2 text-sm text-muted-foreground">自动继续倒计时中</span>
+            {stopButton}
+          </>
         ) : (
           <>
             <button type="button" disabled={busy} onClick={() => void act("pause")} title="暂停任务"
               className="mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
               <PauseIcon className="size-3.5" />暂停
             </button>
-            <button type="button" disabled={busy} className={accentBtn}
-              onClick={async () => {
-                if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝。", confirmLabel: "停止", destructive: true })) void act("stop");
-              }}>
-              <SquareIcon className="size-3 fill-current" />停止
-            </button>
+            {stopButton}
           </>
         )}
-        <Button type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
+        <Button ref={menuBtnRef} type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
           aria-expanded={menuOpen}
           onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); }}
           className={cn("mb-hit mb-hit-6 size-8 shrink-0 rounded-full", menuOpen && "bg-muted text-foreground")}>

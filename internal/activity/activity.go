@@ -80,7 +80,13 @@ type Event struct {
 	// ReasonCode/NextStep structure blocked events so the UI
 	// never guesses the cause from substrings.
 	ReasonCode string `json:"reason_code,omitempty"`
-	NextStep   string `json:"next_step,omitempty"`
+	// Source: who produced a directive/system event — "user"
+	// (real steering), "system" (pause/stop/confirm/auto), or
+	// "stall-feedback" (automatic). Empty = legacy event; the
+	// frontend classifies those by text. Root fix for auto
+	// feedback rendering as the user's own instruction card.
+	Source   string `json:"source,omitempty"`
+	NextStep string `json:"next_step,omitempty"`
 }
 
 // FinishSummary is the structured completion report: conclusion,
@@ -141,6 +147,7 @@ type Store struct {
 	seenPath     string
 	version      int64
 	tasks        map[string]*Task
+	stallStats   StallStats
 	taskSeq      int64
 	fileClaims   map[string]string
 	tasksPath    string
@@ -376,7 +383,10 @@ func (s *Store) Record(e Event) int64 {
 	// active task cross-wired parallel sessions; helpers inject
 	// the real task_id instead.
 	s.appendEventLocked(e)
-	if e.TaskID != "" {
+	if e.TaskID != "" && e.Source == "" {
+		// Only the agent's own activity refreshes the silence
+		// clock. User steering / system events carry Source and
+		// must not mask a real stall (they used to reset it).
 		if t, ok := s.tasks[e.TaskID]; ok {
 			t.LastActivityAt = e.At
 			clearStallFeedbackLocked(t)

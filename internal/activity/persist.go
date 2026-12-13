@@ -21,6 +21,7 @@ type persistedState struct {
 	TaskSeq    int64             `json:"task_seq"`
 	NextID     int64             `json:"next_id"`
 	FileClaims map[string]string `json:"file_claims,omitempty"`
+	StallStats StallStats        `json:"stall_stats,omitempty"`
 }
 
 func (s *Store) appendEventLocked(e Event) {
@@ -100,7 +101,7 @@ func (s *Store) persistLocked() {
 	if s.tasksPath == "" {
 		return
 	}
-	st := persistedState{TaskSeq: s.taskSeq, NextID: s.nextID, FileClaims: s.fileClaims}
+	st := persistedState{TaskSeq: s.taskSeq, NextID: s.nextID, FileClaims: s.fileClaims, StallStats: s.stallStats}
 	for _, t := range s.tasks {
 		cp := *t
 		st.Tasks = append(st.Tasks, &cp)
@@ -138,6 +139,7 @@ func (s *Store) loadPersisted() {
 				s.taskSeq = st.TaskSeq
 				s.nextID = st.NextID
 				s.fileClaims = st.FileClaims
+				s.stallStats = st.StallStats
 			}
 		}
 	}

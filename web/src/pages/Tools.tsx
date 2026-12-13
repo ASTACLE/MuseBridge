@@ -301,7 +301,11 @@ export default function Tools() {
                   </div>
                   <div className="font-mono text-xs text-muted-foreground">{t.name}</div>
                 </div>
-                <Switch checked={t.enabled} onCheckedChange={(v) => switchTool(t.name, v)} aria-label={`${t.name}开关`} />
+                {t.restricted ? (
+                  <span className="max-w-44 text-right text-xs text-muted-foreground">开关不可用：连接器白名单拦着，打开了 Muse 也调不了</span>
+                ) : (
+                  <Switch checked={t.enabled} onCheckedChange={(v) => switchTool(t.name, v)} aria-label={`${t.name}开关`} />
+                )}
               </div>
             ))}
             {detailGroup?.tools.length === 0 && <p className="text-sm text-muted-foreground">还没有加载出工具，可能要重启 1MCP。</p>}

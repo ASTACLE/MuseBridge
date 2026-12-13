@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { useEffect } from "react";
 import { cachedJson } from "./lib/api";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   KeyRoundIcon,
   MinusIcon,
@@ -238,6 +238,7 @@ function Shell() {
       return !v;
     });
   const { connection, activity, stale, connectionError } = useStatus();
+  const reduceMotion = useReducedMotion();
   const waitingCount = (activity?.tasks ?? []).filter((t) => t.status === "waiting").length;
 
   return (
@@ -320,13 +321,16 @@ function Shell() {
         <div className="mb-content-wrap flex min-w-0 flex-1 flex-col pb-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-panel">
             <main className={cn("min-h-0 flex-1", page === "tasks" ? "overflow-hidden" : "overflow-y-auto")}>
-              <AnimatePresence mode="sync" initial={false}>
+              {/* mode="wait": old page leaves before new enters,
+                  so the two never stack in layout （叠排）.
+                  Reduced-motion is honored in JS too, not only CSS. */}
+              <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={page}
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+                  transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.2, 0, 0, 1] }}
                   className={cn("mb-page mx-auto w-full px-6", page === "tasks" ? "h-full max-w-none py-4" : "max-w-6xl py-6")}
                 >
                   <ErrorBoundary key={page}>
