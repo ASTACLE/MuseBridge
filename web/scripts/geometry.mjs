@@ -347,6 +347,9 @@ const pillState = () => evalJson(`(() => {
     state: pill.getAttribute("data-mb-control-pill"),
     center: Math.round(rect.left + rect.width / 2),
     parentCenter: Math.round(parent.left + parent.width / 2),
+    left: Math.round(rect.left), right: Math.round(rect.right),
+    parentRight: Math.round(parent.right),
+    shadow: shell ? getComputedStyle(shell).boxShadow : "",
     bottom: Math.round(rect.bottom),
     height: Math.round(rect.height), width: Math.round(rect.width),
     radius: shell ? getComputedStyle(shell).borderTopLeftRadius : "",
@@ -393,21 +396,24 @@ const pill4 = await pillState();
 if (!pill0 || pill0.state !== "round" || pill0.opacity !== "1" ||
     !pill1 || pill1.state !== "visible" || pill1.opacity !== "1" ||
     pill1.position !== "absolute" ||
-    Math.abs(pill0.center - pill0.parentCenter) > 1 ||
+    Math.abs(pill0.parentRight - pill0.right - 12) > 1 ||
     Math.abs(pill1.center - pill1.parentCenter) > 1 ||
+    pill0.shadow === "none" || pill0.shadow === "" ||
+    pill1.shadow === "none" || pill1.shadow === "" ||
     pill1.height !== pill1.tabHeight || pill1.radius !== pill1.tabRadius ||
     pill1.bg !== pill1.tabBg ||
     !pill2 || pill2.state !== "visible" ||
     !pill3 || pill3.state !== "visible" ||
     !pill4 || pill4.state !== "round" ||
-    pill0.center !== pill1.center || pill0.bottom !== pill1.bottom ||
+    Math.abs(pill4.parentRight - pill4.right - 12) > 1 ||
+    pill0.bottom !== pill1.bottom || pill0.left > pill1.right + 12 ||
     pill0.height !== 36 || pill1.height !== 36 ||
     pill0.width !== 36 || pill1.width <= 36 ||
     !(pill1.transition.includes("width") || pill1.transition === "all")) {
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pill4 })}`);
 } else {
-  console.log(`geometry OK tasks-pill (narrow: capsule centered, same size/shape as top task tab, round/expanded share center/bottom/height, click elsewhere folds; ${pill1.text})`);
+  console.log(`geometry OK tasks-pill (narrow: expanded capsule centered, folded round at bottom right overlapping expanded bottom line, shadow present, same size/shape as top task tab, click elsewhere folds; ${pill1.text})`);
 }
 // Wide screens keep the pill resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

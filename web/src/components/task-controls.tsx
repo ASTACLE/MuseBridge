@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
   PauseIcon, PlayIcon, PlusIcon, SquareIcon,
@@ -25,24 +25,29 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
   return `${h > 0 ? h + ":" : ""}${mm}:${String(ss).padStart(2, "0")}`;
 }
 
-export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collapsed?: boolean }) {
+export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: TaskInfo; collapsed?: boolean; onNaturalWidth?: (w: number) => void }) {
   // Morph measurement: the pill row animates its width between
-  // the 36px round button and its natural width. The capsule is
-  // centered and matches the top task tab's size/shape (h-9,
-  // rounded-full, bg-secondary, text-sm), so folding/unfolding
-  // is one continuous shape growing symmetrically from the
-  // same centered spot (2026-12-13).
+  // the 36px round button and its natural width. Size/shape
+  // match the top task tab (h-9, rounded-full, bg-secondary,
+  // text-sm) plus the floating shadow. The expanded capsule
+  // sits centered; the folded round button stays at the
+  // bottom right, overlapping the expanded capsule's bottom
+  // line (2026-12-13 Xiaowen correction). The parent positions
+  // the shell from the natural width reported here.
   const contentRef = useRef<HTMLDivElement>(null);
   const [naturalW, setNaturalW] = useState(0);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
-    const measure = () => setNaturalW(el.offsetWidth);
+    const measure = () => {
+      setNaturalW(el.offsetWidth);
+      onNaturalWidth?.(el.offsetWidth);
+    };
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [onNaturalWidth]);
   const confirm = useConfirm();
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
@@ -155,7 +160,7 @@ export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collap
       <div
         data-mb-pill-shell=""
         style={{ width: collapsed ? 36 : naturalW || undefined }}
-        className="h-9 overflow-hidden rounded-full bg-secondary transition-all duration-200 motion-reduce:transition-none"
+        className="h-9 overflow-hidden rounded-full bg-secondary shadow-float transition-all duration-200 motion-reduce:transition-none"
       >
         <div
           ref={contentRef}

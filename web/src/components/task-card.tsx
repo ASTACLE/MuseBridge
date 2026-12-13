@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon,
   ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon, MoreHorizontalIcon, PlayIcon } from "lucide-react";
 import { controlTask, type ActivityEvent, type TaskInfo } from "@/lib/api";
@@ -45,16 +45,35 @@ export function TaskCard({
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   /* Floating control pill: resident (2026-12-13 Xiaowen: no
-   * scroll-down-to-reveal). Wide screens show the full pill;
-   * narrow screens shrink it to a round button at the bottom
-   * right, same 36px as the top task balls/pill height, with
-   * a three-dot face. Tapping expands the full pill leftward
-   * from that corner; interacting anywhere else folds it back
-   * to the round button. */
+   * scroll-down-to-reveal). The EXPANDED capsule is centered;
+   * on narrow screens it folds to a three-dot round button at
+   * the bottom right, overlapping the expanded capsule's
+   * bottom line. Tapping grows it leftward while it slides
+   * to center; interacting anywhere else folds it back to
+   * the bottom-right round button. Wide screens always show
+   * the full centered pill. */
   const [isNarrow, setIsNarrow] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
   );
   const [pillOpen, setPillOpen] = useState(false);
+  const pillAreaRef = useRef<HTMLDivElement>(null);
+  const [areaW, setAreaW] = useState(0);
+  const [pillW, setPillW] = useState(0);
+  useLayoutEffect(() => {
+    const el = pillAreaRef.current;
+    if (!el) return;
+    const measure = () => setAreaW(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compact]);
+  const pillCollapsed = isNarrow && !pillOpen;
+  const pillX = areaW > 0
+    ? pillCollapsed
+      ? Math.max(0, areaW - 12 - 36)
+      : Math.max(0, (areaW - (pillW || 36)) / 2)
+    : 0;
   useEffect(() => {
     if (!isNarrow || !pillOpen) return;
     const onOutside = (e: PointerEvent) => {
@@ -220,7 +239,7 @@ export function TaskCard({
           )}
         </p>
       ) : (
-        <div className="relative min-h-0 flex-1">
+        <div ref={pillAreaRef} className="relative min-h-0 flex-1">
           <div ref={streamRef} onScroll={onStreamScroll}
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
@@ -298,11 +317,12 @@ export function TaskCard({
           </div>
           {finished ? null : (
             <div
-              data-mb-control-pill={isNarrow && !pillOpen ? "round" : "visible"}
-              onClick={() => { if (isNarrow && !pillOpen) setPillOpen(true); }}
-              className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2"
+              data-mb-control-pill={pillCollapsed ? "round" : "visible"}
+              onClick={() => { if (pillCollapsed) setPillOpen(true); }}
+              style={{ transform: `translateX(${pillX}px)` }}
+              className="absolute bottom-3 left-0 z-20 transition-transform duration-200 motion-reduce:transition-none"
             >
-              <ControlBar task={task} collapsed={isNarrow && !pillOpen} />
+              <ControlBar task={task} collapsed={pillCollapsed} onNaturalWidth={setPillW} />
               {isNarrow && (
                 <Button
                   type="button"
