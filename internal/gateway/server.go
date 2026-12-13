@@ -46,6 +46,8 @@ type Server struct {
 	execSlots map[string]chan struct{}
 	unauth    unauthLimiter
 	pair      *pairStore
+	nodes     *nodeStore
+	nodesOnce sync.Once
 	http      *http.Server
 	ln        net.Listener
 	extraMu   sync.Mutex
@@ -63,7 +65,7 @@ type Server struct {
 // The MCP client connects lazily on first use, so the backend starts
 // even when 1MCP is briefly down; file calls then answer 502.
 func NewServer(cfg config.Config, mcpClient *mcp.Client, roots *files.Roots, guard *files.Guard, tokens *token.Store, act *activity.Store, jobs *exec.JobStore, aud *audit.Logger, runner *exec.Runner) *Server {
-	s := &Server{cfg: cfg, mcp: mcpClient, roots: roots, guard: guard, tokens: tokens, act: act, jobs: jobs, audit: aud, runner: runner, plugins: plugins.NewStore(cfg.DataDir), elev: elevated.NewStoreAt(cfg.DataDir), pair: newPairStore(), cps: map[string]checkpoint.Info{}, ready: make(chan struct{}), session: loadSessionToken(cfg.DataDir)}
+	s := &Server{cfg: cfg, mcp: mcpClient, roots: roots, guard: guard, tokens: tokens, act: act, jobs: jobs, audit: aud, runner: runner, plugins: plugins.NewStore(cfg.DataDir), elev: elevated.NewStoreAt(cfg.DataDir), pair: newPairStore(), nodes: newNodeStore(), cps: map[string]checkpoint.Info{}, ready: make(chan struct{}), session: loadSessionToken(cfg.DataDir)}
 	s.installMarketGate()
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)

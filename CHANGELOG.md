@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.79
+
+- MuseMesh 第一期地基（docs/cloud-agent-design.md 矩阵定版、docs/musemesh.md、docs/musemesh-research.md）：新增节点工具 cmd/musemesh + internal/musemesh——参数化配置、AES-GCM 加密身份（密钥文件 0600，set-key 走 stdin 不进 argv/聊天）、敲门对接现有邀请/批准接口（批准不返回凭据，接入密钥走安全输入）、本地回环 API（/status /report /watch /knock）、哨兵真改动/心跳/汇报转发、EasyTier no-tun 托管（密钥走环境变量、转发只钉 MB 一个目标、断线自愈重启）。MB 侧新增节点注册表：POST /api/v1/node/status（Bearer 鉴权）+ GET /local/v1/nodes（账号与节点状态合并，3 分钟无上报判离线，不造假在线）。探路结论写回设计：保险库密钥拿不到的形状修正、自启两层落法（systemd 系统服务+Muse 定时任务兜底）、跨账号执行第一期默认下发任务描述。文件互传/远程文件夹/跨账号执行/自动更新未落地。
+
 ## v0.4.78
 
 - 账号页第一步落地（docs/accounts-page-design.md，只用现有真数据）：待处理区（有才显示、标题带计数）+已接入账号区（标题带计数）分区；页首真实汇总行（N 个账号·N 在线·N 离线·N 已停用，实时计数）；已接入在线>离线>已停用、同组最后活动倒序；当前任务收起态有真数据就显示一行截断、设备弱色小字；组网开关文案改 MuseMesh 节点工具自动组网，如实写未上线前只记录选择、关着时自己装 EasyTier 进 Link（字段 network_enabled 不变）。虚拟 IP/心跳/直连中继/矩阵开关/审计区等 MuseMesh，不造假占位。
