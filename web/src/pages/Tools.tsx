@@ -18,7 +18,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
-import { PageHeader } from "@/components/page-header";
 
 /* 已装工具管理：分组开关、单个工具开关、真测试、卸载。市场已砍（2026-12-12）。 */
 
@@ -220,12 +219,10 @@ export default function Tools() {
     </span>);
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col pb-24 sm:pb-8">
-      <PageHeader title="工具" description="已装工具的管理：开关、测试、卸载。">
-          <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新"><RefreshCwIcon className="size-4"/></Button>
-      </PageHeader>
-      <div className="relative pt-6">
-        <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-[calc(50%-10px)] text-muted-foreground" />
-        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pl-12 text-base shadow-none focus-visible:ring-0" />
+      <div className="relative">
+          <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新" className="absolute top-1/2 right-1 z-10 size-8 -translate-y-1/2"><RefreshCwIcon className="size-4"/></Button>
+        <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
+        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-8 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>
       <div className="flex flex-wrap gap-2 pt-4 pb-1">
         {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full active:scale-95",cat===c&&"bg-foreground font-semibold text-background hover:bg-foreground/90")}>{c}</Button>))}

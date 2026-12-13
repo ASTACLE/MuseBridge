@@ -335,17 +335,25 @@ const pillState = () => evalJson(`(() => {
   const pill = document.querySelector("[data-mb-control-pill]");
   if (!pill) return null;
   const cs = getComputedStyle(pill);
-  const inner = pill.querySelector(".shadow-float");
   const rect = pill.getBoundingClientRect();
-  const shell = pill.querySelector(".shadow-float");
+  const shell = pill.querySelector("[data-mb-pill-shell]");
+  const parent = pill.parentElement.getBoundingClientRect();
+  const tab = document.querySelector("#mb-task-tabs > div");
+  const tabRect = tab ? tab.getBoundingClientRect() : null;
   return {
     state: pill.getAttribute("data-mb-control-pill"),
-    right: Math.round(rect.right), bottom: Math.round(rect.bottom),
+    center: Math.round(rect.left + rect.width / 2),
+    parentCenter: Math.round(parent.left + parent.width / 2),
+    bottom: Math.round(rect.bottom),
     height: Math.round(rect.height), width: Math.round(rect.width),
+    radius: shell ? getComputedStyle(shell).borderTopLeftRadius : "",
+    bg: shell ? getComputedStyle(shell).backgroundColor : "",
+    tabHeight: tabRect ? Math.round(tabRect.height) : 0,
+    tabRadius: tab ? getComputedStyle(tab).borderTopLeftRadius : "",
+    tabBg: tab ? getComputedStyle(tab).backgroundColor : "",
     transition: shell ? getComputedStyle(shell).transitionProperty : "",
     opacity: cs.opacity, pointerEvents: cs.pointerEvents,
     position: cs.position,
-    shadow: inner ? getComputedStyle(inner).boxShadow : "",
     text: pill.textContent.trim().slice(0, 24),
   };
 })()`);
@@ -381,18 +389,22 @@ await new Promise((r) => setTimeout(r, 600));
 const pill4 = await pillState();
 if (!pill0 || pill0.state !== "round" || pill0.opacity !== "1" ||
     !pill1 || pill1.state !== "visible" || pill1.opacity !== "1" ||
-    pill1.position !== "absolute" || !pill1.shadow || pill1.shadow === "none" ||
+    pill1.position !== "absolute" ||
+    Math.abs(pill0.center - pill0.parentCenter) > 1 ||
+    Math.abs(pill1.center - pill1.parentCenter) > 1 ||
+    pill1.height !== pill1.tabHeight || pill1.radius !== pill1.tabRadius ||
+    pill1.bg !== pill1.tabBg ||
     !pill2 || pill2.state !== "visible" ||
     !pill3 || pill3.state !== "visible" ||
     !pill4 || pill4.state !== "round" ||
-    pill0.right !== pill1.right || pill0.bottom !== pill1.bottom ||
+    pill0.center !== pill1.center || pill0.bottom !== pill1.bottom ||
     pill0.height !== 36 || pill1.height !== 36 ||
     pill0.width !== 36 || pill1.width <= 36 ||
     !(pill1.transition.includes("width") || pill1.transition === "all")) {
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pill4 })}`);
 } else {
-  console.log(`geometry OK tasks-pill (narrow: round button and expanded pill share right/bottom/height, width morphs left, click elsewhere folds; ${pill1.text})`);
+  console.log(`geometry OK tasks-pill (narrow: capsule centered, same size/shape as top task tab, round/expanded share center/bottom/height, click elsewhere folds; ${pill1.text})`);
 }
 // Wide screens keep the pill resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

@@ -300,10 +300,7 @@ export function TaskCard({
             <div
               data-mb-control-pill={isNarrow && !pillOpen ? "round" : "visible"}
               onClick={() => { if (isNarrow && !pillOpen) setPillOpen(true); }}
-              className={cn(
-                "absolute bottom-3 z-20",
-                isNarrow ? "right-3" : "left-1/2 -translate-x-1/2",
-              )}
+              className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2"
             >
               <ControlBar task={task} collapsed={isNarrow && !pillOpen} />
               {isNarrow && (
@@ -316,7 +313,7 @@ export function TaskCard({
                   tabIndex={pillOpen ? -1 : 0}
                   onClick={(e) => { e.stopPropagation(); setPillOpen(true); }}
                   className={cn(
-                    "absolute right-0 bottom-0 flex size-9 items-center justify-center rounded-full p-0 transition-all duration-200 motion-reduce:transition-none",
+                    "absolute bottom-0 left-1/2 flex size-9 -translate-x-1/2 items-center justify-center rounded-full p-0 transition-all duration-200 motion-reduce:transition-none",
                     pillOpen
                       ? "pointer-events-none scale-75 rotate-90 opacity-0"
                       : "scale-100 rotate-0 opacity-100  active:scale-95",

@@ -6,7 +6,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirm } from "@/components/confirm-dialog";
-import { PageHeader } from "@/components/page-header";
 import { errorMessage } from "@/lib/api";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
@@ -325,12 +324,7 @@ export default function Accounts() {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="账号" description="哪些 Muse 连着这台电脑，权限与工作区在这里管。" />
       <div className="flex flex-wrap items-center gap-3">
-        <div className="min-w-48 flex-1">
-          <div className="text-base font-semibold">账号</div>
-          <div className="text-sm text-muted-foreground">哪些 Muse 连着这台电脑，在这里管。</div>
-        </div>
         {!empty && (
           <Button disabled={busy} onClick={() => invite()}>
             {busy ? "发邀请中…" : "添加账号"}

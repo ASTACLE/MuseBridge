@@ -166,8 +166,8 @@ export default function Tasks() {
   const deletable = (t: TaskInfo) => ["done","stopped","stalled","closeable","paused"].includes(t.status);
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      {(waiting > 0 || finished.length > 0) && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <h1 className="text-xl font-semibold">任务</h1>
         {waiting > 0 && <span className="rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">等你确认 {waiting}</span>}
         {finished.length > 0 && (
           <Button variant="outline" size="sm" className="ml-auto rounded-full text-muted-foreground shadow-none"
@@ -181,6 +181,7 @@ export default function Tasks() {
           </Button>
         )}
       </div>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-3">
         {/* Circle fold + "+N" overflow (Xiaowen 2026-12-13):
             current task expands to a full-name pill, other tasks
@@ -191,10 +192,10 @@ export default function Tasks() {
           className="mb-task-list relative flex shrink-0 flex-nowrap items-center gap-2">
           {current && (
             <div style={{ maxWidth: pillCap }}
-              className="flex min-w-0 shrink items-center gap-1 rounded-full bg-secondary pr-1">
+              className="flex h-9 min-w-0 shrink items-center gap-1 rounded-full bg-secondary pr-1">
               <button onClick={() => setSelected(current.id)} aria-current="true"
                 title={`${taskLabel(current)} · ${STATUS_LABEL[current.status]}`}
-                className="flex min-w-0 items-center gap-2 px-3 py-2 text-left text-sm">
+                className="flex h-full min-w-0 items-center gap-2 px-3 text-left text-sm">
                 <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[current.status])} />
                 <span ref={pillLabelRef} className="truncate font-medium">{taskLabel(current)}</span>
                 </button>

@@ -27,9 +27,11 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
 
 export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collapsed?: boolean }) {
   // Morph measurement: the pill row animates its width between
-  // the 36px round button and its natural width, anchored at
-  // the right edge, so folding/unfolding is one continuous
-  // shape growing leftward from the same spot (2026-12-13).
+  // the 36px round button and its natural width. The capsule is
+  // centered and matches the top task tab's size/shape (h-9,
+  // rounded-full, bg-secondary, text-sm), so folding/unfolding
+  // is one continuous shape growing symmetrically from the
+  // same centered spot (2026-12-13).
   const contentRef = useRef<HTMLDivElement>(null);
   const [naturalW, setNaturalW] = useState(0);
   useEffect(() => {
@@ -110,11 +112,11 @@ export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collap
   const accentBtn = "inline-flex h-7 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
   return (
-    <div className="relative flex shrink-0 flex-col items-end gap-1 self-center">
+    <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
       {menu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
-          <div className="absolute right-0 bottom-full z-50 mb-2 w-64 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
+          <div className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
             <div className="flex items-center gap-2 px-3 py-2"
               title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
               <span className={cn("flex-1 text-sm", auto && "font-medium text-primary")}>
@@ -151,8 +153,9 @@ export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collap
         </>
       )}
       <div
+        data-mb-pill-shell=""
         style={{ width: collapsed ? 36 : naturalW || undefined }}
-        className="h-9 overflow-hidden rounded-full border border-border bg-card/85 shadow-float backdrop-blur-xl transition-all duration-200 motion-reduce:transition-none"
+        className="h-9 overflow-hidden rounded-full bg-secondary transition-all duration-200 motion-reduce:transition-none"
       >
         <div
           ref={contentRef}
@@ -160,7 +163,7 @@ export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collap
           inert={collapsed}
           className={cn(
             "flex h-9 w-max items-center gap-2 pr-1 pl-3 transition-all duration-200 motion-reduce:transition-none",
-            collapsed ? "pointer-events-none translate-x-2 opacity-0" : "translate-x-0 opacity-100 ",
+            collapsed ? "pointer-events-none scale-95 opacity-0" : "scale-100 opacity-100",
           )}
         >
         <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
@@ -199,9 +202,9 @@ export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collap
         </Button>
         </div>
       </div>
-      {!menu && msg && <p className="absolute right-0 bottom-full mb-1 w-max max-w-xs text-right text-xs text-muted-foreground">{msg}</p>}
+      {!menu && msg && <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
-        <p className="absolute right-0 bottom-full mb-1 w-max max-w-xs text-right text-xs text-warn">
+        <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn">
           有 {task.directives!.length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
         </p>
       )}
