@@ -12,9 +12,11 @@ const account = {
 };
 
 let posts: { url: string; body: unknown }[] = [];
+let pending: unknown[] = [];
 
 beforeEach(() => {
   posts = [];
+  pending = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       posts.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined });
@@ -25,7 +27,7 @@ beforeEach(() => {
     }
     return {
       ok: true,
-      json: async () => ({ accounts: [account], pending: [], workspace: "D:\\Workspace\\Muse" }),
+      json: async () => ({ accounts: [account], pending, workspace: "D:\\Workspace\\Muse" }),
     };
   }));
 });
@@ -48,6 +50,26 @@ describe("Accounts permission editing", () => {
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].url).toBe("/local/v1/accounts/tok_test/update");
     expect(posts[0].body).toMatchObject({ search: true, read: true, write: false, exec: true });
+  });
+
+  it("approve requires explicitly picking a workspace, not defaulting to all projects", async () => {
+    pending = [{
+      id: "pair_test", name: "新账号", stage: "waiting_approval",
+      scopes: { search: true, read: true, write: false, exec: false },
+      roots: [], new_peers: [], reported_name: "新账号",
+      expires_at: new Date(Date.now() + 600_000).toISOString(),
+    }];
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "允许" }));
+    const confirmBtn = await screen.findByRole("button", { name: "确认允许接入" });
+    expect(confirmBtn).toBeDisabled();
+    expect(screen.getAllByText(/还没选工作区/).length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole("button", { name: "全部项目" }));
+    expect(confirmBtn).toBeEnabled();
+    await userEvent.click(confirmBtn);
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].url).toBe("/local/v1/pairing/pair_test/approve");
+    expect(posts[0].body).toMatchObject({ roots: [] });
   });
 
   it("disable and remove entries call their endpoints", async () => {
