@@ -78,7 +78,10 @@ jobs:
         run: |
           if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
             $url = "https://sourceforge.net/projects/nsis/files/NSIS%203/3.10/nsis-3.10.zip/download"
-            Invoke-WebRequest -Uri $url -OutFile nsis.zip
+            # curl.exe, not Invoke-WebRequest: SourceForge
+            # serves PowerShell an HTML interstitial, not the zip.
+            curl.exe -L --fail -o nsis.zip $url
+            if ($LASTEXITCODE -ne 0) { throw "NSIS download failed ($LASTEXITCODE)" }
             Expand-Archive nsis.zip -DestinationPath nsis-portable -Force
             $exe = Get-ChildItem nsis-portable -Recurse -Filter makensis.exe |
               Select-Object -First 1
