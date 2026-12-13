@@ -111,6 +111,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/github-sync/sync", s.localGitHubSyncNowHandler)
 	mux.HandleFunc("/local/v1/github-sync/disconnect", s.localGitHubSyncDisconnectHandler)
 	mux.HandleFunc("/local/v1/mcp/upgrade", s.localMCPUpgradeHandler)
+	mux.HandleFunc("/local/v1/onemcp/settings", s.localOneMCPSettingsHandler)
+	mux.HandleFunc("/local/v1/onemcp/update", s.localOneMCPUpdateHandler)
 	mux.HandleFunc("/local/v1/mcp/restart", s.localMCPRestartHandler)
 	mux.HandleFunc("/local/v1/onboard/status", s.localOnboardStatusHandler)
 	mux.HandleFunc("/local/v1/onboard/serve", s.localOnboardServeHandler)

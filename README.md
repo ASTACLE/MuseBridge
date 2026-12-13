@@ -36,7 +36,7 @@
    下载最新版 `MuseBridge-vX.Y.Z-windows-amd64.zip`（可对照
    `SHA256SUMS.txt` 校验完整性）。
 2. 解压到一个固定文件夹（例如 `D:\Workspace\Muse\MuseBridge`），
-   不要在压缩包里直接运行。包里已带 1MCP 引擎和全套工具，不用另装 Go/Node；首次启动会联网自动安装 Python 工具（git/窗口控制/代码助手），等几分钟工具页齐全。
+   不要在压缩包里直接运行。包里带自带安装器，不用另装 Go/Node；第一次初始化会自动拉取最新版 1MCP 和各个工具并保持自动更新，等几分钟工具页齐全。
 3. 双击 `musebridge.exe`。窗口打不开先装 Microsoft Edge WebView2
    Runtime。exe 未做代码签名，Windows 可能提示未知发布者，确认是
    本仓库下载的包后点「更多信息 → 仍要运行」。

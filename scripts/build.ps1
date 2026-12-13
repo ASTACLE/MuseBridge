@@ -92,16 +92,15 @@ Copy-Item "$root\musebridge-launcher.exe" $pkg
 Copy-Item "$root\README.md" $pkg
 Copy-Item "$root\LICENSE" $pkg
 Copy-Item "$root\version.txt" $pkg
-# Bundle the slim 1MCP (agent + filesystem server + node runtime)
-# so a fresh user installs nothing else. Built once into
-# bundle-staging/1mcp by scripts/bundle-1mcp.ps1.
-$bundle = "$root\bundle-staging\1mcp"
+# Ship the installer only (Node/npm/uv). 1MCP and tools pull
+# their latest versions on first initialization and auto-update.
+$bundle = "$root\bundle-staging\installer"
 if (Test-Path "$bundle\node.exe") {
-  Copy-Item $bundle "$pkg\1mcp" -Recurse
+  Copy-Item $bundle "$pkg\installer" -Recurse
   Copy-Item "$bundle\THIRD_PARTY_NOTICES.md" $pkg
-  Write-Host "bundled 1MCP full toolset from $bundle"
+  Write-Host "bundled installer from $bundle"
 } else {
-  throw "bundled 1MCP missing at $bundle - run scripts/bundle-1mcp.ps1 first; refusing to assemble a package without its engine"
+  throw "installer missing at $bundle - run scripts/bundle-installer.ps1 first"
 }
 Write-Host "package assembled: $pkg"
 Get-ChildItem $pkg | Select-Object Name, @{N='KB';E={[math]::Round($_.Length/1KB)}} | Format-Table -HideTableHeaders | Out-String | Write-Host

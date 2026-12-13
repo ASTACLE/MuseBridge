@@ -39,7 +39,7 @@ func StartUpgradeMCP() string {
 			upgradeState = s
 			upgradeMu.Unlock()
 		}
-		bundle := BundleDir()
+		bundle := InstallerDir()
 		if bundle == "" {
 			set("error: 没找到打包的 1MCP 文件夹")
 			return

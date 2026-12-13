@@ -3,23 +3,20 @@
 package onboard
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
-)
 
-// The release package bundles 1MCP with the full default toolset
-// (agent + node tools + node runtime + uv for Python tools) in a
-// 1mcp/ folder next to the exe, so a fresh user needs no manual
-// install and does not get an empty shell. EnsureMCP starts it when
-// nothing answers on the local 1MCP port; an existing 1MCP setup
-// (like a developer's) is left untouched.
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
+)
 
 const mcpLocalPort = "127.0.0.1:3050"
 
@@ -32,32 +29,36 @@ func mcpReachable() bool {
 	return true
 }
 
-// BundleDir is the bundled 1MCP folder, "" when not packaged.
-func BundleDir() string {
+// InstallerDir is the shipped installer folder (portable Node/npm
+// + uv only, no tools). Legacy bundle folder is accepted so old
+// packages keep working during upgrade.
+func InstallerDir() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""
 	}
-	dir := filepath.Join(filepath.Dir(exe), "1mcp")
-	if _, err := os.Stat(filepath.Join(dir, "node.exe")); err != nil {
-		return ""
+	for _, name := range []string{"installer", "1mcp"} {
+		dir := filepath.Join(filepath.Dir(exe), name)
+		if _, err := os.Stat(filepath.Join(dir, "node.exe")); err == nil {
+			return dir
+		}
 	}
-	return dir
+	return ""
 }
+func BundleDir() string { return InstallerDir() }
 
-// EnsureMCP starts the bundled 1MCP if the local port is silent.
-// workspace is the directory the filesystem server may access.
-// Returns true when 1MCP answers (already running or just started).
 var (
 	ensureMu   sync.Mutex
 	lastEnsure time.Time
+	installMu  sync.Mutex
 )
 
-// EnsureMCP never blocks the caller: when 1MCP is silent it kicks
-// off the bundled start in the background (at most once a minute)
-// and returns current reachability, so status polls stay fast.
-func EnsureMCP(workspace string) bool {
+// EnsureMCPAt: existing external 1MCP wins. Otherwise first
+// initialization pulls latest into the managed runtime, starts
+// it, and schedules the daily auto-update check.
+func EnsureMCPAt(dataDir, workspace string) bool {
 	if mcpReachable() {
+		go maybeAutoUpdate(dataDir, workspace)
 		return true
 	}
 	ensureMu.Lock()
@@ -67,27 +68,141 @@ func EnsureMCP(workspace string) bool {
 	}
 	lastEnsure = time.Now()
 	ensureMu.Unlock()
-	go startBundledMCP(workspace)
+	go func() {
+		if err := InstallOrUpdate(dataDir, workspace, false); err != nil {
+			return
+		}
+		startManagedMCP(dataDir, workspace)
+	}()
 	return false
 }
+func EnsureMCP(workspace string) bool { return EnsureMCPAt(defaultDataDir(), workspace) }
+func defaultDataDir() string {
+	if d := os.Getenv("APPDATA"); d != "" {
+		return filepath.Join(d, "MuseBridge")
+	}
+	return filepath.Join(os.TempDir(), "MuseBridge")
+}
 
-func startBundledMCP(workspace string) bool {
-	bundle := BundleDir()
-	if bundle == "" {
+func maybeAutoUpdate(dataDir, workspace string) {
+	st := LoadInstallerState(dataDir)
+	if !st.Managed || !UpdateDue(st, time.Now()) {
+		return
+	}
+	_ = InstallOrUpdate(dataDir, workspace, true)
+}
+
+// InstallOrUpdate installs into a staging folder, verifies every
+// entry point, then swaps it in keeping the previous runtime for
+// rollback. A running managed 1MCP keeps the old files until next
+// start if Windows locks them; status says so plainly.
+func InstallOrUpdate(dataDir, workspace string, update bool) error {
+	installMu.Lock()
+	defer installMu.Unlock()
+	installer := InstallerDir()
+	if installer == "" {
+		return setInstallerError(dataDir, "没找到自带安装器文件夹")
+	}
+	runtime := RuntimeDir(dataDir)
+	if !update && RuntimeReady(runtime) {
+		return nil
+	}
+	st := LoadInstallerState(dataDir)
+	st.Managed = true
+	if update {
+		st.Status = "updating"
+		st.Message = "正在拉取最新版 1MCP 和工具"
+	} else {
+		st.Status = "installing"
+		st.Message = "第一次初始化：正在拉取最新版 1MCP 和工具"
+	}
+	st.LastCheck = time.Now().Format(time.RFC3339)
+	_ = SaveInstallerState(dataDir, st)
+	staging := runtime + "-next"
+	_ = os.RemoveAll(staging)
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		return setInstallerError(dataDir, err.Error())
+	}
+	pkg := map[string]any{"name": "musebridge-managed-1mcp", "version": "1.0.0", "private": true}
+	data, _ := json.Marshal(pkg)
+	_ = os.WriteFile(filepath.Join(staging, "package.json"), data, 0o600)
+	npm := filepath.Join(installer, "npm.cmd")
+	args := append([]string{"install", "--omit=dev", "--no-audit", "--no-fund"}, NodePackages...)
+	var cmd *exec.Cmd
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	if _, err := os.Stat(npm); err == nil {
+		cmd = exec.CommandContext(ctx, "cmd.exe", append([]string{"/c", npm}, args...)...)
+	} else if p, err := exec.LookPath("npm.cmd"); err == nil {
+		cmd = exec.CommandContext(ctx, "cmd.exe", append([]string{"/c", p}, args...)...)
+	} else {
+		return setInstallerError(dataDir, "安装器里没有 npm，拉不了最新工具")
+	}
+	cmd.Dir = staging
+	procwin.Hide(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return setInstallerError(dataDir, "拉取失败："+tail(string(out)))
+	}
+	if !RuntimeReady(staging) {
+		return setInstallerError(dataDir, "拉取不完整，工具入口缺失，已保留旧版")
+	}
+	prev := runtime + "-prev"
+	_ = os.RemoveAll(prev)
+	pending := false
+	if _, err := os.Stat(runtime); err == nil {
+		if err := os.Rename(runtime, prev); err != nil {
+			pending = true
+		}
+	}
+	if !pending {
+		if err := os.Rename(staging, runtime); err != nil {
+			_ = os.Rename(prev, runtime)
+			return setInstallerError(dataDir, "切换新版失败，已保留旧版："+err.Error())
+		}
+	}
+	st = LoadInstallerState(dataDir)
+	st.Managed = true
+	st.Status = "ready"
+	st.LastUpdate = time.Now().Format(time.RFC3339)
+	st.Versions = InstalledVersions(runtime)
+	if pending {
+		st.Message = "新版已下载，1MCP 正在运行，下次启动生效"
+	} else {
+		st.Message = "最新版已就绪"
+	}
+	_ = SaveInstallerState(dataDir, st)
+	return writeMCPConfig(dataDir, workspace)
+}
+func tail(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) > 500 {
+		return s[len(s)-500:]
+	}
+	return s
+}
+func setInstallerError(dataDir, msg string) error {
+	st := LoadInstallerState(dataDir)
+	st.Status = "error"
+	st.Message = msg
+	_ = SaveInstallerState(dataDir, st)
+	return fmt.Errorf("%s", msg)
+}
+
+func startManagedMCP(dataDir, workspace string) bool {
+	installer := InstallerDir()
+	runtime := RuntimeDir(dataDir)
+	if installer == "" || !RuntimeReady(runtime) {
 		return false
 	}
-	if err := writeMCPConfig(bundle, workspace); err != nil {
+	if err := writeMCPConfig(dataDir, workspace); err != nil {
 		return false
 	}
-	node := filepath.Join(bundle, "node.exe")
-	cli := filepath.Join(bundle, "node_modules", "@1mcp", "agent", "dist", "index.js")
-	if _, err := os.Stat(cli); err != nil {
-		// Fall back to the .bin shim layout.
-		cli = filepath.Join(bundle, "node_modules", ".bin", "1mcp.cmd")
-	}
+	node := filepath.Join(installer, "node.exe")
+	cli := filepath.Join(runtime, "node_modules", "@1mcp", "agent", "dist", "index.js")
 	cmd := exec.Command(node, cli, "serve", "--host", "127.0.0.1", "--port", "3050")
-	cmd.Dir = bundle
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000200 | 0x08000000} // new process group + CREATE_NO_WINDOW
+	cmd.Dir = runtime
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000200 | 0x08000000}
 	if err := cmd.Start(); err != nil {
 		return false
 	}
@@ -100,13 +215,7 @@ func startBundledMCP(workspace string) bool {
 	return false
 }
 
-// writeMCPConfig presets %APPDATA%\1mcp\mcp.json with the full
-// default toolset, and only when no config exists yet. Node tools
-// run from the bundle; Python tools (git, windows-mcp, serena) are
-// auto-installed on first start by the bundled uvx (needs internet
-// once), so a fresh PC ends up with the same tools, not an empty
-// shell with only the filesystem server.
-func writeMCPConfig(bundle, workspace string) error {
+func writeMCPConfig(dataDir, workspace string) error {
 	appData := os.Getenv("APPDATA")
 	if appData == "" {
 		return fmt.Errorf("APPDATA not set")
@@ -114,37 +223,21 @@ func writeMCPConfig(bundle, workspace string) error {
 	dir := filepath.Join(appData, "1mcp")
 	path := filepath.Join(dir, "mcp.json")
 	if _, err := os.Stat(path); err == nil {
-		return nil // existing setup wins
+		return nil
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	node := filepath.Join(bundle, "node.exe")
-	uvx := filepath.Join(bundle, "uvx.exe")
-	nm := func(parts ...string) string {
-		return filepath.Join(append([]string{bundle, "node_modules"}, parts...)...)
-	}
-	server := func(command string, args ...string) map[string]any {
-		return map[string]any{"command": command, "args": args, "type": "stdio"}
-	}
-	cfg := map[string]any{
-		"mcpServers": map[string]any{
-			"files": server(node,
-				nm("@modelcontextprotocol", "server-filesystem", "dist", "index.js"),
-				workspace),
-			"dc": server(node,
-				nm("@wonderwhy-er", "desktop-commander", "dist", "index.js")),
-			"ctx7": server(node,
-				nm("@upstash", "context7-mcp", "dist", "index.js")),
-			"sequential-thinking": server(node,
-				nm("@modelcontextprotocol", "server-sequential-thinking", "dist", "index.js")),
-			"git":    server(uvx, "--python", "3.13", "mcp-server-git"),
-			"win":    server(uvx, "--python", "3.13", "windows-mcp==0.6.9"),
-			"serena": server(uvx, "--python", "3.13", "--from",
-				"git+https://github.com/oraios/serena", "serena",
-				"start-mcp-server", "--context", "desktop-app"),
-		},
-	}
+	cfg := MCPConfig(RuntimeDir(dataDir), InstallerDir(), workspace)
 	data, _ := json.MarshalIndent(cfg, "", "  ")
 	return os.WriteFile(path, data, 0o600)
+}
+
+// StartInstallerUpdate is the Tools page manual update/reinstall.
+func StartInstallerUpdate(dataDir, workspace string) InstallerState {
+	go func() { _ = InstallOrUpdate(dataDir, workspace, true) }()
+	st := LoadInstallerState(dataDir)
+	st.Status = "updating"
+	st.Message = "正在拉取最新版 1MCP 和工具"
+	return st
 }

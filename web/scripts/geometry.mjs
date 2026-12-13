@@ -76,6 +76,7 @@ const mocks = {
       { id: "desktop", name: "桌面控制", description: "看屏幕、点鼠标、敲键盘", icon: "monitor", category: "基础", enabled: true, status: "ok", tools: [{ name: "snapshot", description: "看屏幕", enabled: true }] },
     ],
   },
+  "/local/v1/onemcp/settings": { settings: { auto_update: true, status: "ready", message: "最新版已就绪", last_update: iso(60), versions: { "@1mcp/agent": "0.40.3" }, managed: true }, installer: true, runtime: "D:\\Demo\\components\\1mcp" },
   "/local/v1/github-sync": { logged_in: true, phase: "idle", message: "", repo: "demo/musebridge", last_sync_at: iso(60), last_sync_result: "ok", mirror_ready: true },
   "/local/v1/tools": { gateway: [{ name: "report", tier: "allow" }], total: 42, groups: { files: 2 }, tools: [{ name: "read", group: "files" }] },
   "/local/v1/jobs": { version: 1, jobs: [{ job_id: "job-1", token_id: "tok-demo", mode: "standard", program: "npm", args: ["run", "build"], command: "npm run build", cwd: "D:\\Workspace\\Demo", root: "D:\\Workspace\\Demo", timeout_sec: 120, status: "done", created_at: iso(4), output: "build ok", exit_code: 0, launcher_error: false }] },

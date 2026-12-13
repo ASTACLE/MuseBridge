@@ -159,7 +159,7 @@ func (s *Server) autoConnect() {
 		_ = onboard.SetupServe(s.cfg.Addr, "127.0.0.1:3050")
 	}
 	if dir, ok := s.roots.Dir("muse"); ok {
-		onboard.EnsureMCP(dir)
+		onboard.EnsureMCPAt(s.cfg.DataDir, dir)
 	}
 }
 

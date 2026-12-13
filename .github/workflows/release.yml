@@ -59,7 +59,7 @@ jobs:
       # Slim 1MCP bundle that build.ps1 packs into the package.
       - name: bundle slim 1MCP
         shell: pwsh
-        run: ./scripts/bundle-1mcp.ps1
+        run: ./scripts/bundle-installer.ps1
 
       # No proxy on the runner: build.ps1 only uses one when
       # MUSEBRIDGE_PROXY is set, which it is not here.
@@ -106,7 +106,7 @@ jobs:
           ## 下载安装
 
           1. 下载 ``$zip``（可对照 ``SHA256SUMS.txt`` 校验完整性）。
-          2. 解压到一个固定文件夹，不要在压缩包里直接运行。包里已带 1MCP，不用另装 Go/Node。
+          2. 解压到一个固定文件夹，不要在压缩包里直接运行。包里带自带安装器，第一次初始化自动拉取最新版 1MCP 和工具并保持自动更新，不用另装 Go/Node。
           3. 双击 ``musebridge.exe``。窗口打不开先装 Microsoft Edge WebView2 Runtime。exe 未做代码签名，Windows 可能提示未知发布者，确认是本仓库下载的包后点「更多信息 → 仍要运行」。
           4. 数据在 ``%AppData%\MuseBridge\``，升级时下载新版解压覆盖 exe 即可（覆盖前先从托盘退出旧版），数据不丢。
           "@

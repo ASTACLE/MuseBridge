@@ -38,6 +38,7 @@ type Group = {
 const TILE = ["bg-tile-1/15 text-tile-1","bg-tile-2/15 text-tile-2","bg-tile-3/15 text-tile-3","bg-tile-4/15 text-tile-4","bg-tile-5/15 text-tile-5","bg-tile-6/15 text-tile-6"];
 const tile = (k:string)=>TILE[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%TILE.length];
 type Market = { groups: Group[]; total: number; exposed: number; connected: boolean };
+type OneMCP = { settings: { auto_update: boolean; status: string; message: string; last_check?: string; last_update?: string; versions?: Record<string,string>; managed: boolean }; installer: boolean; runtime: string };
 type GitHubSync = {
   logged_in: boolean; phase: string; message: string; repo: string;
   last_sync_at: string; last_sync_result: string; mirror_ready: boolean;
@@ -99,6 +100,7 @@ export default function Tools() {
   const [detail, setDetail] = useState<Group | null>(null);
   const [testing, setTesting] = useState("");
   const [gh, setGh] = useState<GitHubSync | null>(null);
+  const [onemcp, setOnemcp] = useState<OneMCP | null>(null);
   const [testResults, setTestResults] = useState<Record<string,{ok:boolean;message:string;ms:number}>>({});
   const [catOpen, setCatOpen] = useState(false);
 
@@ -109,6 +111,7 @@ export default function Tools() {
   const load = useCallback((fresh = false) => {
     cachedJson<Market>("/local/v1/market", { fresh }).then(setMarket).catch(() => {});
     fetch("/local/v1/github-sync").then((r) => r.json()).then(setGh).catch(() => {});
+    fetch("/local/v1/onemcp/settings").then((r) => r.json()).then(setOnemcp).catch(() => {});
   }, []);
   useEffect(() => {
     const onCache = (e: Event) => {
@@ -230,6 +233,18 @@ export default function Tools() {
       </div>
       <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
 
+      {onemcp && <section className="pt-6"><h2 className="text-xl font-bold">1MCP 项目设置</h2>
+        <div className="mt-3 rounded-xl border p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1"><div className="font-semibold">自带安装器 · 自动拉最新</div>
+            <div className="text-sm text-muted-foreground">第一次初始化自动拉取最新版 1MCP 和各个工具，之后每天后台检查更新。{onemcp.settings.message}</div>
+            <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.managed ? "托管运行" : "外部 1MCP（不接管）"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
+            {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
+            </div>
+            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await post("/local/v1/onemcp/settings",{auto_update:v});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
+            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await post("/local/v1/onemcp/update",{});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
+          </div>
+        </div></section>}
       <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-xl font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
           <div className="grid gap-x-8 sm:grid-cols-2">
             {gh && ghMatches && (

@@ -22,7 +22,7 @@ func (s *Server) localOnboardStatusHandler(w http.ResponseWriter, r *http.Reques
 	}
 	ts := onboard.CheckTailscale()
 	if dir, ok := s.roots.Dir("muse"); ok {
-		onboard.EnsureMCP(dir)
+		onboard.EnsureMCPAt(s.cfg.DataDir, dir)
 	}
 	mcpOK := false
 	mcpTools := 0
@@ -246,5 +246,5 @@ func (s *Server) localMCPRestartHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	dir, _ := s.roots.Dir("muse")
-	writeJSON(w, http.StatusOK, map[string]any{"reachable": onboard.EnsureMCP(dir)})
+	writeJSON(w, http.StatusOK, map[string]any{"reachable": onboard.EnsureMCPAt(s.cfg.DataDir, dir)})
 }
