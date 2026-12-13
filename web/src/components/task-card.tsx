@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon,
-  ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon, PlayIcon } from "lucide-react";
+  ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon, MoreHorizontalIcon, PlayIcon } from "lucide-react";
 import { controlTask, type ActivityEvent, type TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -44,10 +44,31 @@ export function TaskCard({
   const streamRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
-  /* Floating control pill: resident, always visible (2026-12-13
-   * Xiaowen: no scroll-down-to-reveal mechanism). It floats over
-   * the stream with a shadow; the stream keeps a bottom spacer
-   * so the last items can scroll clear of it. */
+  /* Floating control pill: resident (2026-12-13 Xiaowen: no
+   * scroll-down-to-reveal). Wide screens show the full pill;
+   * narrow screens shrink it to a round button at the bottom
+   * right, same 36px as the top task balls/pill height, with
+   * a three-dot face. Tapping expands the full pill leftward
+   * from that corner; interacting anywhere else folds it back
+   * to the round button. */
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
+  );
+  const [pillOpen, setPillOpen] = useState(false);
+  useEffect(() => {
+    if (!isNarrow || !pillOpen) return;
+    const onOutside = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest("[data-mb-control-pill]")) setPillOpen(false);
+    };
+    document.addEventListener("pointerdown", onOutside);
+    return () => document.removeEventListener("pointerdown", onOutside);
+  }, [isNarrow, pillOpen]);
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = () => { setIsNarrow(mq.matches); setPillOpen(false); };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
   const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
   useEffect(() => {
     const el = streamRef.current;
@@ -275,12 +296,31 @@ export function TaskCard({
               the floating pill instead of hiding behind it. */}
           <div className="h-20" />
           </div>
-          <div
-            data-mb-control-pill="visible"
-            className="absolute bottom-3 left-1/2 z-20 w-max max-w-full -translate-x-1/2"
-          >
-            <ControlBar task={task} />
-          </div>
+          {finished ? null : isNarrow && !pillOpen ? (
+            <Button
+              type="button"
+              variant="ghost"
+              data-mb-control-pill="round"
+              aria-label="展开控制胶囊"
+              aria-expanded={false}
+              title="展开控制胶囊"
+              onClick={() => setPillOpen(true)}
+              className="absolute right-3 bottom-3 z-20 flex size-9 items-center justify-center rounded-full border border-border bg-card/85 p-0 shadow-float backdrop-blur-xl transition active:scale-95"
+            >
+              <MoreHorizontalIcon className="size-5" />
+              <span className={cn("absolute top-0 right-0 size-2 rounded-full ring-2 ring-background", dotCls)} />
+            </Button>
+          ) : (
+            <div
+              data-mb-control-pill="visible"
+              className={cn(
+                "absolute bottom-3 z-20 w-max max-w-full",
+                isNarrow ? "right-3" : "left-1/2 -translate-x-1/2",
+              )}
+            >
+              <ControlBar task={task} />
+            </div>
+          )}
         </div>
       )}
     </section>
