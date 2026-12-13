@@ -325,10 +325,10 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
   } else console.log(`geometry OK tasks-more-pick (+N menu ${menuCount} items, current now: ${after.current})`);
   await shot("tasks-narrow-circle-picked.png");
 }
-// ---------- floating control pill scroll show/hide ----------
-// Hidden by default; scrolling down toward the latest brings it
-// out, scrolling up to browse or clicking the stream tucks it
-// away. It floats over the stream (absolute) with a shadow.
+// ---------- floating control pill resident ----------
+// Always visible (2026-12-13: scroll-down-to-reveal cut). It
+// floats over the stream (absolute) with a shadow, and stays
+// out through scroll-up and stream clicks.
 await page("Page.navigate", { url: `${origin}/?v=pill#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const pillState = () => evalJson(`(() => {
@@ -345,7 +345,7 @@ const pillState = () => evalJson(`(() => {
   };
 })()`);
 const pill0 = await pillState();
-await shot("tasks-narrow-pill-hidden.png");
+await shot("tasks-narrow-pill-resident.png");
 // Make the stream scrollable, then scroll down -> pill out.
 await evalJson(`(() => {
   const pill = document.querySelector("[data-mb-control-pill]");
@@ -361,27 +361,27 @@ const scrollDebug = await evalJson(`(() => { const s = document.querySelector("[
 await new Promise((r) => setTimeout(r, 600));
 const pill1 = { ...(await pillState()), scrollDebug };
 await shot("tasks-narrow-pill-visible.png");
-// Scroll up to browse -> pill tucks away.
+// Scroll up to browse -> pill stays resident.
 await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 100; })()`);
 await new Promise((r) => setTimeout(r, 600));
 const pill2 = await pillState();
-// Scroll down again, then click the stream -> hides.
+// Scroll down again, then click the stream -> still resident.
 await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 600; })()`);
 await new Promise((r) => setTimeout(r, 600));
 const pill3 = await pillState();
 await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); })()`);
 await new Promise((r) => setTimeout(r, 600));
 const pill4 = await pillState();
-if (!pill0 || pill0.state !== "hidden" || pill0.opacity !== "0" ||
+if (!pill0 || pill0.state !== "visible" || pill0.opacity !== "1" ||
     !pill1 || pill1.state !== "visible" || pill1.opacity !== "1" ||
     pill1.position !== "absolute" || !pill1.shadow || pill1.shadow === "none" ||
-    !pill2 || pill2.state !== "hidden" ||
+    !pill2 || pill2.state !== "visible" ||
     !pill3 || pill3.state !== "visible" ||
-    !pill4 || pill4.state !== "hidden") {
+    !pill4 || pill4.state !== "visible") {
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pill4 })}`);
 } else {
-  console.log(`geometry OK tasks-pill (narrow: hidden by default, scroll-down shows floating pill with shadow, scroll-up/click hides; ${pill1.text})`);
+  console.log(`geometry OK tasks-pill (narrow: resident floating pill with shadow, scroll/click never hides it; ${pill1.text})`);
 }
 // Wide screens keep the pill resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
