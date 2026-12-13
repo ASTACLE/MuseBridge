@@ -95,13 +95,14 @@ func (s *Server) Start() error {
 	// Stall feedback must queue even while the window is hidden in
 	// the tray (UI polling stops then), so the backend sweeps on
 	// its own ticker instead of relying on snapshot polls.
-	s.stallStop = make(chan struct{})
+	stallStop := make(chan struct{})
+	s.stallStop = stallStop
 	go func() {
 		tick := time.NewTicker(30 * time.Second)
 		defer tick.Stop()
 		for {
 			select {
-			case <-s.stallStop:
+			case <-stallStop:
 				return
 			case <-tick.C:
 				s.act.SweepStallFeedback()

@@ -271,6 +271,9 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 			t.CurrentStep = len(t.Plan)
 		}
 		t.Status = TaskDone
+		// A finished task does not need the "report your delay"
+		// stall feedback delivered in this same response.
+		dropStallDirectiveLocked(t)
 		t.FinishedAt = &now
 		t.Waiting = ""
 		t.WaitingReason = ""

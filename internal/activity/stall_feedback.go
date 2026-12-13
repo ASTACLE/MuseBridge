@@ -62,8 +62,17 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 	changed := false
 	for _, t := range s.tasks {
 		if t.Status != TaskRunning {
+			// Drop unconditionally: the counter may already have
+			// been cleared by activity (e.g. a waiting report)
+			// while the directive was still undelivered, and
+			// gating the drop on the counter left dead data on
+			// stopped tasks (independent re-review).
+			before := len(t.Directives)
 			if clearStallFeedbackLocked(t) {
-				dropStallDirectiveLocked(t)
+				changed = true
+			}
+			dropStallDirectiveLocked(t)
+			if len(t.Directives) != before {
 				changed = true
 			}
 			continue
