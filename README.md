@@ -33,15 +33,19 @@
 ## 下载安装（另一台电脑装这套）
 
 1. 打开 [Releases](https://github.com/ASTACLE/MuseBridge/releases)，
-   下载最新版 `MuseBridge-vX.Y.Z-windows-amd64.zip`（可对照
-   `SHA256SUMS.txt` 校验完整性）。
-2. 解压到一个固定文件夹（例如 `D:\Workspace\Muse\MuseBridge`），
-   不要在压缩包里直接运行。包里带自带安装器，不用另装 Go/Node；第一次初始化会自动拉取最新版 1MCP 和各个工具并保持自动更新，等几分钟工具页齐全。
-3. 双击 `musebridge.exe`。窗口打不开先装 Microsoft Edge WebView2
-   Runtime。exe 未做代码签名，Windows 可能提示未知发布者，确认是
-   本仓库下载的包后点「更多信息 → 仍要运行」。
-4. 数据（账号、任务、日志）在 `%AppData%\MuseBridge\`，升级时
-   下载新版解压覆盖 exe 即可，数据不丢；覆盖前先从托盘退出旧版。
+   下载最新版 `MuseBridge-vX.Y.Z-Setup.exe`（可对照
+   `SHA256SUMS.txt` 校验完整性），双击安装。装到当前用户目录
+   （`%LOCALAPPDATA%\Programs\MuseBridge`），不用管理员权限；
+   装完有开始菜单快捷方式，卸载在「设置 → 应用」里。
+2. 包里带自带安装器，不用另装 Go/Node；第一次初始化会自动拉取
+   最新版 1MCP 和各个工具并保持自动更新，等几分钟工具页齐全。
+   窗口打不开先装 Microsoft Edge WebView2 Runtime。安装包未做
+   代码签名，Windows 可能提示未知发布者，确认是本仓库下载的包后
+   点「更多信息 → 仍要运行」。
+3. 数据（账号、任务、日志）在 `%AppData%\MuseBridge\`，升级时
+   下载新版安装包直接装（覆盖升级），数据不丢；卸载也不删数据。
+4. 不想安装也可以下 `MuseBridge-vX.Y.Z-windows-amd64.zip` 便携版，
+   解压到固定文件夹双击 `musebridge.exe`。
 5. 接新 Muse 账号：账号页点「添加账号」，把一句话粘贴给它，
    它读 [ONBOARDING.md](ONBOARDING.md) 照做，你点两次允许即可。
 

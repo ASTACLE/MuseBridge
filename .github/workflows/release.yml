@@ -1,8 +1,10 @@
 name: release
 
 # Tag v* -> build the Windows package on windows-latest (same
-# scripts/build.ps1 as a local build), zip it with a SHA256
-# checksum file, and publish both as a GitHub Release.
+# scripts/build.ps1 as a local build), compile the single-file
+# Setup.exe installer (NSIS, per-user, no admin) as the primary
+# download, keep the zip as the portable alternative, checksum
+# both, and publish as a GitHub Release.
 # The tag must match version.txt (the single version source;
 # build.ps1 injects it into the binary). Bump version.txt,
 # web/package.json and CHANGELOG before tagging.
@@ -67,6 +69,22 @@ jobs:
         shell: pwsh
         run: ./scripts/build.ps1
 
+      # NSIS ships on the windows-latest image; install only if
+      # a future image drops it, so the release never silently
+      # falls back to zip-only.
+      - name: ensure NSIS (installer compiler)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "choco install nsis failed ($LASTEXITCODE)" }
+          }
+          makensis /VERSION
+
+      - name: build Setup.exe installer
+        shell: pwsh
+        run: ./scripts/build-installer.ps1
+
       - name: zip + SHA256 checksum
         shell: pwsh
         run: |
@@ -77,8 +95,15 @@ jobs:
           }
           $zip = "MuseBridge-$version-windows-amd64.zip"
           Compress-Archive -Path $pkg -DestinationPath $zip -Force
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+          $setup = "MuseBridge-$version-Setup.exe"
+          if (-not (Test-Path "release/$setup")) {
+            throw "installer not produced: release/$setup missing"
+          }
+          Copy-Item "release/$setup" $setup -Force
+          $lines = foreach ($f in @($setup, $zip)) {
+            "$((Get-FileHash $f -Algorithm SHA256).Hash.ToLower())  $f"
+          }
+          $lines | Set-Content SHA256SUMS.txt -Encoding ascii
           Get-Content SHA256SUMS.txt
 
       - name: publish GitHub Release
@@ -92,6 +117,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $version = $env:GITHUB_REF_NAME
           $zip = "MuseBridge-$version-windows-amd64.zip"
+          $setup = "MuseBridge-$version-Setup.exe"
           # Release notes: this version's CHANGELOG section plus
           # download/install steps, so the release page alone is
           # enough to install on another PC (auto-generated notes
@@ -105,20 +131,20 @@ jobs:
 
           ## 下载安装
 
-          1. 下载 ``$zip``（可对照 ``SHA256SUMS.txt`` 校验完整性）。
-          2. 解压到一个固定文件夹，不要在压缩包里直接运行。包里带自带安装器，第一次初始化自动拉取最新版 1MCP 和工具并保持自动更新，不用另装 Go/Node。
-          3. 双击 ``musebridge.exe``。窗口打不开先装 Microsoft Edge WebView2 Runtime。exe 未做代码签名，Windows 可能提示未知发布者，确认是本仓库下载的包后点「更多信息 → 仍要运行」。
-          4. 数据在 ``%AppData%\MuseBridge\``，升级时下载新版解压覆盖 exe 即可（覆盖前先从托盘退出旧版），数据不丢。
+          1. 下载 ``$setup``（可对照 ``SHA256SUMS.txt`` 校验完整性），双击安装。装到当前用户目录，不用管理员权限；装完有开始菜单快捷方式，卸载在「设置 → 应用」里。
+          2. 安装包带自带安装器，第一次初始化自动拉取最新版 1MCP 和工具并保持自动更新，不用另装 Go/Node。窗口打不开先装 Microsoft Edge WebView2 Runtime。安装包未做代码签名，Windows 可能提示未知发布者，确认是本仓库下载的包后点「更多信息 → 仍要运行」。
+          3. 数据在 ``%AppData%\MuseBridge\``，升级时下载新版安装包直接装（覆盖升级，正在运行会先问你关掉），数据不丢；卸载也不删数据。
+          4. 不想安装也可以下 ``$zip`` 便携版，解压到固定文件夹双击 ``musebridge.exe``。
           "@
           Set-Content release-notes.md $notes -Encoding utf8
           # Re-running a tag updates the assets instead of failing
           # on "release already exists".
           gh release view $version *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $version $zip SHA256SUMS.txt --clobber
+            gh release upload $version $setup $zip SHA256SUMS.txt --clobber
             gh release edit $version --notes-file release-notes.md
           } else {
-            gh release create $version $zip SHA256SUMS.txt `
+            gh release create $version $setup $zip SHA256SUMS.txt `
               --title "MuseBridge $version" `
               --notes-file release-notes.md
           }
