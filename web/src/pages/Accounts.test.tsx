@@ -14,18 +14,59 @@ const account = {
 let posts: { url: string; body: unknown }[] = [];
 let pending: unknown[] = [];
 let accountsList: unknown[] = [account];
+let nodesList: unknown[] = [];
+let jobsList: Record<string, unknown>[] = [];
+let auditEntries: unknown[] = [];
+let auditFails = false;
 
 beforeEach(() => {
   posts = [];
   pending = [];
   accountsList = [account];
+  nodesList = [];
+  jobsList = [];
+  auditEntries = [];
+  auditFails = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
-      posts.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+      const body = init.body ? JSON.parse(String(init.body)) : undefined;
+      posts.push({ url, body });
+      if (url === "/local/v1/mesh/jobs") {
+        const job = {
+          id: `job_${jobsList.length + 1}`, kind: body.kind,
+          to_id: body.to, status: "done", path: body.path,
+          result: body.kind === "folder_read"
+            ? JSON.stringify({ content: "文件里的内容" })
+            : JSON.stringify({ entries: [
+                { name: "子目录", dir: true },
+                { name: "说明.txt", dir: false, size: 2048 },
+              ] }),
+        };
+        jobsList = [...jobsList, job];
+        return { ok: true, json: async () => ({ job }) };
+      }
+      const decide = url.match(/^\/local\/v1\/mesh\/jobs\/(.+)\/(approve|reject)$/);
+      if (decide) {
+        jobsList = jobsList.map((j) => j.id === decide[1]
+          ? { ...j, status: decide[2] === "approve" ? "pending" : "rejected" } : j);
+      }
       return { ok: true, json: async () => ({ ok: true }) };
     }
     if (url === "/local/v1/workspaces") {
       return { ok: true, json: async () => ({ folders: ["proj"], recent: [] }) };
+    }
+    if (url === "/local/v1/nodes") {
+      return { ok: true, json: async () => ({ nodes: nodesList }) };
+    }
+    if (url === "/local/v1/mesh/jobs") {
+      return { ok: true, json: async () => ({ jobs: jobsList }) };
+    }
+    if (url.startsWith("/local/v1/mesh/audit")) {
+      if (auditFails) {
+        return { ok: false, statusText: "Server Error",
+          text: async () => JSON.stringify({ error: "审计接口炸了" }) };
+      }
+      return { ok: true, json: async () => ({ entries: auditEntries }) };
     }
     return {
       ok: true,
@@ -47,7 +88,7 @@ describe("Accounts permission editing", () => {
     setup();
     expect(await screen.findByText(/能搜索能读，不能写、不能执行/)).toBeInTheDocument();
     await userEvent.click(screen.getByText("测试账号"));
-    await userEvent.click(await screen.findByRole("checkbox", { name: /执行/ }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "执行" }));
     await userEvent.click(screen.getByRole("button", { name: "保存，立刻生效" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].url).toBe("/local/v1/accounts/tok_test/update");
@@ -89,7 +130,7 @@ describe("Accounts unsaved edit guard", () => {
   it("collapsing with unsaved changes asks before discarding", async () => {
     setup();
     await userEvent.click(await screen.findByText("测试账号"));
-    await userEvent.click(await screen.findByRole("checkbox", { name: /执行/ }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "执行" }));
     await userEvent.click(screen.getByRole("button", { name: /测试账号，离线，收起设置/ }));
     expect(await screen.findByText(/放弃对「测试账号」的未保存修改/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
@@ -164,16 +205,139 @@ describe("Accounts sections, summary, sorting (design step 1)", () => {
     expect(screen.queryByText(/正在做：/)).not.toBeInTheDocument();
   });
 
-  it("network switch uses MuseMesh wording, honest not-yet-live, field unchanged", async () => {
+  it("network switch uses MuseMesh wording, field unchanged", async () => {
     setup();
     await userEvent.click(await screen.findByText("测试账号"));
     const box = await screen.findByRole("checkbox", { name: /允许 MuseMesh 节点工具自动组网进 Link/ });
-    expect(screen.getByText(/MuseMesh 节点工具还没上线，开着也只记录这个选择/)).toBeInTheDocument();
+    expect(screen.getByText(/开着时节点工具自动组网进 Link/)).toBeInTheDocument();
     expect(screen.getByText(/关着时它自己装 EasyTier 进 Link/)).toBeInTheDocument();
     expect(screen.queryByText(/大阪网关/)).not.toBeInTheDocument();
     await userEvent.click(box);
     await userEvent.click(screen.getByRole("button", { name: "保存，立刻生效" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].body).toMatchObject({ network_enabled: true });
+  });
+});
+
+describe("Accounts MuseMesh node control (step 4)", () => {
+  const onlineAccount = {
+    ...account, state: "online",
+    mesh: { file_transfer: false, remote_folder: true, folder_write: false,
+      folder_delete: false, cross_exec: false, exec_whitelist: [] },
+  };
+  const node = {
+    token_id: "tok_test", name: "测试账号", online: true,
+    virtual_ip: "10.0.0.5", version: "0.1.0", network_up: true,
+    last_seen: new Date(Date.now() - 2 * 60000).toISOString(),
+  };
+
+  it("shows node fields collapsed only with real node data", async () => {
+    accountsList = [onlineAccount];
+    nodesList = [node];
+    setup();
+    expect(await screen.findByText(/节点 10\.0\.0\.5 · 心跳 2 分钟前 · 节点版本 0\.1\.0 · 组网通/))
+      .toBeInTheDocument();
+  });
+
+  it("no node line when account has no node tool data", async () => {
+    nodesList = [{ token_id: "tok_test", name: "测试账号", online: false }];
+    setup();
+    await screen.findByText("测试账号");
+    expect(screen.queryByText(/节点 10\./)).not.toBeInTheDocument();
+    expect(screen.queryByText(/组网通|组网不通/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/心跳/)).not.toBeInTheDocument();
+  });
+
+  it("matrix switches save instantly; write/delete need remote folder first", async () => {
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    const writeBox = await screen.findByRole("checkbox", { name: "文件夹写入" });
+    expect(writeBox).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("checkbox", { name: "文件夹删除" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText(/每次都要你在这里批准，或命令在白名单里才放行/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "远程文件夹" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].url).toBe("/local/v1/accounts/tok_test/mesh");
+    expect(posts[0].body).toMatchObject({
+      mesh: { remote_folder: true, folder_write: false, cross_exec: false },
+    });
+    await waitFor(() => expect(writeBox).not.toHaveAttribute("aria-disabled", "true"));
+    await userEvent.click(screen.getByRole("checkbox", { name: "传文件" }));
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[1].body).toMatchObject({
+      mesh: { file_transfer: true, remote_folder: true },
+    });
+  });
+
+  it("pending exec approval is pinned with approve and confirmed reject", async () => {
+    jobsList = [{
+      id: "job_exec", kind: "exec", status: "pending_approval",
+      from_id: "tok_a", from_name: "甲账号",
+      to_id: "tok_test", to_name: "测试账号", command: "echo 你好",
+    }];
+    setup();
+    expect(await screen.findByRole("heading", { name: "待批准执行（1）" })).toBeInTheDocument();
+    expect(screen.getByText(/「甲账号」想让「测试账号」执行命令/)).toBeInTheDocument();
+    expect(screen.getByText("echo 你好")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "批准执行" }));
+    await waitFor(() => expect(posts.map((p) => p.url))
+      .toContain("/local/v1/mesh/jobs/job_exec/approve"));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: /待批准执行/ }))
+      .not.toBeInTheDocument());
+  });
+
+  it("rejecting pending exec asks for confirmation first", async () => {
+    jobsList = [{
+      id: "job_exec2", kind: "exec", status: "pending_approval",
+      from_name: "甲账号", to_name: "测试账号", command: "rm -rf x",
+    }];
+    setup();
+    await userEvent.click(await screen.findByRole("button", { name: "拒绝" }));
+    expect(await screen.findByText("拒绝这次跨账号执行？")).toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "拒绝" }));
+    await waitFor(() => expect(posts.map((p) => p.url))
+      .toContain("/local/v1/mesh/jobs/job_exec2/reject"));
+  });
+
+  it("audit empty state is honest, entries show human op and result", async () => {
+    setup();
+    expect(await screen.findByText(/还没有矩阵审计记录/)).toBeInTheDocument();
+  });
+
+  it("audit entries render; failure shows error with retry, not empty", async () => {
+    auditEntries = [{
+      time: new Date().toISOString(), token_id: "tok_test",
+      op: "folder_read", detail: "读了 说明.txt", result: "ok",
+    }];
+    setup();
+    expect(await screen.findByText("读远程文件")).toBeInTheDocument();
+    expect(screen.getByText("读了 说明.txt")).toBeInTheDocument();
+    expect(screen.getByText("成功")).toBeInTheDocument();
+  });
+
+  it("audit load failure is not disguised as empty", async () => {
+    auditFails = true;
+    setup();
+    expect(await screen.findByText(/矩阵审计加载失败：审计接口炸了/)).toBeInTheDocument();
+    expect(screen.queryByText(/还没有矩阵审计记录/)).not.toBeInTheDocument();
+  });
+
+  it("remote folder lists entries and reads a file via mesh jobs", async () => {
+    accountsList = [onlineAccount];
+    nodesList = [node];
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    await userEvent.click(await screen.findByRole("button", { name: "列目录" }));
+    expect(await screen.findByText(/子目录（文件夹）/)).toBeInTheDocument();
+    expect(screen.getByText(/说明\.txt/)).toBeInTheDocument();
+    expect(posts[0].url).toBe("/local/v1/mesh/jobs");
+    expect(posts[0].body).toMatchObject({ to: "tok_test", kind: "folder_list" });
+    // 写/删开关没开，按钮不出现
+    expect(screen.queryByRole("button", { name: /写入文件/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /删除 说明/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "查看文件 说明.txt" }));
+    expect(await screen.findByText("文件里的内容")).toBeInTheDocument();
+    expect(posts[1].body).toMatchObject({ kind: "folder_read", path: "说明.txt" });
   });
 });

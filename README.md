@@ -31,6 +31,40 @@
   搜索、命令执行都过授权目录硬边界。
 - **原生窗口**：MyGo 壳，双击打开，关窗藏托盘，单实例。
 
+## MuseMesh（多 Muse 矩阵互联）
+
+每个 Muse 的云端电脑装一个节点工具（单文件 `musemesh`，源码
+`cmd/musemesh/`），一条命令部署：托管 EasyTier no-tun 进 Link
+内网、哨兵盯项目真改动、心跳与叙事汇报、加密持有节点身份；
+MuseBridge 做星型总控中枢（邀请/批准/吊销、路由、审批、审计），
+账号页即节点总控页。新账号接入只做三件事：粘贴账号页生成的短
+提示词、在 Muse 自带安全对话框填接入密钥、在 MB 点批准——密钥
+不进提示词、不进聊天。设计定版见
+[docs/cloud-agent-design.md](docs/cloud-agent-design.md)，接入步骤
+见 [ONBOARDING.md](ONBOARDING.md)，节点工具手册见
+[docs/musemesh.md](docs/musemesh.md)。
+
+如实说明成熟度，不夸大：
+
+- **已落地**：节点骨架、加密身份、敲门对接现有邀请/批准接口、
+  本地回环 API（`/status /report /watch /knock`，强制回环）、
+  哨兵/心跳/汇报转发、EasyTier no-tun 托管、MB 侧节点注册表。
+  `onboarded` 只在密钥经 MB 鉴权通过后为真。
+- **已落地并经本地端到端实测，真机/副账号待验**：文件互传（经 MB 中继转发、
+  SHA256 校验、落点限授权目录）、远程文件夹（默认只读、写/删
+  单独授权）、任务下发、跨账号直连执行（逐节点默认关的实验项、
+  每次批准或白名单、全审计）、自动更新（清单+校验+回滚）、
+  吊销/轮换。接口形状以当前版本 `musemesh --help` 与本地 API
+  实际返回为准；全新账号一条命令部署未经真机实测前不承诺。
+- **数据面口径**：控制与审计永远经 MB；文件等数据面当前经 MB
+  中继转发，**P2P 直连未承诺**（云端出网受限、直连成功率以
+  实测为准），打不通经大阪中继兜底。大阪只保留初始节点/中继
+  角色，不再需要公网网关入口。
+- **不用时降级**：手动 EasyTier 组网、连接器汇报、哨兵脚本、
+  分片传文件（见 ONBOARDING 附录）；矩阵能力全无，MB 本体
+  功能不缺。节点工具是随仓库走的标准件（单文件、参数化、
+  不写死本机信息），不是单台 VM 的特调。
+
 ## 下载安装（另一台电脑装这套）
 
 1. 打开 [Releases](https://github.com/ASTACLE/MuseBridge/releases)，
@@ -61,6 +95,9 @@
 ## 架构
 
 - `cmd/musebridge/`：启动编排（读配置 → 起后端 → 开窗口 → 注册托盘）
+- `cmd/musemesh/`：MuseMesh 节点工具（云端单文件，见上节与
+  `docs/musemesh.md`）
+- `internal/musemesh/`：节点工具实现（身份、组网托管、哨兵、本地 API）
 - `cmd/launcher/`：命令执行器（作业对象管进程树，取消/超时杀整棵树）
 - `internal/gateway/`：HTTP 服务、路由、任务汇报闸门、账号/插件本地接口
 - `internal/activity/`：活动流记录与任务持久化
@@ -79,6 +116,8 @@
 - `scripts/`：构建、开发、1MCP 打包与 git 同步脚本
 - `assets/`：logo 等静态资源
 - `docs/`：安装说明（`setup.md`）、git 同步方案（`git-sync.md`）、
+  MuseMesh 设计（`cloud-agent-design.md`）、节点工具手册
+  （`musemesh.md`）、社区查证（`musemesh-research.md`）、
   架构决策记录（`adr/`）；验收截图与过程证据不进仓库
 
 仓库根目录只放说明与配置：`README.md`、`ONBOARDING.md`（给新 Muse
@@ -120,7 +159,11 @@ fallback（如 helper 里经尾网 9444 的备用路）随之失效——EasyTie
 的取舍，不留假入口。换一台机器复用：装 EasyTier 入 Link、
 设监听地址即可，不依赖作者的云端/单机配套。
 
-### agent 侧配套（只有一件可选）
+### agent 侧配套（节点工具优先，哨兵脚本降级）
+
+装了 MuseMesh 节点工具时，哨兵、心跳、汇报、组网都在工具内
+（见上「MuseMesh」一节），下面这件脚本是没装节点工具时的降级件，
+不再单独演进。
 
 **本地进展哨兵 `scripts/mb-sentinel.py`**（单文件、零依赖）。
 

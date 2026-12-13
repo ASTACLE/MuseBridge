@@ -4,6 +4,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
 import { getJson, postJson } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
@@ -14,18 +17,47 @@ import { StatusDot } from "@/components/status-dot";
  * 页首真实汇总，待处理区（有才显示）+ 已接入账号区（在线优先排序），
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
  * 点行展开改权限和工作区，停用/移除按钮直接可见。
- * 虚拟 IP/心跳/矩阵开关等 MuseMesh 真数据通了再点亮，不造假占位。
+ * MuseMesh 增量（第4/6步）：收起态合并节点真数据（虚拟 IP/心跳/
+ * 版本/组网通否，没有节点数据不显示），展开态矩阵开关即时保存、
+ * 远程文件夹浏览，待批准跨账号执行置顶，底部矩阵审计可按节点筛。
  * 添加 = 发邀请：点一下就生成接入提示词并自动复制，不填名字不选目录；
  * 对方敲门自报名字头像设备后，这一行变成待批准（只出现一次），
  * 批准时才选权限（默认只读、执行不勾）与工作区。 */
 
 type Scopes = { search: boolean; read: boolean; write: boolean; exec: boolean };
+/* MuseMesh 矩阵权限（账号 mesh 字段，缺失 = 全关）与节点真数据。
+ * 节点字段只有装了节点工具的账号才有，没有就不显示、不造假。 */
+type MeshPerms = {
+  file_transfer: boolean; remote_folder: boolean;
+  folder_write: boolean; folder_delete: boolean;
+  cross_exec: boolean; exec_whitelist: string[];
+};
+type MeshNode = {
+  token_id: string; name?: string; device?: string;
+  network_enabled?: boolean; online?: boolean; version?: string;
+  virtual_ip?: string; network_up?: boolean; watch_dir?: string;
+  task_id?: string; last_change?: string; changes?: number;
+  last_seen?: string;
+};
+type MeshJob = {
+  id: string; kind: string; from_id?: string; from_name?: string;
+  to_id?: string; to_name?: string; status: string; path?: string;
+  command?: string; title?: string; created_at?: string;
+  result?: string; error?: string;
+};
+type MeshAuditEntry = {
+  time: string; token_id: string; op: string; detail: string; result: string;
+};
+const MESH_OFF: MeshPerms = {
+  file_transfer: false, remote_folder: false, folder_write: false,
+  folder_delete: false, cross_exec: false, exec_whitelist: [],
+};
 type Account = {
   id: string; name: string; scopes: Scopes; roots: string[];
   state: "online" | "offline" | "disabled";
   running_tasks: number; last_activity?: string; current_task?: string;
   avatar_url?: string; device?: string; has_access_key?: boolean;
-  network_enabled?: boolean;
+  network_enabled?: boolean; mesh?: Partial<MeshPerms>;
 };
 type Stage = "waiting_join" | "waiting_approval" | "joining" | "rejected" | "cancelled" | "expired";
 type Pending = {
@@ -118,8 +150,7 @@ function ScopePicker({ scopes, setScopes }: { scopes: Scopes; setScopes: (s: Sco
 }
 
 /* 组网开关：开 = 允许 MuseMesh 节点工具自动组网进 Link；
- * 关 = 它自己装 EasyTier 进 Link。默认关。MuseMesh 还没上线，
- * 开关现在只记录选择，不会自动组网（字段 network_enabled 不变）。 */
+ * 关 = 它自己装 EasyTier 进 Link。默认关（字段 network_enabled 不变）。 */
 function NetworkPicker({ enabled, setEnabled }: { enabled: boolean; setEnabled: (v: boolean) => void }) {
   return (
     <div className="flex flex-col gap-1">
@@ -129,7 +160,7 @@ function NetworkPicker({ enabled, setEnabled }: { enabled: boolean; setEnabled: 
         允许 MuseMesh 节点工具自动组网进 Link
       </label>
       <div className="text-sm text-muted-foreground">
-        默认关。MuseMesh 节点工具还没上线，开着也只记录这个选择、不会自动组网；关着时它自己装 EasyTier 进 Link 敲门。
+        默认关。开着时节点工具自动组网进 Link；关着时它自己装 EasyTier 进 Link 敲门。
       </div>
     </div>
   );
@@ -185,6 +216,359 @@ function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: 
   );
 }
 
+function meshOf(a: Account, override?: MeshPerms): MeshPerms {
+  return override ?? { ...MESH_OFF, ...(a.mesh ?? {}),
+    exec_whitelist: a.mesh?.exec_whitelist ?? [] };
+}
+
+/* 心跳相对时间（不带「活动」后缀，节点行用） */
+function heartbeatAgo(iso: string): string {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (Number.isNaN(s)) return iso;
+  if (s < 90) return "刚刚";
+  if (s < 3600) return `${Math.round(s / 60)} 分钟前`;
+  if (s < 86400) return `${Math.round(s / 3600)} 小时前`;
+  return `${Math.round(s / 86400)} 天前`;
+}
+
+/* 节点收起态一行：只拼后端真给的字段；没有节点工具的账号
+ * （只有 token_id/name/online 等基础字段）返回 null，整行不显示。 */
+function nodeLine(node?: MeshNode): string | null {
+  if (!node) return null;
+  const hasNodeData = !!(node.virtual_ip || node.version || node.last_seen ||
+    node.network_up !== undefined);
+  if (!hasNodeData) return null;
+  const parts: string[] = [];
+  if (node.virtual_ip) parts.push(`节点 ${node.virtual_ip}`);
+  if (node.last_seen) parts.push(`心跳 ${heartbeatAgo(node.last_seen)}`);
+  if (node.version) parts.push(`节点版本 ${node.version}`);
+  if (node.network_up !== undefined) parts.push(node.network_up ? "组网通" : "组网不通");
+  if (node.online === false) parts.push("节点离线");
+  return parts.join(" · ");
+}
+
+type MeshKey = "file_transfer" | "remote_folder" | "folder_write" | "folder_delete" | "cross_exec";
+const MESH_SWITCHES: { key: MeshKey; label: string; desc: string; needsFolder?: boolean }[] = [
+  { key: "file_transfer", label: "传文件", desc: "允许它和其他账号之间传文件" },
+  { key: "remote_folder", label: "远程文件夹", desc: "允许浏览它那台机器上的文件夹（只读起步）" },
+  { key: "folder_write", label: "文件夹写入", desc: "允许往它的远程文件夹里写文件", needsFolder: true },
+  { key: "folder_delete", label: "文件夹删除", desc: "允许删它远程文件夹里的文件，删前二次确认", needsFolder: true },
+  { key: "cross_exec", label: "跨账号执行（实验）", desc: "默认关。开着也每次都要你在这里批准，或命令在白名单里才放行" },
+];
+
+/* 矩阵开关区：改动即时 POST mesh 接口（和工具页开关一个路数），
+ * 不混进下面「保存，立刻生效」的整行编辑；失败由父级回滚+toast。 */
+function MeshPicker({ mesh, busy, onToggle }: {
+  mesh: MeshPerms; busy: boolean; onToggle: (key: MeshKey, value: boolean) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-sm font-medium">矩阵权限（MuseMesh，改动立刻生效）</label>
+      {MESH_SWITCHES.map((s) => {
+        const disabled = busy || (!!s.needsFolder && !mesh.remote_folder);
+        return (
+          <div key={s.key} className="flex flex-col gap-1">
+            <label className={`flex min-h-11 items-center gap-2 text-sm ${disabled ? "text-muted-foreground" : "cursor-pointer"}`}>
+              <Checkbox checked={mesh[s.key]} disabled={disabled}
+                aria-label={s.label}
+                onCheckedChange={(z) => onToggle(s.key, z === true)} />
+              {s.label}
+              {s.key === "cross_exec" && mesh.exec_whitelist.length > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  白名单已有 {mesh.exec_whitelist.length} 条
+                </span>
+              )}
+            </label>
+            <div className="text-sm text-muted-foreground">
+              {s.desc}
+              {s.needsFolder && !mesh.remote_folder ? "（先开远程文件夹才能开这个）" : ""}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+type FolderEntry = { name: string; dir: boolean; size?: number; mod?: string };
+
+function fmtSize(n?: number): string {
+  if (n === undefined || n === null) return "";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function joinPath(base: string, name: string): string {
+  if (!base) return name;
+  const sep = base.includes("\\") ? "\\" : "/";
+  return base.endsWith(sep) ? base + name : base + sep + name;
+}
+
+/* 远程文件夹浏览：POST mesh job 后轮询 jobs 查结果。
+ * result 是 JSON 字符串（列目录含 entries，读文件含 content）。 */
+function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) {
+  const confirm = useConfirm();
+  const [path, setPath] = useState("");
+  const [entries, setEntries] = useState<FolderEntry[] | null>(null);
+  const [listedPath, setListedPath] = useState("");
+  const [content, setContent] = useState<{ path: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ path: string; text: string } | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const runJob = async (kind: string, jobPath: string,
+    extra: Record<string, unknown> = {}): Promise<MeshJob> => {
+    const r = await postJson<{ job: MeshJob }>("/local/v1/mesh/jobs",
+      { to: account.id, kind, path: jobPath, ...extra });
+    let job = r.job;
+    // 轮询 jobs 查这条 job 的结果，直到终态或超时（约 30 秒）
+    for (let i = 0; i < 50; i++) {
+      const d = await getJson<{ jobs?: MeshJob[] }>("/local/v1/mesh/jobs");
+      const found = (d.jobs ?? []).find((j) => j.id === job.id);
+      if (found) job = found;
+      if (["done", "failed", "rejected"].includes(job.status)) return job;
+      if (job.status === "pending_approval") {
+        throw new Error("这条操作在等批准，批准后重新点一次");
+      }
+      await new Promise((res) => setTimeout(res, 600));
+    }
+    throw new Error("等了 30 秒还没结果，节点可能忙或离线，稍后重试");
+  };
+
+  const parseResult = (job: MeshJob): Record<string, unknown> => {
+    if (job.status !== "done") {
+      throw new Error(job.error || `操作没成功（状态 ${job.status}）`);
+    }
+    try { return JSON.parse(job.result ?? "{}") as Record<string, unknown>; }
+    catch { return {}; }
+  };
+
+  const list = async (p: string) => {
+    setBusy("list"); setError("");
+    try {
+      const out = parseResult(await runJob("folder_list", p));
+      setEntries(Array.isArray(out.entries) ? out.entries as FolderEntry[] : []);
+      setListedPath(p); setPath(p);
+    } catch (e) { setError((e as Error).message); }
+    setBusy("");
+  };
+
+  const read = async (p: string) => {
+    setBusy(p); setError("");
+    try {
+      const out = parseResult(await runJob("folder_read", p));
+      setContent({ path: p, text: String(out.content ?? "") });
+    } catch (e) { setError((e as Error).message); }
+    setBusy("");
+  };
+
+  const write = async () => {
+    if (!editing) return;
+    setBusy("write"); setError("");
+    try {
+      parseResult(await runJob("folder_write", editing.path, { content: editing.text }));
+      toast.success(`已写入 ${editing.path}`);
+      setEditing(null);
+      await list(listedPath);
+    } catch (e) { setError((e as Error).message); }
+    setBusy("");
+  };
+
+  const remove = async (p: string) => {
+    if (!(await confirm({
+      key: "mesh-folder-delete", title: `删除远程文件「${p}」？`,
+      description: `这是 ${account.name} 那台机器上的文件，删掉不能恢复。`,
+      confirmLabel: "删除", destructive: true,
+    }))) return;
+    setBusy(p); setError("");
+    try {
+      parseResult(await runJob("folder_delete", p, { confirm: true }));
+      toast.success(`已删除 ${p}`);
+      if (content?.path === p) setContent(null);
+      await list(listedPath);
+    } catch (e) { setError((e as Error).message); }
+    setBusy("");
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-sm font-medium">远程文件夹（{account.name} 那台机器）</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 flex-1 basis-48">
+          <Input value={path} aria-label="远程文件夹路径"
+            placeholder="路径，留空看默认目录"
+            onChange={(e) => setPath(e.target.value)} />
+        </div>
+        <Button size="sm" variant="outline" disabled={!!busy}
+          onClick={() => list(path.trim())}>
+          {busy === "list" ? "列目录中…" : "列目录"}
+        </Button>
+      </div>
+      {error && (
+        <div role="alert" className="rounded-xl border border-bad/40 bg-bad-bg px-4 py-3 text-sm break-words text-bad-foreground">
+          远程文件夹操作失败：{error}
+        </div>
+      )}
+      {entries !== null && (
+        entries.length === 0 ? (
+          <div className="text-sm text-muted-foreground">
+            {listedPath ? `「${listedPath}」` : "这个目录"}是空的，没有文件
+          </div>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {entries.map((en) => {
+              const full = joinPath(listedPath, en.name);
+              return (
+                <div key={full} className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 basis-40 text-sm break-all">
+                    {en.name}{en.dir ? "（文件夹）" : ""}
+                    {!en.dir && en.size !== undefined && (
+                      <span className="text-xs text-muted-foreground"> · {fmtSize(en.size)}</span>
+                    )}
+                    {en.mod && <span className="text-xs text-muted-foreground"> · {en.mod}</span>}
+                  </span>
+                  {en.dir ? (
+                    <Button size="sm" variant="outline" disabled={!!busy}
+                      aria-label={`打开文件夹 ${en.name}`} onClick={() => list(full)}>打开</Button>
+                  ) : (
+                    <Button size="sm" variant="outline" disabled={!!busy}
+                      aria-label={`查看文件 ${en.name}`} onClick={() => read(full)}>
+                      {busy === full ? "读取中…" : "查看"}
+                    </Button>
+                  )}
+                  {!en.dir && mesh.folder_write && (
+                    <Button size="sm" variant="outline" disabled={!!busy}
+                      aria-label={`写入文件 ${en.name}`}
+                      onClick={() => setEditing({
+                        path: full,
+                        text: content?.path === full ? content.text : "",
+                      })}>写入</Button>
+                  )}
+                  {mesh.folder_delete && (
+                    <Button size="sm" variant="destructive-outline" disabled={!!busy}
+                      aria-label={`删除 ${en.name}`} onClick={() => remove(full)}>删除</Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )
+      )}
+      {editing && (
+        <div className="flex flex-col gap-2">
+          <label className="text-sm font-medium break-all">写入 {editing.path}</label>
+          <textarea value={editing.text} aria-label="要写入的内容" rows={6}
+            className="w-full rounded-xl border border-input bg-transparent px-4 py-3 text-sm shadow-sm"
+            onChange={(e) => setEditing({ ...editing, text: e.target.value })} />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy === "write"} onClick={write}>
+              {busy === "write" ? "写入中…" : "保存写入"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>取消</Button>
+          </div>
+        </div>
+      )}
+      {content && (
+        <div className="flex flex-col gap-2">
+          <label className="text-sm font-medium break-all">{content.path}</label>
+          <pre className="max-h-64 overflow-auto rounded-lg bg-muted p-3 text-xs break-words whitespace-pre-wrap">
+            {content.text.length > 4000
+              ? `${content.text.slice(0, 4000)}\n…（内容太长，只显示前 4000 字）`
+              : content.text || "（空文件）"}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const MESH_OP_LABEL: Record<string, string> = {
+  file_transfer: "传文件", folder_list: "列远程目录", folder_read: "读远程文件",
+  folder_write: "写远程文件", folder_delete: "删远程文件", exec: "跨账号执行",
+  task: "派任务", mesh_approve: "批准执行", mesh_reject: "拒绝执行",
+  approve: "批准执行", reject: "拒绝执行",
+  node_online: "节点上线", node_offline: "节点离线", node_register: "节点注册",
+  read: "读文件", write: "写文件", report: "汇报进度",
+  token_disable: "停用账号", token_enable: "启用账号", token_revoke: "移除账号",
+};
+const MESH_RESULT_LABEL: Record<string, string> = {
+  ok: "成功", done: "成功", failed: "失败", refused: "已拒绝",
+  rejected: "已拒绝", unauthorized: "未授权", blocked: "已拦截",
+};
+
+function fmtTime(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
+
+/* 审计区：mesh audit 真记录，可按节点筛选。接口失败显示错误+重试，
+ * 不伪装成没有记录；真没有就如实说没有。 */
+function MeshAudit({ accounts, refreshKey }: { accounts: Account[]; refreshKey: number }) {
+  const [filter, setFilter] = useState("all");
+  const auditLoad = useLoad(
+    () => getJson<{ entries?: MeshAuditEntry[] }>(
+      filter === "all" ? "/local/v1/mesh/audit"
+        : `/local/v1/mesh/audit?token_id=${encodeURIComponent(filter)}`,
+    ).then((d) => [...(d.entries ?? [])].reverse().slice(0, 50)),
+    { pollMs: 10000 },
+  );
+  const { reload } = auditLoad;
+  useEffect(() => { reload(); }, [filter, refreshKey, reload]);
+  const nameOf = (id: string) => accounts.find((a) => a.id === id)?.name ?? id;
+  const entries = auditLoad.data;
+  return (
+    <section aria-label="矩阵审计" className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold">矩阵审计</h2>
+        <Select value={filter} onValueChange={(v) => setFilter(v ?? "all")}>
+          <SelectTrigger className="w-40 max-w-full" aria-label="按节点筛选审计">
+            <SelectValue>
+              {(value: string | null) =>
+                !value || value === "all" ? "全部节点" : nameOf(value)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部节点</SelectItem>
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {auditLoad.status === "stale" && (
+        <StaleBanner error={auditLoad.error} onRetry={reload} />
+      )}
+      {auditLoad.status === "loading" ? (
+        <div className="text-sm text-muted-foreground">正在加载审计记录…</div>
+      ) : entries === null ? (
+        <LoadError title="矩阵审计" error={auditLoad.error} onRetry={reload} />
+      ) : entries.length === 0 ? (
+        <div className="rounded-xl border px-4 py-3 text-sm text-muted-foreground">
+          {filter === "all"
+            ? "还没有矩阵审计记录，传文件、远程文件夹、跨账号执行发生后会记在这里"
+            : `「${nameOf(filter)}」还没有矩阵审计记录`}
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-xl border">
+          {entries.map((e, i) => (
+            <div key={`${e.time}-${i}`}
+              className="flex flex-wrap items-baseline gap-2 border-b px-4 py-3 text-sm last:border-b-0">
+              <span className="shrink-0 text-xs text-muted-foreground">{fmtTime(e.time)}</span>
+              <span className="shrink-0 font-medium">{nameOf(e.token_id)}</span>
+              <span className="shrink-0">{MESH_OP_LABEL[e.op] ?? e.op}</span>
+              <span className="min-w-0 flex-1 basis-40 break-words text-muted-foreground">{e.detail}</span>
+              <Badge variant={["ok", "done"].includes(e.result) ? "outline" : "warn"}>
+                {MESH_RESULT_LABEL[e.result] ?? e.result}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 const STAGE_ORDER: Record<Stage, number> = {
   waiting_approval: 0, joining: 1, waiting_join: 2, rejected: 3, expired: 4, cancelled: 5,
 };
@@ -201,6 +585,21 @@ export default function Accounts() {
     () => getJson<{ accounts?: Account[]; pending?: Pending[]; workspace?: string }>("/local/v1/accounts"),
     { pollMs: 2500 },
   );
+  /* MuseMesh 节点真数据与待批准执行：节点接口读不到时只是不显示
+   * 节点字段（账号列表照常），待批准执行读不到要明说，不能装没有。 */
+  const nodesLoad = useLoad(
+    () => getJson<{ nodes?: MeshNode[] }>("/local/v1/nodes")
+      .then((d) => d.nodes ?? []),
+    { pollMs: 5000 },
+  );
+  const jobsLoad = useLoad(
+    () => getJson<{ jobs?: MeshJob[] }>("/local/v1/mesh/jobs")
+      .then((d) => d.jobs ?? []),
+    { pollMs: 2500 },
+  );
+  const nodeById = new Map((nodesLoad.data ?? []).map((n) => [n.token_id, n]));
+  const pendingExec = (jobsLoad.data ?? []).filter(
+    (j) => j.status === "pending_approval" && j.kind === "exec");
   const accounts = accountsLoad.data ? (accountsLoad.data.accounts ?? []) : null;
   const pending = [...(accountsLoad.data?.pending ?? [])].sort(
     (a, b) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage]);
@@ -221,6 +620,11 @@ export default function Accounts() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string; network: boolean } | null>(null);
   const [approve, setApprove] = useState<{ scopes: Scopes; roots: string | null; network: boolean }>({ scopes: READ_ONLY, roots: null, network: false });
+  /* 矩阵开关即时保存的乐观覆盖：账号轮询把真值带回来后与覆盖一致；
+   * 失败立刻回滚到保存前的值并 toast，不假装已保存。 */
+  const [meshOverride, setMeshOverride] = useState<Record<string, MeshPerms>>({});
+  const [meshBusy, setMeshBusy] = useState<string | null>(null);
+  const [auditKey, setAuditKey] = useState(0);
 
   const { reload: reloadAccounts } = accountsLoad;
   const load = useCallback(() => reloadAccounts(), [reloadAccounts]);
@@ -294,6 +698,43 @@ export default function Accounts() {
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
+  };
+
+  const toggleMesh = async (a: Account, key: MeshKey, value: boolean) => {
+    const prev = meshOf(a, meshOverride[a.id]);
+    const next: MeshPerms = { ...prev, [key]: value };
+    // 关远程文件夹时写入/删除一并关，不留悬空权限
+    if (key === "remote_folder" && !value) {
+      next.folder_write = false; next.folder_delete = false;
+    }
+    const label = MESH_SWITCHES.find((s) => s.key === key)?.label ?? key;
+    setMeshOverride((o) => ({ ...o, [a.id]: next }));
+    setMeshBusy(a.id);
+    try {
+      await postJson(`/local/v1/accounts/${a.id}/mesh`, { mesh: next });
+      toast.success(`「${a.name}」${label}已${value ? "开" : "关"}，立刻生效`);
+      load(); setAuditKey((k) => k + 1);
+    } catch (e) {
+      setMeshOverride((o) => ({ ...o, [a.id]: prev }));
+      toast.error(`矩阵权限保存失败，已恢复原样：${(e as Error).message}`);
+    }
+    setMeshBusy(null);
+  };
+
+  const decideExec = async (j: MeshJob, ok: boolean) => {
+    if (!ok && !(await confirm({
+      key: "reject-mesh-exec", title: "拒绝这次跨账号执行？",
+      description: `「${j.from_name || j.from_id}」想让「${j.to_name || j.to_id}」执行：${j.command || j.title || ""}。拒绝后这条命令不会跑。`,
+      confirmLabel: "拒绝", destructive: true,
+    }))) return;
+    try {
+      await postJson(`/local/v1/mesh/jobs/${j.id}/${ok ? "approve" : "reject"}`);
+      toast.success(ok ? "已批准，命令开始执行" : "已拒绝，这条命令不会跑");
+      jobsLoad.reload(); setAuditKey((k) => k + 1);
+    } catch (e) {
+      toast.error(`操作失败：${(e as Error).message}`);
+      jobsLoad.reload();
+    }
   };
 
   const toggleDisabled = async (a: Account) => {
@@ -370,6 +811,37 @@ export default function Accounts() {
 
       {accountsLoad.status === "stale" && (
         <StaleBanner error={accountsLoad.error} onRetry={load} />
+      )}
+
+      {/* 待批准执行置顶：跨账号命令没批准绝不跑，批准入口最先看到 */}
+      {accounts !== null && jobsLoad.status === "error" && (
+        <LoadError title="待批准执行" error={jobsLoad.error}
+          onRetry={() => jobsLoad.reload()} />
+      )}
+      {accounts !== null && pendingExec.length > 0 && (
+        <section aria-label="待批准执行" className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">待批准执行（{pendingExec.length}）</h2>
+          <div className="overflow-hidden rounded-xl border">
+            {pendingExec.map((j) => (
+              <div key={j.id} className="border-b border-warn/40 bg-warn-bg px-4 py-3 last:border-b-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="warn">待批准</Badge>
+                  <span className="min-w-0 flex-1 basis-48 text-sm break-words">
+                    {`「${j.from_name || j.from_id || "未知账号"}」想让「${j.to_name || j.to_id || "未知账号"}」执行命令${j.title ? `（${j.title}）` : ""}`}
+                  </span>
+                </div>
+                <pre className="mt-2 overflow-auto rounded-lg bg-muted p-3 text-xs break-all whitespace-pre-wrap">
+                  {j.command || "（后端没给命令原文）"}
+                </pre>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" onClick={() => decideExec(j, true)}>批准执行</Button>
+                  <Button size="sm" variant="destructive-outline"
+                    onClick={() => decideExec(j, false)}>拒绝</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
       {accountsLoad.status === "loading" ? <LoadSkeleton className="h-32" />
         : accounts === null ? (
@@ -526,6 +998,11 @@ export default function Accounts() {
                         {a.device && <span className="shrink-0 text-xs">设备 {a.device}</span>}
                       </div>
                     )}
+                    {nodeLine(nodeById.get(a.id)) && (
+                      <div className="text-sm break-words text-muted-foreground">
+                        {nodeLine(nodeById.get(a.id))}
+                      </div>
+                    )}
                   </div>
                   </button>
                   {a.has_access_key && (
@@ -551,6 +1028,19 @@ export default function Accounts() {
                     </div>
                     <NetworkPicker enabled={edit.network}
                       setEnabled={(v) => setEdit({ ...edit, network: v })} />
+                    <MeshPicker mesh={meshOf(a, meshOverride[a.id])}
+                      busy={meshBusy === a.id}
+                      onToggle={(key, value) => toggleMesh(a, key, value)} />
+                    {meshOf(a, meshOverride[a.id]).remote_folder && (
+                      nodeById.get(a.id)?.online ? (
+                        <RemoteFolder account={a}
+                          mesh={meshOf(a, meshOverride[a.id])} />
+                      ) : (
+                        <div className="text-sm text-muted-foreground">
+                          远程文件夹已开，但这个节点现在不在线，等它上线后这里能浏览它的文件夹。
+                        </div>
+                      )
+                    )}
                     <WorkspacePicker roots={edit.roots} setRoots={(r) => setEdit({ ...edit, roots: r })} />
                     <div className="text-sm text-muted-foreground">
                       保存后：{permText(edit.scopes,
@@ -579,6 +1069,10 @@ export default function Accounts() {
           </div>
         </section>
         </>
+      )}
+
+      {accounts !== null && (
+        <MeshAudit accounts={accounts} refreshKey={auditKey} />
       )}
     </div>
   );
