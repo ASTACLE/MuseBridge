@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { silenceState, TASK_STATUS_DOT, TASK_STATUS_LABEL } from "./task-status";
+import { lastActionText, silenceState, stallFeedbackText, TASK_STATUS_DOT, TASK_STATUS_LABEL } from "./task-status";
 import type { TaskInfo } from "./api";
 
 const base = {
@@ -38,5 +38,22 @@ describe("vocabulary + pulse （批5)", () => {
     expect(TASK_STATUS_DOT.running).toContain("animate-pulse");
     for (const st of ["waiting", "paused", "done", "stopped", "stalled", "closeable"] as const)
       expect(TASK_STATUS_DOT[st]).not.toContain("animate-pulse");
+  });
+});
+
+describe("last action + feedback wording (review minors)", () => {
+  it("lastAction picks the newer of heartbeat detail vs doing", () => {
+    const older = { ...base, doing: "新汇报", last_report_at: "2026-12-13T10:05:00Z",
+      heartbeat_detail: "本地改了 2 个文件", last_heartbeat_at: "2026-12-13T10:01:00Z" };
+    expect(lastActionText(older)).toBe("新汇报");
+    const newer = { ...older, last_heartbeat_at: "2026-12-13T10:06:00Z" };
+    expect(lastActionText(newer)).toBe("本地改了 2 个文件");
+    expect(lastActionText({ ...base, doing: "只有汇报" })).toBe("只有汇报");
+    expect(lastActionText(base)).toBe("（还没汇报）");
+  });
+  it("feedback count 0 never reads as 已反馈 0 次", () => {
+    expect(stallFeedbackText(0)).not.toContain("0 次");
+    expect(stallFeedbackText(undefined)).not.toContain("0 次");
+    expect(stallFeedbackText(3)).toBe("已向 Muse 反馈 3 次");
   });
 });

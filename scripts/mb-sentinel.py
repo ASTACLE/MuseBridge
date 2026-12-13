@@ -10,9 +10,11 @@
 
 一条命令启动（报完计划、拿到 task_id 后）：
   MB_TOKEN=<接入密钥> python3 mb-sentinel.py \
-      --dir <项目目录> --mb http://10.0.0.1:18080 --task t-123
+      --dir <项目目录> --mb <MB网关地址> --task t-123
 令牌只走环境变量 MB_TOKEN 或 --token-file，不写死在脚本里，
-不进命令行参数（避免进进程列表）。--mb 是 MB 网关地址。
+不进命令行参数（避免进进程列表）。--mb 是 MB 网关地址
+（或环境变量 MB_URL），没有写死默认值：不填直接报错，
+示例地址只写在 README/ONBOARDING 文档里。
 
 不用会怎样（降级）：MB 内置三态判定照常工作——静默 1 分钟弱提示、
 3 分钟正式反馈计数；只是本地长活期间可能被误判静默。哨兵是
@@ -81,7 +83,7 @@ def report(mb, token, task, files, root, dry_run):
             return json.loads(r.read().decode())
     except Exception as e:
         print(f"sentinel: heartbeat failed: {e}", file=sys.stderr)
-        return {}
+        return None  # failure: caller must keep the baseline and retry
 
 
 def parent_alive(pid):
@@ -97,8 +99,8 @@ def parent_alive(pid):
 def main():
     ap = argparse.ArgumentParser(description="MuseBridge 本地进展哨兵")
     ap.add_argument("--dir", default=os.getcwd(), help="项目目录")
-    ap.add_argument("--mb", default=os.environ.get("MB_URL", "http://10.0.0.1:18080"),
-                    help="MuseBridge 网关地址（或环境变量 MB_URL）")
+    ap.add_argument("--mb", default=os.environ.get("MB_URL", ""),
+                    help="MuseBridge 网关地址（或环境变量 MB_URL），必填无默认")
     ap.add_argument("--task", required=True, help="任务编号（报计划时 MB 发的）")
     ap.add_argument("--token-file", default="", help="令牌文件（默认读环境变量 MB_TOKEN）")
     ap.add_argument("--interval", type=float, default=20)
@@ -108,6 +110,8 @@ def main():
     ap.add_argument("--state", default="", help="--once 的基线状态文件")
     ap.add_argument("--dry-run", action="store_true", help="只打印将要报的内容，不发请求")
     a = ap.parse_args()
+    if not a.mb:
+        ap.error("缺 MB 网关地址：填 --mb <地址> 或设环境变量 MB_URL（脚本不写死作者地址，示例见 README）")
     root = os.path.abspath(a.dir)
     token = os.environ.get("MB_TOKEN", "")
     if a.token_file:
@@ -121,12 +125,15 @@ def main():
         if a.state and os.path.exists(a.state):
             old = json.load(open(a.state))
         changed = diff(old, new) if old else []
-        if a.state:
-            json.dump(new, open(a.state, "w"))
         if changed:
-            report(a.mb, token, a.task, changed, root, a.dry_run)
+            # 上报失败不推进基线：状态文件保持旧基线，下轮重试同一批改动，
+            # 不能把没送达的进展当已报（否则 MB 永远看不见这次改动）。
+            if report(a.mb, token, a.task, changed, root, a.dry_run) is None:
+                return 1
         else:
             print(json.dumps({"changed": 0}, ensure_ascii=False))
+        if a.state:
+            json.dump(new, open(a.state, "w"))
         return 0
     pidfile = os.path.join(tempfile.gettempdir(), f"mb-sentinel-{a.task}.pid")
     try:
@@ -147,6 +154,8 @@ def main():
             changed = diff(base, new)
             if changed:
                 res = report(a.mb, token, a.task, changed, root, a.dry_run)
+                if res is None:
+                    continue  # 上报失败保留基线，下一轮重试同一批改动
                 base = new
                 if res.get("task_status") in ("done", "stopped"):
                     print("sentinel: 任务已结束，自动停")

@@ -10,6 +10,11 @@ const buttonVariants = cva(
         default: "bg-primary text-primary-foreground shadow-sm hover:bg-primary/90",
         destructive:
           "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+        // Entry button that only opens a confirm: outline light-red.
+        // Solid destructive is reserved for the confirm dialog's
+        // final button (check:design enforces).
+        "destructive-outline":
+          "border border-bad/40 bg-bad-bg text-bad-foreground shadow-sm hover:bg-bad-bg/70",
         outline:
           "border bg-background shadow-sm hover:bg-accent hover:text-accent-foreground",
         secondary: "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80",

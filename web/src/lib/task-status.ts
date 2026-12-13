@@ -48,3 +48,23 @@ export function silentWord(sec: number): string {
   if (sec < 60) return `${sec} 秒`;
   return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
 }
+
+/* Last action shown in the silence banner: whichever is NEWER —
+ * the local-work heartbeat detail or the last report's doing.
+ * Preferring heartbeat unconditionally showed a stale local edit
+ * as the "last action" long after a fresher report (review). */
+export function lastActionText(task: TaskInfo): string {
+  const hbAt = task.last_heartbeat_at ? new Date(task.last_heartbeat_at).getTime() : 0;
+  const reportAt = new Date(task.last_report_at).getTime() || 0;
+  if (task.heartbeat_detail && hbAt >= reportAt) return task.heartbeat_detail;
+  return task.doing || task.heartbeat_detail || "（还没汇报）";
+}
+
+/* Feedback counter wording: at 0 the first feedback is queued /
+ * about to be delivered — "已反馈 0 次" reads as already sent
+ * zero times, which is nonsense (review). Only claim a count
+ * once at least one feedback really went out. */
+export function stallFeedbackText(count: number | undefined): string {
+  const n = count ?? 0;
+  return n > 0 ? `已向 Muse 反馈 ${n} 次` : "正在向 Muse 反馈";
+}

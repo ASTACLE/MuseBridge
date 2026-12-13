@@ -377,7 +377,7 @@ export default function Accounts() {
                 <div key={p.id} className="border-b border-warn/40 bg-warn-bg last:border-b-0">
                   <div className="flex flex-wrap items-center gap-3 px-4 py-3">
                     <Avatar name={displayName} url={p.avatar_url} />
-                    <div className="min-w-48 flex-1">
+                    <div className="min-w-0 flex-1 basis-48">
                       <div className="flex flex-wrap items-center gap-2 font-medium">
                         {displayName}
                         <Badge variant="warn">待批准</Badge>
@@ -391,7 +391,7 @@ export default function Accounts() {
                       setApprove({ scopes: READ_ONLY, roots: null, network: false });
                       setOpenId(open ? null : p.id);
                     }}>查看并批准</Button>
-                    <Button size="sm" variant="destructive" onClick={async () => {
+                    <Button size="sm" variant="destructive-outline" onClick={async () => {
                       if (await confirm({ key: "reject-pairing", title: `拒绝「${displayName}」接入？`, description: "拒绝后不会建账号，对方这次敲门作废；想再接入需要重新发邀请。", confirmLabel: "拒绝", destructive: true })) decide(p, false);
                     }}>拒绝</Button>
                   </div>
@@ -422,7 +422,7 @@ export default function Accounts() {
               return (
                 <div key={p.id} className="flex flex-wrap items-center gap-3 border-b border-dashed px-4 py-3 last:border-b-0">
                   <Avatar name={p.stage === "joining" ? displayName : "？"} url={p.avatar_url} dim />
-                  <div className="min-w-48 flex-1">
+                  <div className="min-w-0 flex-1 basis-48">
                     <div className="font-medium">
                       {p.stage === "joining" ? displayName : "等待加入"}
                     </div>
@@ -444,7 +444,7 @@ export default function Accounts() {
             return (
               <div key={p.id} className="flex flex-wrap items-center gap-3 border-b px-4 py-3 opacity-80 last:border-b-0">
                 <Avatar name={displayName} url={p.avatar_url} dim />
-                <div className="min-w-48 flex-1">
+                <div className="min-w-0 flex-1 basis-48">
                   <div className="font-medium">{p.reported_name || "未加入的邀请"}</div>
                   <div className="text-sm text-muted-foreground">{TERMINAL_TEXT[p.stage]}</div>
                 </div>
@@ -492,7 +492,7 @@ export default function Accounts() {
                   </div>
                   </button>
                   {a.has_access_key && (
-                    <span className="flex shrink-0 flex-col items-end gap-1">
+                    <span className="flex w-full shrink-0 flex-col items-start gap-1 pl-12 sm:w-auto sm:items-end sm:pl-0">
                       <Button size="sm" variant="outline" title="复制后粘贴到 Muse 弹出的连接卡里；复制只走剪贴板，不显示明文" onClick={() => copyAccessKey(a)}>
                         复制接入密钥
                       </Button>
@@ -531,7 +531,7 @@ export default function Accounts() {
                       <Button size="sm" variant="outline" onClick={() => copyAccessKey(a, true)}>
                         重置接入密钥
                       </Button>
-                      <Button size="sm" variant="destructive" onClick={() => removeAccount(a)}>
+                      <Button size="sm" variant="destructive-outline" onClick={() => removeAccount(a)}>
                         移除这个账号
                       </Button>
                     </div>

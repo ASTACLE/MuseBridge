@@ -132,7 +132,10 @@ fallback（如 helper 里经尾网 9444 的备用路）随之失效——EasyTie
 - 一条命令启动（报完计划拿到 task_id 后）：
   `MB_TOKEN=<接入密钥> python3 scripts/mb-sentinel.py --dir <项目目录> --mb http://10.0.0.1:18080 --task t-123`
   令牌只走环境变量 `MB_TOKEN` 或 `--token-file`，不写死、不进
-  命令行参数。任务结束/父进程退出/超时自动停，单实例。
+  命令行参数。`--mb` 也可改设环境变量 `MB_URL`；脚本没有写死
+  的默认地址（上面只是示例），不填直接报错提示填 `--mb`。
+  任务结束/父进程退出/超时自动停，单实例。上报失败时保留
+  基线、下一轮重试同一批改动，不会把没送达的进展当已报。
 - 不用会怎样：三态判定照常，只是本地长活期间可能先弱提示、
   3 分钟后正式反馈一次；agent 下次汇报即清零。哨兵只减少误报。
 - 安全边界：只读路径+修改时间，不读文件内容；只向 `--mb` 地址
@@ -149,6 +152,15 @@ MB 内置巡检只能判定与排队反馈，**做不到**查云端会话真状�
 停滞任务就停在「已停滞」等人工处理，不会假装在跑。作者自己
 云电脑上的定时巡检只是这件可选组件的一种调度方式，不是
 产品机制的一部分。
+
+- 依赖：agent 侧一个能调 MB 网关的 mb helper（支持
+  `watchdog/tasks`、`watchdog/claim` 两个 op，stdout 打印一个
+  `{"status":…,"result":…}` JSON）。helper 不随仓库分发、装在哪
+  由部署者决定，所以脚本不写死任何机器的路径，必须显式指：
+  `MB_HELPER=/path/to/mb.py python3 scripts/stall-watchdog.py`
+  或 `python3 scripts/stall-watchdog.py --mb-helper /path/to/mb.py`。
+  不填直接报错退出，不会去猜作者机器上的位置。退出码：0 无停滞、
+  2 领到恢复任务（stdout 有 JSON 上下文包）、1 MB 连不上。
 
 
 ## 安全

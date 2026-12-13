@@ -127,25 +127,52 @@ function contrast(a, b) {
 const css = readFileSync(join(src, "index.css"), "utf8");
 const CONTRAST_PAIRS = [
   ["foreground", "background"], ["foreground", "card"],
+  ["foreground", "muted"], ["foreground", "secondary"],
+  ["foreground", "accent"], ["foreground", "sidebar"],
+  ["foreground", "popover"], ["foreground", "ok-bg"],
+  ["foreground", "warn-bg"], ["foreground", "bad-bg"],
   ["card-foreground", "card"], ["popover-foreground", "popover"],
   ["muted-foreground", "background"], ["muted-foreground", "card"],
   ["muted-foreground", "muted"], ["muted-foreground", "sidebar"],
+  ["muted-foreground", "popover"], ["muted-foreground", "secondary"],
+  ["muted-foreground", "accent"], ["muted-foreground", "warn-bg"],
+  ["muted-foreground", "bad-bg"],
   ["primary-foreground", "primary"], ["primary", "background"],
-  ["primary", "card"],
+  ["primary", "card"], ["primary", "muted"], ["primary", "secondary"],
+  ["primary", "accent"], ["primary", "sidebar"], ["primary", "popover"],
+  ["primary", "sidebar-accent"],
   ["destructive-foreground", "destructive"], ["destructive", "card"],
+  ["destructive", "background"], ["destructive", "popover"],
   ["secondary-foreground", "secondary"],
-  ["accent-foreground", "accent"],
+  ["secondary-foreground", "background"], ["secondary-foreground", "card"],
+  ["accent-foreground", "accent"], ["accent-foreground", "background"],
   ["sidebar-foreground", "sidebar"],
+  ["sidebar-foreground", "sidebar-accent"],
   ["sidebar-primary-foreground", "sidebar-primary"],
   ["sidebar-accent-foreground", "sidebar-accent"],
+  ["sidebar-accent-foreground", "sidebar"],
   ["ok-foreground", "ok-bg"], ["ok-foreground", "card"],
-  ["ok-foreground", "background"],
+  ["ok-foreground", "background"], ["ok-foreground", "muted"],
   ["warn-foreground", "warn-bg"], ["warn-foreground", "card"],
-  ["warn-foreground", "background"],
+  ["warn-foreground", "background"], ["warn-foreground", "muted"],
   ["bad-foreground", "bad-bg"], ["bad-foreground", "card"],
-  ["bad-foreground", "background"],
+  ["bad-foreground", "background"], ["bad-foreground", "muted"],
+  ["bad-foreground", "secondary"],
   ["terminal-fg", "terminal-bg"],
   ["window-close-foreground", "window-close"],
+  // Avatar initials (text-base semibold = normal text, 4.5) on tiles.
+  ["primary-foreground", "tile-1"], ["primary-foreground", "tile-2"],
+  ["primary-foreground", "tile-3"], ["primary-foreground", "tile-4"],
+  ["primary-foreground", "tile-5"], ["primary-foreground", "tile-6"],
+];
+// Non-text (WCAG 1.4.11, 3:1): status dots, focus ring, solid
+// status borders on the surfaces they actually sit on. Listed
+// separately so the 4.5 text claim stays honest.
+const CONTRAST_ICON_PAIRS = [
+  ["ok", "card"], ["ok", "background"], ["ok", "secondary"],
+  ["warn", "card"], ["warn", "background"], ["warn", "secondary"],
+  ["bad", "card"], ["bad", "background"], ["bad", "secondary"],
+  ["ring", "background"], ["ring", "card"], ["ring", "sidebar"],
 ];
 for (const theme of ["light", "dark"]) {
   const block = css.match(
@@ -155,15 +182,17 @@ for (const theme of ["light", "dark"]) {
   const tokens = {};
   for (const m of block.matchAll(/--([\w-]+):\s*oklch\(([^)]+)\)/g))
     tokens[m[1]] = m[2].trim().split(/\s+/).map(Number);
-  for (const [fg, bg] of CONTRAST_PAIRS) {
-    if (!tokens[fg] || !tokens[bg]) {
-      console.log(`index.css ${theme}: missing token --${tokens[fg] ? bg : fg} for contrast pair ${fg}/${bg}`);
-      bad++; continue;
-    }
-    const ratio = contrast(tokens[fg], tokens[bg]);
-    if (ratio < 4.5) {
-      console.log(`index.css ${theme}: --${fg} on --${bg} contrast ${ratio.toFixed(2)} < 4.5`);
-      bad++;
+  for (const [pairs, min] of [[CONTRAST_PAIRS, 4.5], [CONTRAST_ICON_PAIRS, 3]]) {
+    for (const [fg, bg] of pairs) {
+      if (!tokens[fg] || !tokens[bg]) {
+        console.log(`index.css ${theme}: missing token --${tokens[fg] ? bg : fg} for contrast pair ${fg}/${bg}`);
+        bad++; continue;
+      }
+      const ratio = contrast(tokens[fg], tokens[bg]);
+      if (ratio < min) {
+        console.log(`index.css ${theme}: --${fg} on --${bg} contrast ${ratio.toFixed(2)} < ${min}`);
+        bad++;
+      }
     }
   }
 }
@@ -224,5 +253,20 @@ function walkPulse(dir) {
   }
 }
 walkPulse(src);
+// Danger-button caliber (批3 unified, review minor): entry buttons
+// that only OPEN a confirm are outline light-red
+// (variant="destructive-outline"); the solid red
+// variant="destructive" is reserved for the confirm dialog's
+// final button, so a stray solid red entry cannot creep back.
+for (const name of readdirSync(src, { recursive: true })) {
+  const rel = String(name).split("\\").join("/");
+  if (!rel.endsWith(".tsx") || rel.endsWith(".test.tsx")) continue;
+  if (rel === "components/confirm-dialog.tsx") continue;
+  const text = readFileSync(join(src, rel), "utf8");
+  if (/variant=(?:"destructive"|\{[^}]*"destructive")/.test(text)) {
+    console.log(`${rel}: solid destructive outside confirm dialog — entry buttons use variant="destructive-outline"`);
+    bad++;
+  }
+}
 if (bad) { console.error(`check:design FAILED, ${bad} violation(s)`); process.exit(1); }
 console.log("check:design OK");

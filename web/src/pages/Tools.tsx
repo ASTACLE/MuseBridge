@@ -242,7 +242,7 @@ export default function Tools() {
         {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} aria-pressed={cat===c} onClick={()=>setCat(c)} className="shrink-0 rounded-full active:scale-95">{c}</Button>))}
         {cats.length>6 && <Button variant="secondary" onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full">{catOpen?"收起":"更多 ⌄"}</Button>}
       </div>
-      <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"destructive"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
+      <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"bad"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>
       {marketLoad.status === "stale" && <StaleBanner className="mt-3" error={marketLoad.error} onRetry={() => load(true)} />}
       {onemcpLoad.status === "loading" && <div className="pt-6"><LoadSkeleton /></div>}
       {onemcpLoad.status === "error" && <LoadError className="mt-6" title="1MCP 设置" error={onemcpLoad.error} onRetry={() => onemcpLoad.reload()} />}
@@ -258,7 +258,7 @@ export default function Tools() {
                   {appIcon(GitBranchIcon)}
                   <span className="min-w-0"><span className="block truncate font-semibold">GitHub 同步</span><span className="block truncate text-sm text-muted-foreground">把代码自动推到你的 GitHub 仓库{gh.last_sync_at?` · 上次同步 ${gh.last_sync_at.replace("T"," ")} ${gh.last_sync_result}`:""}</span></span>
                 </div>
-                {gh.logged_in ? <span className="flex shrink-0 gap-1"><Button size="sm" variant="outline" disabled={gh.phase==="waiting"} onClick={ghSyncNow}>立即同步</Button><Button size="sm" variant="destructive" onClick={ghDisconnect}>断开</Button></span>
+                {gh.logged_in ? <span className="flex shrink-0 gap-1"><Button size="sm" variant="outline" disabled={gh.phase==="waiting"} onClick={ghSyncNow}>立即同步</Button><Button size="sm" variant="destructive-outline" onClick={ghDisconnect}>断开</Button></span>
                 : <Button variant="ghost" disabled={gh.phase==="waiting"} onClick={ghInstall} className="shrink-0 hover:text-primary">{gh.phase==="waiting"?"等登录…":"连接"}</Button>}
               </div>)}
             {groups.map((g) => { const Icon = ICONS[g.icon] ?? PuzzleIcon; return (
@@ -306,7 +306,7 @@ export default function Tools() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-medium" title={t.name}>
                     {toolDesc(t.name)}
-                    {t.danger && <Badge variant="destructive">{t.danger}</Badge>}
+                    {t.danger && <Badge variant="bad">{t.danger}</Badge>}
                     {t.restricted && <Badge variant="secondary">连接器白名单拦，Muse 调不了</Badge>}
                   </div>
                 </div>
@@ -320,7 +320,7 @@ export default function Tools() {
             {detailGroup?.tools.length === 0 && <p className="text-sm text-muted-foreground">还没有加载出工具，可能要重启 1MCP。</p>}
             {detailGroup && testResults[detailGroup.id] && <div className={cn("mt-3 rounded-lg px-3 py-2 text-xs break-all", testResults[detailGroup.id].ok?"bg-ok-bg text-ok-foreground":"bg-bad-bg text-bad-foreground")}>{testResults[detailGroup.id].ok?"✓ ":"✗ "}{testResults[detailGroup.id].message}（{testResults[detailGroup.id].ms} 毫秒）</div>}
             {detailGroup && <div className="flex gap-2 pt-3"><Button size="sm" variant="outline" disabled={testing===detailGroup.id||!detailGroup.enabled} onClick={()=>test(detailGroup)}>{testing===detailGroup.id?"测试中…":"真测试"}</Button>
-            {detailGroup.removable && <Button size="sm" variant="destructive" onClick={async()=>{ if(await confirm({key:"uninstall-plugin",title:`卸载「${detailGroup.name}」？`,description:"它的工具会从 1MCP 移除。",confirmLabel:"卸载",destructive:true})) uninstall(detailGroup); }}>卸载</Button>}</div>}
+            {detailGroup.removable && <Button size="sm" variant="destructive-outline" onClick={async()=>{ if(await confirm({key:"uninstall-plugin",title:`卸载「${detailGroup.name}」？`,description:"它的工具会从 1MCP 移除。",confirmLabel:"卸载",destructive:true})) uninstall(detailGroup); }}>卸载</Button>}</div>}
           </div>
         </DialogContent>
       </Dialog>

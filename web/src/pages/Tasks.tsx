@@ -200,7 +200,7 @@ export default function Tasks() {
                 </button>
               {deletable(current) && (
                 <button aria-label={`删除历史任务 ${taskLabel(current)}`} title="删除这个历史任务"
-                  className="mb-hit mb-hit-del flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-destructive" onClick={() => void del(current)}>
+                  className="mb-hit mb-hit-del flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-bad-foreground" onClick={() => void del(current)}>
                   <XIcon className="size-3.5" />
                 </button>
               )}
@@ -231,7 +231,7 @@ export default function Tasks() {
             <Button variant="ghost" size="icon"
               aria-label={`清除历史（${finished.length}）`}
               title={`清除历史（${finished.length}）`}
-              className="mb-hit ml-auto bg-muted text-muted-foreground hover:bg-secondary hover:text-destructive"
+              className="mb-hit ml-auto bg-muted text-muted-foreground hover:bg-secondary hover:text-bad-foreground"
               onClick={async () => {
                 if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
                 try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
@@ -255,7 +255,7 @@ export default function Tasks() {
                   </button>
                   {deletable(t) && (
                     <button aria-label={`删除历史任务 ${taskLabel(t)}`} title="删除这个历史任务"
-                      className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-destructive" onClick={() => void del(t)}>
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-bad-foreground" onClick={() => void del(t)}>
                       <XIcon className="size-3.5" />
                     </button>
                   )}

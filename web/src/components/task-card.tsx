@@ -5,7 +5,7 @@ import type { ActivityEvent, TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { blockedText, buildStream, Changes, elapsed, GroupLine } from "@/components/task-stream";
-import { silenceState, silentWord, TASK_STATUS_LABEL } from "@/lib/task-status";
+import { lastActionText, silenceState, silentWord, stallFeedbackText, TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { useStatus } from "@/lib/status";
 import { ControlBar } from "@/components/task-controls";
@@ -30,7 +30,7 @@ export function TaskCard({
   const { reconnecting, activityOkAt } = useStatus();
   const effNow = reconnecting && activityOkAt ? activityOkAt : now;
   const { state: silence, silentSec } = silenceState(task, effNow);
-  const lastAction = task.heartbeat_detail || task.doing || "（还没汇报）";
+  const lastAction = lastActionText(task);
   const endMs = task.status === "waiting" && task.waiting_since
     ? new Date(task.waiting_since).getTime()
     : task.finished_at ? new Date(task.finished_at).getTime() : now;
@@ -52,11 +52,13 @@ export function TaskCard({
   /* Floating control pill: resident (2026-12-13 Xiaowen: no
    * scroll-down-to-reveal). The EXPANDED capsule is centered;
    * on narrow screens it folds to a three-dot round button at
-   * the bottom right, overlapping the expanded capsule's
-   * bottom line. Tapping grows it leftward while it slides
-   * to center; interacting anywhere else folds it back to
-   * the bottom-right round button. Wide screens always show
-   * the full centered pill. */
+   * the bottom, right of center — exactly where the expanded
+   * capsule's right end (the anchor) sits, NOT the screen's
+   * bottom-right corner. The three dots never move: tapping
+   * grows the capsule leftward from that fixed anchor until
+   * the whole capsule is centered; interacting anywhere else
+   * folds it back onto the same anchor spot. Wide screens
+   * always show the full centered pill. */
   const [isNarrow, setIsNarrow] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
   );
@@ -234,7 +236,7 @@ export function TaskCard({
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
             {silence !== "normal" && (
               <span className="shrink-0 rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
-                {silence === "feedback" ? `卡住？已反馈 ${task.stall_feedback_count ?? 0} 次` : `已静默 ${silentWord(silentSec)}`}
+                {silence === "feedback" ? `卡住？${stallFeedbackText(task.stall_feedback_count)}` : `已静默 ${silentWord(silentSec)}`}
               </span>
             )}
             {reconnecting && <span className="shrink-0 text-xs text-muted-foreground">重连中…</span>}
@@ -273,7 +275,7 @@ export function TaskCard({
           )}
           {!reconnecting && silence === "feedback" && (
             <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
-              超过 3 分钟没动静，已向 Muse 反馈 {task.stall_feedback_count ?? 0} 次 · 最后动作：{lastAction}
+              超过 3 分钟没动静，{stallFeedbackText(task.stall_feedback_count)} · 最后动作：{lastAction}
             </span>
           )}
           {task.status === "running" && silence === "normal" && task.last_heartbeat_at && (

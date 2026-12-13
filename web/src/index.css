@@ -29,7 +29,7 @@
   --secondary: oklch(0.93 0.01 20);
   --secondary-foreground: oklch(0.28 0.01 40);
   --muted: oklch(0.94 0.003 80);
-  --muted-foreground: oklch(0.52 0.006 80);
+  --muted-foreground: oklch(0.5 0.006 80); /* 0.52 was 4.27 on accent / 4.47 on secondary */
   --accent: oklch(0.915 0.012 25);
   --accent-foreground: oklch(0.26 0.01 40);
   --destructive: oklch(0.58 0.21 25);
@@ -49,10 +49,10 @@
   /* Status triples: solid (dot/border) / bg tint / foreground text
    * on that tint (and on card). Text must use *-foreground, never
    * the solid: light yellow/green solids on their tints are ~2.6-3.1. */
-  --ok: oklch(0.6 0.16 160);
+  --ok: oklch(0.58 0.16 160); /* dot >=3:1 on secondary too */
   --ok-bg: oklch(0.95 0.045 160);
   --ok-foreground: oklch(0.42 0.13 160);
-  --warn: oklch(0.68 0.15 80);
+  --warn: oklch(0.61 0.15 80); /* dot was 2.37 on secondary, now >=3:1 */
   --warn-bg: oklch(0.96 0.055 85);
   --warn-foreground: oklch(0.38 0.09 70);
   --bad: oklch(0.58 0.21 25);
@@ -64,11 +64,11 @@
   --window-close-foreground: oklch(1 0 0);
   --scrim: oklch(0 0 0);
   --tile-1: oklch(0.55 0.18 258);
-  --tile-2: oklch(0.58 0.15 160);
+  --tile-2: oklch(0.53 0.15 160); /* avatar initial was 3.90 */
   --tile-3: oklch(0.55 0.19 300);
-  --tile-4: oklch(0.62 0.15 75);
+  --tile-4: oklch(0.57 0.15 75); /* avatar initial was 3.72 */
   --tile-5: oklch(0.58 0.19 15);
-  --tile-6: oklch(0.6 0.12 210);
+  --tile-6: oklch(0.53 0.12 210); /* avatar initial was 3.68 */
 }
 
 :root[data-theme="dark"] {
@@ -78,7 +78,7 @@
   --card-foreground: oklch(0.93 0.006 90);
   --popover: oklch(0.26 0.008 80);
   --popover-foreground: oklch(0.93 0.006 90);
-  --primary: oklch(0.64 0.17 258);
+  --primary: oklch(0.67 0.17 258); /* 0.64 was 4.00 as text on accent / 4.42 on secondary */
   /* Dark text on the light dark-theme primary: white was 3.41. */
   --primary-foreground: oklch(0.2 0.04 262);
   --secondary: oklch(0.27 0.008 80);
@@ -172,7 +172,7 @@
   --color-tile-4: var(--tile-4);
   --color-tile-5: var(--tile-5);
   --color-tile-6: var(--tile-6);
-  /* Fixed scales (DESIGN.md): radius 6/8/12/16/full, shadow 3 tiers,
+  /* Fixed scales (DESIGN.md): radius pill + 6/12/16, shadow 4 tiers,
      type 12/14/16/20/28, motion 150/200ms standard ease. */
   --radius-sm: 0.375rem;
   --radius-md: 0.5rem;

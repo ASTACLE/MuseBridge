@@ -18,7 +18,8 @@ import { Switch } from "@/components/ui/switch";
  * as a solid bridge-blue round button with a white square, and
  * the three-dot anchor. The anchor is ONE element that never
  * moves between folded and expanded: folded it is the round
- * button at the bottom right of the expanded capsule's footprint;
+ * button at the bottom, right of center — the right end of the
+ * centered expanded capsule's footprint, not the screen corner;
  * tapping grows the capsule leftward from the anchor until the
  * whole capsule is centered, the anchor staying at the same
  * physical spot, bottom edges on one line. Folded tap = expand;
