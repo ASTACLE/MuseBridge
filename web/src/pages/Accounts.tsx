@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "@/lib/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -296,7 +296,8 @@ function MeshPicker({ mesh, busy, onToggle }: {
  * 本地校验说人话，后端再校验一遍不信任前端。 */
 const WHITELIST_MAX = 32;
 const WHITELIST_ENTRY_MAX = 256;
-const SHELL_META = /[;&|$`><(){}*?~#!\n\r]/;
+/* 与后端 token.shellMetaChars 完全一致（含 % ^ 引号 反斜杠 [ ]），改一边必须改另一边。 */
+const SHELL_META = /[;&|$`><(){}*?~#!%^"'\\[\]\n\r]/;
 
 function whitelistProblem(command: string, args: string, existing: string[]): string {
   const cmd = command.trim();
@@ -304,11 +305,11 @@ function whitelistProblem(command: string, args: string, existing: string[]): st
   if (!cmd) return "先填命令，比如 git、npm、echo。";
   if (/\s/.test(cmd)) return "命令只能填一个词（程序名），参数填到右边那格。";
   const entry = [cmd, ...argWords].join(" ");
-  if (SHELL_META.test(entry)) {
-    return "不能带 ; & | $ > < 这类 shell 符号：白名单只认命令和参数本身，不支持管道、重定向和串联命令。";
-  }
   if (/["']/.test(entry)) {
     return "不能用引号：每个参数就是一个词，带空格的参数没法用白名单精确匹配，这类命令每次批准更稳妥。";
+  }
+  if (SHELL_META.test(entry)) {
+    return "不能带 ; & | $ > < % ^ \\ [ ] 这类 shell 符号：白名单只认命令和参数本身，不支持管道、重定向、串联命令和带反斜杠的路径（命令填程序名就行）。";
   }
   if (entry.length > WHITELIST_ENTRY_MAX) return `这一条太长了（最多 ${WHITELIST_ENTRY_MAX} 个字符）。`;
   if (existing.includes(entry)) return `「${entry}」已经在白名单里了，不用重复添加。`;
@@ -353,7 +354,10 @@ function ExecWhitelist({ accountName, mesh, busy, onSave }: {
         跨账号执行开着时，只有和下面条目逐词完全一致开头的命令不用你批准
         （比如条目「git status」放行 git status，后面再带参数也行；
         git push、git statusx 不放行）。带管道、重定向、串联符号的命令
-        永远要批准，白名单也救不了。
+        永远要批准，白名单也救不了。注意放行的是整条命令开头、后面参数
+        不再检查：像 find、git 这类能靠参数旗标执行别的程序的工具
+        （如 find 的 -exec、git 的 -c），只填程序名等于把旗标也一起放行，
+        尽量把子命令一起填上（如 git status），拿不准就别加。
         {!mesh.cross_exec && " 现在跨账号执行没开，白名单填了也不生效，可以先填好再开开关。"}
       </div>
       {list.length === 0 ? (
@@ -758,7 +762,10 @@ export default function Accounts() {
   /* 矩阵开关即时保存的乐观覆盖：账号轮询把真值带回来后与覆盖一致；
    * 失败立刻回滚到保存前的值并 toast，不假装已保存。 */
   const [meshOverride, setMeshOverride] = useState<Record<string, MeshPerms>>({});
-  const [meshBusy, setMeshBusy] = useState<string | null>(null);
+  /* busy 按账号记集合：单值会被并发保存别的账号冲掉，冲掉后本账号
+   * 开关提前解禁、拿着旧值再保存就会互相覆盖。ref 守卫挡同账号重入。 */
+  const [meshBusy, setMeshBusy] = useState<ReadonlySet<string>>(new Set());
+  const meshSaving = useRef(new Set<string>());
   const [auditKey, setAuditKey] = useState(0);
 
   const { reload: reloadAccounts } = accountsLoad;
@@ -839,9 +846,11 @@ export default function Accounts() {
    * 即时生效、失败回滚原样并 toast 说清。返回是否保存成功，
    * 白名单添加失败时保留输入不清空。 */
   const saveMesh = async (a: Account, next: MeshPerms, doneText: string): Promise<boolean> => {
+    if (meshSaving.current.has(a.id)) return false; // 同账号保存中：不叠加，避免旧值覆盖新值
+    meshSaving.current.add(a.id);
     const prev = meshOf(a, meshOverride[a.id]);
     setMeshOverride((o) => ({ ...o, [a.id]: next }));
-    setMeshBusy(a.id);
+    setMeshBusy((b) => new Set(b).add(a.id));
     try {
       await postJson(`/local/v1/accounts/${a.id}/mesh`, { mesh: next });
       toast.success(doneText);
@@ -852,7 +861,8 @@ export default function Accounts() {
       toast.error(`矩阵权限保存失败，已恢复原样：${(e as Error).message}`);
       return false;
     } finally {
-      setMeshBusy(null);
+      meshSaving.current.delete(a.id);
+      setMeshBusy((b) => { const n = new Set(b); n.delete(a.id); return n; });
     }
   };
 
@@ -1180,11 +1190,11 @@ export default function Accounts() {
                     <NetworkPicker enabled={edit.network}
                       setEnabled={(v) => setEdit({ ...edit, network: v })} />
                     <MeshPicker mesh={meshOf(a, meshOverride[a.id])}
-                      busy={meshBusy === a.id}
+                      busy={meshBusy.has(a.id)}
                       onToggle={(key, value) => toggleMesh(a, key, value)} />
                     <ExecWhitelist accountName={a.name}
                       mesh={meshOf(a, meshOverride[a.id])}
-                      busy={meshBusy === a.id}
+                      busy={meshBusy.has(a.id)}
                       onSave={(list, doneText) => saveWhitelist(a, list, doneText)} />
                     {meshOf(a, meshOverride[a.id]).remote_folder && (
                       nodeById.get(a.id)?.online ? (

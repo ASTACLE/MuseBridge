@@ -95,17 +95,18 @@ func TestMeshJobsSurviveRestart(t *testing.T) {
 	if jobs[fileJob].Status != meshPending {
 		t.Fatalf("file job after restart: got %s", jobs[fileJob].Status)
 	}
-	// Spool file survived and is still downloadable by the receiver.
+	// The requeued task and the file job are claimable again;
+	// download requires the claimed (running) state.
+	rec = meshCall(t, s2.requireAuth(s2.meshClaimHandler), http.MethodPost,
+		"/api/v1/node/jobs/claim", bPlain, `{}`)
+	if !strings.Contains(rec.Body.String(), task.ID) || !strings.Contains(rec.Body.String(), fileJob) {
+		t.Fatalf("requeued jobs not claimable after restart: %s", rec.Body.String())
+	}
+	// Spool file survived and is downloadable by the receiver.
 	rec = meshCall(t, s2.requireAuth(s2.meshDownloadHandler), http.MethodGet,
 		"/api/v1/mesh/files/"+fileJob, bPlain, "")
 	if rec.Code != http.StatusOK || rec.Body.String() != "hello mesh" {
 		t.Fatalf("download after restart: %d %q", rec.Code, rec.Body.String())
-	}
-	// The requeued task is claimable again.
-	rec = meshCall(t, s2.requireAuth(s2.meshClaimHandler), http.MethodPost,
-		"/api/v1/node/jobs/claim", bPlain, `{}`)
-	if !strings.Contains(rec.Body.String(), task.ID) {
-		t.Fatalf("requeued task not claimable after restart: %s", rec.Body.String())
 	}
 }
 
@@ -365,6 +366,9 @@ func TestMeshDownloadConcurrencyLimit(t *testing.T) {
 	_ = s.tokens.SetMesh(aID, token.MeshPerms{FileTransfer: true})
 	_ = s.tokens.SetMesh(bID, token.MeshPerms{FileTransfer: true})
 	jobID := meshUpload(t, s, aPlain, bID, "big.bin", strings.Repeat("y", 65536))
+	// Claim first: download requires a running job.
+	meshCall(t, s.requireAuth(s.meshClaimHandler), http.MethodPost,
+		"/api/v1/node/jobs/claim", bPlain, `{}`)
 
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {

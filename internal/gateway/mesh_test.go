@@ -185,6 +185,12 @@ func TestMeshFileRelayAndFolderPerms(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("sender download: want 403 got %d", rec.Code)
 	}
+	// Receiver must claim first: download requires a running job.
+	rec = meshCall(t, s.requireAuth(s.meshClaimHandler), http.MethodPost,
+		"/api/v1/node/jobs/claim", bPlain, `{}`)
+	if !strings.Contains(rec.Body.String(), sent.JobID) {
+		t.Fatalf("claim file job: %s", rec.Body.String())
+	}
 	rec = meshCall(t, dl, http.MethodGet, "/api/v1/mesh/files/"+sent.JobID, bPlain, "")
 	if rec.Code != http.StatusOK || rec.Body.String() != content {
 		t.Fatalf("receiver download: %d %q", rec.Code, rec.Body.String())

@@ -84,6 +84,11 @@ type meshStore struct {
 	path      string // mesh-jobs.json; empty = in-memory only (tests)
 	limits    meshLimits
 	transfers *transferLimiter
+	// spoolReserved is bytes promised to in-flight uploads. Quota
+	// checks count spool-on-disk + reserved, so concurrent uploads
+	// cannot each pass against the same free space and jointly
+	// overshoot the quota. Guarded by mu.
+	spoolReserved int64
 }
 
 func (s *Server) ensureMesh() *meshStore {
@@ -272,7 +277,12 @@ func (s *Server) meshList() []meshJob {
 // meshSendFileHandler receives a raw file body into the spool and
 // enqueues delivery to the target node. Query: to, name, sha256.
 // Relay limits (mesh_limits.go) are enforced before and during the
-// spool write; every refusal is audited.
+// spool write; every refusal is audited. All refusals happen before
+// the body is read, and clients send Expect: 100-continue (protocol
+// v1, docs/protocol.md in the MuseMesh repo) so a refused large
+// upload gets its 403/413/429/507 response instead of a connection
+// reset mid-body: Go's server only sends 100 Continue once this
+// handler starts reading.
 func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	store := s.ensureMesh() // startup recovery must run before any spool write
 	if r.Method != http.MethodPost {
@@ -316,20 +326,61 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		return
 	}
 	defer release()
+	// Reserve quota before reading a byte, counted under the store
+	// lock together with spool-on-disk: without reservation two
+	// concurrent uploads each pass against the same free space and
+	// jointly overshoot. Declared length reserves exactly that;
+	// unknown length (chunked) reserves the tighter of the file cap
+	// and what remains, and the read cap below enforces it.
+	// In-flight upload-* temps are excluded from the disk scan —
+	// their bytes are already covered by their reservation.
+	store.mu.Lock()
 	var spoolTotal int64
 	if entries, err := os.ReadDir(s.meshSpoolDir()); err == nil {
 		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "upload-") {
+				continue
+			}
 			if info, err := e.Info(); err == nil {
 				spoolTotal += info.Size()
 			}
 		}
 	}
-	if spoolTotal >= limits.spoolQuota ||
-		(r.ContentLength > 0 && spoolTotal+r.ContentLength > limits.spoolQuota) {
+	remaining := limits.spoolQuota - spoolTotal - store.spoolReserved
+	declared := r.ContentLength > 0
+	var reserve int64
+	switch {
+	case declared && r.ContentLength > remaining:
+		store.mu.Unlock()
 		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: spool quota full")
 		writeAPIError(w, http.StatusInsufficientStorage, "mesh spool quota full, try later")
 		return
+	case declared:
+		reserve = r.ContentLength
+	case remaining <= 0:
+		store.mu.Unlock()
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: spool quota full")
+		writeAPIError(w, http.StatusInsufficientStorage, "mesh spool quota full, try later")
+		return
+	default:
+		reserve = limits.maxFileBytes
+		if remaining < reserve {
+			reserve = remaining
+		}
 	}
+	store.spoolReserved += reserve
+	store.mu.Unlock()
+	reserveReleased := false
+	releaseReserve := func() {
+		if reserveReleased {
+			return
+		}
+		reserveReleased = true
+		store.mu.Lock()
+		store.spoolReserved -= reserve
+		store.mu.Unlock()
+	}
+	defer releaseReserve()
 	if err := os.MkdirAll(s.meshSpoolDir(), 0o700); err != nil {
 		writeError(w, err)
 		return
@@ -341,12 +392,12 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 	}
 	tmpName := tmp.Name()
 	h := sha256.New()
-	// Read at most one byte past the tighter of the file cap and the
-	// remaining quota, paced so the relay cannot saturate the channel
-	// reports and heartbeats share.
-	readCap := limits.maxFileBytes
-	if remaining := limits.spoolQuota - spoolTotal; remaining < readCap {
-		readCap = remaining
+	// Read at most one byte past the reservation (itself bounded by
+	// the file cap and the quota), paced so the relay cannot
+	// saturate the channel reports and heartbeats share.
+	readCap := reserve
+	if limits.maxFileBytes < readCap {
+		readCap = limits.maxFileBytes
 	}
 	body := newPacedReader(io.LimitReader(r.Body, readCap+1), limits.rateBytesPerSec)
 	size, err := io.Copy(io.MultiWriter(tmp, h), body)
@@ -362,7 +413,9 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		writeAPIError(w, http.StatusRequestEntityTooLarge, "file exceeds mesh relay limit")
 		return
 	}
-	if spoolTotal+size > limits.spoolQuota {
+	if size > reserve {
+		// Only reachable with unknown declared length: the body
+		// outgrew the quota that was free when it started.
 		_ = os.Remove(tmpName)
 		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: spool quota full")
 		writeAPIError(w, http.StatusInsufficientStorage, "mesh spool quota full, try later")
@@ -395,6 +448,9 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		writeError(w, err)
 		return
 	}
+	// The spool file is on disk under its job id now and counted by
+	// future scans; drop the reservation so it is not double-counted.
+	releaseReserve()
 	writeJSON(w, http.StatusOK, map[string]any{"job_id": job.ID, "status": job.Status, "size": size})
 }
 
@@ -415,7 +471,11 @@ func (s *Server) meshFailJob(id, reason string) {
 }
 
 // meshDownloadHandler serves a spooled file to its receiver only,
-// under the same concurrency and pacing limits as uploads.
+// under the same concurrency and pacing limits as uploads. The job
+// must be running (claimed) and the file-transfer switches are
+// re-checked at download time: turning a switch off after upload or
+// claim must stop the bytes, not just new submissions. Terminal jobs
+// (done/failed/rejected) never serve bytes again.
 func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	job, ok := s.meshGet(r.PathValue("id"))
 	if !ok || job.Kind != meshKindFile {
@@ -424,6 +484,16 @@ func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok
 	}
 	if job.ToID != tok.ID {
 		writeAPIError(w, http.StatusForbidden, "only the receiver may download this file")
+		return
+	}
+	if job.Status != meshRunning {
+		s.auditLog(tok.ID, audit.OpMeshFile, "download "+job.ID, "refused: job not running ("+job.Status+")")
+		writeAPIError(w, http.StatusConflict, "file job is not claimed/running; claim it before downloading")
+		return
+	}
+	if !s.meshJobStillAllowed(job) {
+		s.auditLog(tok.ID, audit.OpMeshFile, "download "+job.ID, "refused: file transfer switch off or account disabled")
+		writeAPIError(w, http.StatusForbidden, "file transfer switch is off for sender or receiver")
 		return
 	}
 	store := s.ensureMesh()
@@ -583,6 +653,11 @@ func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *t
 	}
 	store.mu.Unlock()
 	for _, j := range rejected {
+		// A rejected file job will never be downloadable; drop its
+		// spool copy now instead of leaking quota until restart.
+		if j.Kind == meshKindFile {
+			_ = os.Remove(filepath.Join(s.meshSpoolDir(), j.ID))
+		}
 		s.auditLog(tok.ID, audit.OpMeshApprove, j.ID+" "+j.Kind, "rejected at claim: permission off")
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt.Before(out[k].CreatedAt) })
@@ -645,7 +720,10 @@ func (s *Server) meshResultHandler(w http.ResponseWriter, r *http.Request, tok *
 		return
 	}
 	store.mu.Unlock()
-	if kind == meshKindFile && req.OK {
+	if kind == meshKindFile {
+		// Done or failed, the mailbox copy is dead weight: a failed
+		// delivery is not re-downloadable (download requires
+		// running), so keeping it only leaks spool quota.
 		_ = os.Remove(filepath.Join(s.meshSpoolDir(), r.PathValue("id")))
 	}
 	op := audit.OpMeshFolder
@@ -754,23 +832,37 @@ func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
 			writeAPIError(w, http.StatusConflict, "job is not waiting for approval")
 			return
 		}
-		if approve && !s.meshJobStillAllowed(j) {
+		// Every decision persists before it is reported (same pattern
+		// as claim/result): an approval the user clicked must survive
+		// an MB restart, and a rejection must not resurrect as
+		// pending_approval. Persist failure rolls back to
+		// pending_approval and answers 500 so the user can retry.
+		prev := *j
+		permOff := approve && !s.meshJobStillAllowed(j)
+		switch {
+		case permOff:
 			j.Status = meshRejected
 			j.Error = "permission switched off before approval"
-			j.UpdatedAt = time.Now()
-			store.mu.Unlock()
-			s.auditLog("local", audit.OpMeshApprove, r.PathValue("id"), "rejected: permission off")
-			writeAPIError(w, http.StatusForbidden, "permission for this job was switched off")
-			return
-		}
-		if approve {
+		case approve:
 			j.Status = meshPending
-		} else {
+		default:
 			j.Status = meshRejected
 		}
 		j.UpdatedAt = time.Now()
 		subject, fromName, toName := meshJobSubject(j), j.FromName, j.ToName
+		if err := store.persistLocked(); err != nil {
+			*j = prev
+			store.mu.Unlock()
+			s.auditLog("local", audit.OpMeshApprove, r.PathValue("id"), "persist_failed: "+err.Error())
+			writeAPIError(w, http.StatusInternalServerError, "persist mesh decision failed: "+err.Error())
+			return
+		}
 		store.mu.Unlock()
+		if permOff {
+			s.auditLog("local", audit.OpMeshApprove, r.PathValue("id"), "rejected: permission off")
+			writeAPIError(w, http.StatusForbidden, "permission for this job was switched off")
+			return
+		}
 		verdict := "approved"
 		if !approve {
 			verdict = "rejected"

@@ -224,6 +224,10 @@ func TestValidateExecWhitelist(t *testing.T) {
 	for _, bad := range []string{
 		"echo ok; rm -rf x", "git status && curl evil", "echo $(id)",
 		"echo hi > out.txt", "cat a|b", "echo `id`", "ls *", "echo ~",
+		// cmd.exe / PowerShell specials (review round 4): %VAR%,
+		// ^escape, quotes, backslash paths, [ ] globbing.
+		"echo %PATH%", "echo a^b", `echo "hi"`, "echo 'hi'",
+		`C:\tools\git status`, "echo [abc]",
 		"", "   ", "echo\x01hi", strings.Repeat("x", MaxExecWhitelistEntry+1),
 	} {
 		if _, err := ValidateExecWhitelist([]string{bad}); err == nil {
@@ -236,5 +240,22 @@ func TestValidateExecWhitelist(t *testing.T) {
 	}
 	if _, err := ValidateExecWhitelist(many); err == nil {
 		t.Fatal("over-limit whitelist must be refused")
+	}
+}
+
+// The expanded metacharacter set also disqualifies commands at match
+// time, not just entries at save time.
+func TestWhitelistedExpandedMetaChars(t *testing.T) {
+	perms := MeshPerms{CrossExec: true, ExecWhitelist: []string{"echo", "git status"}}
+	for _, cmd := range []string{
+		"echo %PATH%", "echo a^b", `echo "hi"`, "echo 'hi'",
+		`echo a\b`, "echo [abc]", "git status %HOME%",
+	} {
+		if perms.Whitelisted(cmd) {
+			t.Fatalf("command with metacharacter whitelisted: %q", cmd)
+		}
+	}
+	if !perms.Whitelisted("echo hello") || !perms.Whitelisted("git status --short") {
+		t.Fatal("legit commands refused")
 	}
 }

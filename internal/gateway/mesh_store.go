@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -30,6 +31,10 @@ import (
 //
 // A corrupt jobs file never blocks startup: it is quarantined next to
 // the original for inspection and the queue starts empty.
+
+func errMeshJobsVersion(v int) error {
+	return fmt.Errorf("unsupported mesh jobs file version %d (want 1)", v)
+}
 
 type meshJobsFile struct {
 	Version int        `json:"version"`
@@ -74,7 +79,13 @@ func (st *meshStore) loadFromDisk() bool {
 		return false
 	}
 	var f meshJobsFile
-	if err := json.Unmarshal(data, &f); err != nil {
+	err = json.Unmarshal(data, &f)
+	if err == nil && f.Version != 1 {
+		// Unknown format version: never guess at semantics a newer
+		// (or older) build wrote. Quarantine like corruption.
+		err = errMeshJobsVersion(f.Version)
+	}
+	if err != nil {
 		quarantine := st.path + ".corrupt-" + time.Now().Format("20060102-150405")
 		if rerr := os.Rename(st.path, quarantine); rerr != nil {
 			log.Printf("musebridge: mesh jobs file corrupt (%v) and quarantine failed: %v", err, rerr)
@@ -87,6 +98,13 @@ func (st *meshStore) loadFromDisk() bool {
 	cutoff := time.Now().Add(-meshJobRetention)
 	for _, j := range f.Jobs {
 		if j == nil || j.ID == "" {
+			changed = true
+			continue
+		}
+		if _, dup := st.jobs[j.ID]; dup {
+			// Duplicate IDs would silently overwrite a job; keep
+			// the first record and heal the file on write-back.
+			log.Printf("musebridge: duplicate mesh job id %s in jobs file, keeping first", j.ID)
 			changed = true
 			continue
 		}
@@ -118,9 +136,10 @@ func (s *Server) reconcileMeshSpool(store *meshStore) bool {
 		if j.Kind != meshKindFile {
 			continue
 		}
-		// Done/rejected file jobs have no download left to serve;
-		// anything else keeps its spool copy.
-		if j.Status == meshDone || j.Status == meshRejected {
+		// Terminal file jobs have no download left to serve
+		// (download requires running); their spool copies are
+		// orphans for the sweep below. Only active jobs keep theirs.
+		if !meshJobActive(j.Status) {
 			continue
 		}
 		if _, err := os.Stat(filepath.Join(s.meshSpoolDir(), j.ID)); err != nil {

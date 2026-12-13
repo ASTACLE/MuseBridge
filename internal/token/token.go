@@ -162,8 +162,15 @@ type MeshPerms struct {
 
 // shellMetaChars can never appear in a whitelisted command or entry:
 // matching is exact argv words, there is no shell to interpret them,
-// and allowing them would only invite concatenation bypasses.
-const shellMetaChars = ";&|$`><(){}*?~#!\n\r"
+// and allowing them would only invite concatenation bypasses. The
+// set covers POSIX shell syntax plus cmd.exe / PowerShell specials
+// (%VAR%, ^escape, quotes, backslash paths, [ ] globbing): a command
+// or entry containing any of them always needs manual approval.
+// Note this means a whitelisted entry cannot spell a Windows path
+// with backslashes — whitelist the bare program name instead. The
+// console UI mirrors this exact set (Accounts.tsx SHELL_META);
+// keep the two in sync.
+const shellMetaChars = ";&|$`><(){}*?~#!%^\"'\\[]\n\r"
 
 // ExecWhitelist limits, enforced on every save (console handler).
 const (
@@ -215,8 +222,11 @@ func ValidateExecWhitelist(entries []string) ([]string, error) {
 // of an approved entry AND contains no shell metacharacters. Prefix
 // string matching alone is bypassable by shell concatenation
 // ("echo ok; rm ..."), so both checks are mandatory: any of
-// ; & | $ ` > < ( ) { } * ? ~ # ! or newline disqualifies, and the
+// shellMetaChars character disqualifies, and the
 // entry's words must equal the command's leading words exactly.
+// Whitelisting a program still trusts its flags (e.g. find -exec,
+// git -c): the console warns about this; entries should pin the
+// subcommand, not just the program, where flags can execute.
 func (m MeshPerms) Whitelisted(command string) bool {
 	if strings.ContainsAny(command, shellMetaChars) {
 

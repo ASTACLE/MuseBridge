@@ -390,8 +390,16 @@ describe("Accounts exec whitelist editing", () => {
     await userEvent.type(await screen.findByLabelText("白名单命令"), "echo");
     await userEvent.type(screen.getByLabelText("白名单参数"), "hi; rm -rf x");
     await userEvent.click(screen.getByRole("button", { name: "添加到白名单" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/不支持管道、重定向和串联命令/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/不支持管道、重定向、串联命令/);
     expect(posts).toHaveLength(0);
+    // cmd.exe 特殊符号同样本地拦截（与后端元字符表一致）
+    await userEvent.clear(screen.getByLabelText("白名单参数"));
+    await userEvent.type(screen.getByLabelText("白名单参数"), "%PATH%");
+    await userEvent.click(screen.getByRole("button", { name: "添加到白名单" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/shell 符号/);
+    expect(posts).toHaveLength(0);
+    // 参数旗标风险明示（find -exec 一类）
+    expect(screen.getByText(/find 的 -exec/)).toBeInTheDocument();
     await userEvent.clear(screen.getByLabelText("白名单命令"));
     await userEvent.clear(screen.getByLabelText("白名单参数"));
     await userEvent.type(screen.getByLabelText("白名单命令"), "git");

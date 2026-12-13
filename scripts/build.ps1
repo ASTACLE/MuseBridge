@@ -51,6 +51,10 @@ $ErrorActionPreference = "Stop"
 $dist = "$root\internal\gateway\dist"
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 Copy-Item "$root\web\dist" $dist -Recurse
+# .gitkeep is the one tracked file in dist (go:embed needs the dir in a
+# fresh clone); the wholesale replace above deletes it every build and
+# leaves the worktree dirty. Restore it so builds are side-effect free.
+New-Item -ItemType File -Path "$dist\.gitkeep" -Force | Out-Null
 
 Set-Location $root
 go mod tidy
