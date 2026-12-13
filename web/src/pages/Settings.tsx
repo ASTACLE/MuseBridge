@@ -14,12 +14,13 @@ export default function Settings() {
   const { connection, activity } = useStatus();
   const [port, setPort] = useState("");
   const [repo, setRepo] = useState("");
+  const [osakaEntry, setOsakaEntry] = useState("");
   const [autoContinue, setAutoContinue] = useState(false);
   const [autostart, setAutostart] = useState(false);
   useEffect(() => { fetch("/local/v1/onboard/status").then((r) => r.json()).then((d) => setAutostart(!!d.autostart)).catch(() => {}); }, []);
   useEffect(() => {
     fetch("/local/v1/settings").then((r) => r.json())
-      .then((d) => { setRepo(d.repo_url ?? ""); setAutoContinue(!!d.auto_continue); }).catch(() => {});
+      .then((d) => { setRepo(d.repo_url ?? ""); setOsakaEntry(d.osaka_gateway_url ?? ""); setAutoContinue(!!d.auto_continue); }).catch(() => {});
   }, []);
   const saveRepo = async () => {
     const r = await fetch("/local/v1/settings", {
@@ -28,6 +29,14 @@ export default function Settings() {
     });
     if (r.ok) toast.success(repo.trim() ? "已保存，添加账号时会让 Muse 读仓库里的接入说明" : "已清空，添加账号时用内置的简短步骤");
     else toast.error("保存失败");
+  };
+  const saveOsakaEntry = async () => {
+    const r = await fetch("/local/v1/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ osaka_gateway_url: osakaEntry.trim() }),
+    });
+    if (r.ok) toast.success(osakaEntry.trim() ? "已保存，添加账号时提示词只带大阪网关入口和邀请码" : "已清空，添加账号时用内网地址版提示词");
+    else toast.error("保存失败：大阪网关入口要填 https 地址，没上线就留空");
   };
   const savePort = async () => {
     const n = Number(port);
@@ -139,6 +148,22 @@ export default function Settings() {
             <Input value={repo} onChange={(e) => setRepo(e.target.value)}
               placeholder="比如 https://github.com/ASTACLE/MuseBridge" className="max-w-md" />
             <Button variant="outline" onClick={saveRepo}>保存</Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+          <div className="font-medium">大阪网关入口</div>
+          <p className="text-muted-foreground">
+            大阪网关公网入口上线后把 https 地址填这里，添加账号时复制的提示词就只带这个入口和邀请码，
+            新 Muse 经网关验身份、按账号组网开关自动拿配置进内网。还没上线就留空，
+            提示词用内网地址版手动组网，不要填一个打不开的入口。
+          </p>
+          <div className="flex gap-2">
+            <Input value={osakaEntry} onChange={(e) => setOsakaEntry(e.target.value)}
+              placeholder="网关上线后填 https 入口，没上线留空" className="max-w-md" />
+            <Button variant="outline" onClick={saveOsakaEntry}>保存</Button>
           </div>
         </CardContent>
       </Card>

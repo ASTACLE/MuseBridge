@@ -99,6 +99,10 @@ type Settings struct {
 	// repo). Empty until the repo is published; the wizard then
 	// falls back to short human steps in the copied sentence.
 	RepoURL string `json:"repo_url,omitempty"`
+	// OsakaGatewayURL is the public Osaka gateway entry (https).
+	// Empty until the gateway is actually exposed; when set, the
+	// onboard sentence carries only this entry + the invite code.
+	OsakaGatewayURL string `json:"osaka_gateway_url,omitempty"`
 	// AutoContinue: on by default (user asked), toggleable. Eligible waiting-confirmation
 	// waits in an authorized workspace auto-release after a short
 	// visible countdown; sensitive waits still need the user.
@@ -172,6 +176,7 @@ func NewStore(dir string) *Store {
 				s.settings.Tiers[k] = v
 			}
 			s.settings.RepoURL = loaded.RepoURL
+			s.settings.OsakaGatewayURL = loaded.OsakaGatewayURL
 			s.settings.AutoContinue = loaded.AutoContinue
 		}
 	}
@@ -281,7 +286,7 @@ func (s *Store) Settings() Settings {
 	for k, v := range s.settings.Tiers {
 		tiers[k] = v
 	}
-	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, AutoContinue: s.settings.AutoContinue}
+	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, OsakaGatewayURL: s.settings.OsakaGatewayURL, AutoContinue: s.settings.AutoContinue}
 }
 
 // SetRepoURL sets the published repo URL (may be empty) and persists.
@@ -289,6 +294,16 @@ func (s *Store) SetRepoURL(url string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings.RepoURL = url
+	s.bumpLocked()
+	s.saveLocked()
+}
+
+// SetOsakaGatewayURL sets the public Osaka gateway entry (may be
+// empty = gateway not exposed yet) and persists.
+func (s *Store) SetOsakaGatewayURL(url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.OsakaGatewayURL = url
 	s.bumpLocked()
 	s.saveLocked()
 }

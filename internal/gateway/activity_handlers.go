@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -262,11 +263,12 @@ func (s *Server) localActivityHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsRequest struct {
-	Mode         string  `json:"mode"`
-	Tool         string  `json:"tool"`
-	Tier         string  `json:"tier"`
-	RepoURL      *string `json:"repo_url"`
-	AutoContinue *bool   `json:"auto_continue"`
+	Mode            string  `json:"mode"`
+	Tool            string  `json:"tool"`
+	Tier            string  `json:"tier"`
+	RepoURL         *string `json:"repo_url"`
+	OsakaGatewayURL *string `json:"osaka_gateway_url"`
+	AutoContinue    *bool   `json:"auto_continue"`
 }
 
 // localSettingsHandler answers GET/POST /local/v1/settings: the
@@ -287,6 +289,17 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.RepoURL != nil {
 			s.act.SetRepoURL(*req.RepoURL)
+		}
+		if req.OsakaGatewayURL != nil {
+			v := strings.TrimSuffix(strings.TrimSpace(*req.OsakaGatewayURL), "/")
+			if v != "" {
+				u, err := url.Parse(v)
+				if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "大阪网关入口要填 https 地址，没上线就留空"})
+					return
+				}
+			}
+			s.act.SetOsakaGatewayURL(v)
 		}
 		if req.AutoContinue != nil {
 			s.act.SetAutoContinue(*req.AutoContinue)
