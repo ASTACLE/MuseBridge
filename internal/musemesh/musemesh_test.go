@@ -164,7 +164,7 @@ func fakeMB(t *testing.T, knock408First bool) (*httptest.Server, *[]map[string]a
 		reports = append(reports, body)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "task_id": "t-1"})
 	})
-	mux.HandleFunc("/api/v1/roots", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/v1/whoami", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-key" {
 			w.WriteHeader(http.StatusUnauthorized)
 			return

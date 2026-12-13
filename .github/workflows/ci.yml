@@ -26,9 +26,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      # internal/gateway embeds dist/ (built frontend, gitignored).
-      - name: stub embedded frontend
-        run: mkdir -p internal/gateway/dist && echo '<!doctype html><title>ci</title>' > internal/gateway/dist/index.html
+      # internal/gateway embeds dist/; dist/.gitkeep is tracked so a
+      # pure checkout compiles and tests without a frontend build.
       - run: go vet ./...
       - run: go test -shuffle=on ./...
 
@@ -64,9 +63,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: stub embedded frontend
-        shell: bash
-        run: mkdir -p internal/gateway/dist && echo '<!doctype html><title>ci</title>' > internal/gateway/dist/index.html
       - run: go build ./...
       - run: go test -shuffle=on ./...
 

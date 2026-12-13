@@ -1,0 +1,598 @@
+package gateway
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ASTACLE/MuseBridge/internal/audit"
+	"github.com/ASTACLE/MuseBridge/internal/token"
+)
+
+// MuseMesh hub (steps 4-7): MuseBridge is the mailbox between nodes.
+// Nodes only ever dial out to MB (EasyTier no-tun cannot accept), so
+// cross-node work is a job queue the target node claims by polling:
+//
+//	file          A uploads to MB spool -> B claims, downloads, verifies
+//	folder_*      user browses/writes B's authorized share dir via job
+//	task          A delivers a task description to B's inbox (default)
+//	exec          A asks B to run a command (experimental, per-node
+//	              default off, user approval or whitelist, full audit)
+//
+// Every creation, approval, refusal and completion writes an audit
+// entry. Permission switches live on the token record (token.MeshPerms)
+// and are enforced here, never trusted from the node or the UI.
+
+const (
+	meshKindFile         = "file"
+	meshKindFolderList   = "folder_list"
+	meshKindFolderRead   = "folder_read"
+	meshKindFolderWrite  = "folder_write"
+	meshKindFolderDelete = "folder_delete"
+	meshKindTask         = "task"
+	meshKindExec         = "exec"
+)
+
+const (
+	meshPendingApproval = "pending_approval"
+	meshPending         = "pending"
+	meshRunning         = "running"
+	meshDone            = "done"
+	meshFailed          = "failed"
+	meshRejected        = "rejected"
+)
+
+// meshMaxFileBytes caps one relayed file; the spool is a mailbox, not
+// storage. Larger transfers belong on the old channel until chunked
+// resume lands.
+const meshMaxFileBytes = 256 << 20
+
+type meshJob struct {
+	ID        string    `json:"id"`
+	Kind      string    `json:"kind"`
+	FromID    string    `json:"from_id"`
+	FromName  string    `json:"from_name"`
+	ToID      string    `json:"to_id"`
+	ToName    string    `json:"to_name"`
+	Status    string    `json:"status"`
+	Path      string    `json:"path,omitempty"`
+	Content   string    `json:"content,omitempty"`
+	Command   string    `json:"command,omitempty"`
+	Title     string    `json:"title,omitempty"`
+	Body      string    `json:"body,omitempty"`
+	FileName  string    `json:"file_name,omitempty"`
+	FileSize  int64     `json:"file_size,omitempty"`
+	SHA256    string    `json:"sha256,omitempty"`
+	Result    string    `json:"result,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+type meshStore struct {
+	mu   sync.Mutex
+	jobs map[string]*meshJob
+}
+
+func (s *Server) ensureMesh() *meshStore {
+	s.meshOnce.Do(func() {
+		if s.mesh == nil {
+			s.mesh = &meshStore{jobs: map[string]*meshJob{}}
+		}
+	})
+	return s.mesh
+}
+
+func newMeshJobID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return "mesh_" + hex.EncodeToString(b[:])
+}
+
+func (s *Server) meshSpoolDir() string {
+	return filepath.Join(s.cfg.DataDir, "mesh-spool")
+}
+
+// meshCreate validates permissions and enqueues a job. from is nil for
+// user-initiated jobs from the local console.
+func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*meshJob, int, string) {
+	if to.Status != token.StatusActive {
+		return nil, http.StatusForbidden, "target account is disabled"
+	}
+	fromID, fromName := "local", "小文"
+	if from != nil {
+		fromID, fromName = from.ID, from.Name
+	}
+	// A node can never approve or target itself into privilege: self
+	// jobs are refused outright (no批自己, no loopback laundering).
+	if from != nil && from.ID == to.ID {
+		return nil, http.StatusForbidden, "a node cannot send mesh jobs to itself"
+	}
+	switch job.Kind {
+	case meshKindFile:
+		if from == nil || !from.Mesh.FileTransfer || !to.Mesh.FileTransfer {
+			return nil, http.StatusForbidden, "file transfer switch is off for sender or receiver"
+		}
+	case meshKindFolderList, meshKindFolderRead:
+		if !to.Mesh.RemoteFolder {
+			return nil, http.StatusForbidden, "remote folder switch is off for this node"
+		}
+	case meshKindFolderWrite:
+		if !to.Mesh.RemoteFolder || !to.Mesh.FolderWrite {
+			return nil, http.StatusForbidden, "folder write is not authorized for this node"
+		}
+	case meshKindFolderDelete:
+		if !to.Mesh.RemoteFolder || !to.Mesh.FolderDelete {
+			return nil, http.StatusForbidden, "folder delete is not authorized for this node"
+		}
+	case meshKindTask:
+		// Task descriptions are the default cross-node channel; the
+		// receiving Muse decides what to do with it.
+	case meshKindExec:
+		if !to.Mesh.CrossExec {
+			return nil, http.StatusForbidden, "cross-node execution is off for this node (experimental, default off)"
+		}
+	default:
+		return nil, http.StatusBadRequest, "unknown mesh job kind"
+	}
+	job.ID = newMeshJobID()
+	job.FromID, job.FromName = fromID, fromName
+	job.ToID, job.ToName = to.ID, to.Name
+	job.CreatedAt, job.UpdatedAt = time.Now(), time.Now()
+	if job.Kind == meshKindExec && !to.Mesh.Whitelisted(job.Command) {
+		job.Status = meshPendingApproval
+	} else {
+		job.Status = meshPending
+	}
+	store := s.ensureMesh()
+	store.mu.Lock()
+	store.jobs[job.ID] = job
+	store.mu.Unlock()
+	op := map[string]string{
+		meshKindFile: audit.OpMeshFile, meshKindTask: audit.OpMeshTask,
+		meshKindExec: audit.OpMeshExec,
+	}[job.Kind]
+	if op == "" {
+		op = audit.OpMeshFolder
+	}
+	s.auditLog(fromID, op, fmt.Sprintf("%s %s -> %s %s %s", job.ID, fromName, to.Name, job.Kind, meshJobSubject(job)), job.Status)
+	cp := *job
+	return &cp, http.StatusOK, ""
+}
+
+func meshJobSubject(j *meshJob) string {
+	switch j.Kind {
+	case meshKindFile:
+		return j.FileName
+	case meshKindExec:
+		return j.Command
+	case meshKindTask:
+		return j.Title
+	default:
+		return j.Path
+	}
+}
+
+func (s *Server) meshGet(id string) (*meshJob, bool) {
+	store := s.ensureMesh()
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	j, ok := store.jobs[id]
+	if !ok {
+		return nil, false
+	}
+	cp := *j
+	return &cp, true
+}
+
+func (s *Server) meshList() []meshJob {
+	store := s.ensureMesh()
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	out := make([]meshJob, 0, len(store.jobs))
+	for _, j := range store.jobs {
+		out = append(out, *j)
+	}
+	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt.After(out[k].CreatedAt) })
+	return out
+}
+
+// --- node-facing handlers (Bearer auth via requireAuth) ---
+
+// meshSendFileHandler receives a raw file body into the spool and
+// enqueues delivery to the target node. Query: to, name, sha256.
+func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	q := r.URL.Query()
+	to, err := s.tokens.Get(q.Get("to"))
+	if err != nil {
+		writeAPIError(w, http.StatusNotFound, "target account not found")
+		return
+	}
+	name := filepath.Base(strings.TrimSpace(q.Get("name")))
+	if name == "" || name == "." || name == ".." || len(name) > 255 {
+		writeAPIError(w, http.StatusBadRequest, "bad file name")
+		return
+	}
+	wantSHA := strings.ToLower(strings.TrimSpace(q.Get("sha256")))
+	if len(wantSHA) != 64 {
+		writeAPIError(w, http.StatusBadRequest, "sha256 query param required")
+		return
+	}
+	if err := os.MkdirAll(s.meshSpoolDir(), 0o700); err != nil {
+		writeError(w, err)
+		return
+	}
+	tmp, err := os.CreateTemp(s.meshSpoolDir(), "upload-*")
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	tmpName := tmp.Name()
+	h := sha256.New()
+	size, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r.Body, meshMaxFileBytes+1))
+	_ = tmp.Close()
+	if err != nil {
+		_ = os.Remove(tmpName)
+		writeError(w, err)
+		return
+	}
+	if size > meshMaxFileBytes {
+		_ = os.Remove(tmpName)
+		writeAPIError(w, http.StatusRequestEntityTooLarge, "file exceeds mesh relay limit")
+		return
+	}
+	if hex.EncodeToString(h.Sum(nil)) != wantSHA {
+		_ = os.Remove(tmpName)
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "sha256_mismatch")
+		writeAPIError(w, http.StatusBadRequest, "sha256 mismatch: upload corrupted, nothing queued")
+		return
+	}
+	job, status, msg := s.meshCreate(tok, to, &meshJob{
+		Kind: meshKindFile, FileName: name, FileSize: size, SHA256: wantSHA,
+	})
+	if msg != "" {
+		_ = os.Remove(tmpName)
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: "+msg)
+		writeAPIError(w, status, msg)
+		return
+	}
+	if err := os.Rename(tmpName, filepath.Join(s.meshSpoolDir(), job.ID)); err != nil {
+		writeError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job_id": job.ID, "status": job.Status, "size": size})
+}
+
+// meshDownloadHandler serves a spooled file to its receiver only.
+func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	job, ok := s.meshGet(r.PathValue("id"))
+	if !ok || job.Kind != meshKindFile {
+		writeAPIError(w, http.StatusNotFound, "file job not found")
+		return
+	}
+	if job.ToID != tok.ID {
+		writeAPIError(w, http.StatusForbidden, "only the receiver may download this file")
+		return
+	}
+	f, err := os.Open(filepath.Join(s.meshSpoolDir(), job.ID))
+	if err != nil {
+		writeAPIError(w, http.StatusGone, "spooled file already collected")
+		return
+	}
+	defer func() { _ = f.Close() }()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Mesh-SHA256", job.SHA256)
+	_, _ = io.Copy(w, f)
+}
+
+type meshSubmitReq struct {
+	To      string `json:"to"`
+	Kind    string `json:"kind"`
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	Command string `json:"command"`
+	Title   string `json:"title"`
+	Body    string `json:"body"`
+	Confirm bool   `json:"confirm"`
+}
+
+func (s *Server) meshSubmit(from *token.Token, req meshSubmitReq) (*meshJob, int, string) {
+	to, err := s.tokens.Get(req.To)
+	if err != nil {
+		return nil, http.StatusNotFound, "target account not found"
+	}
+	if len(req.Command) > 4096 || len(req.Body) > 65536 || len(req.Content) > 1<<20 || len(req.Path) > 1024 {
+		return nil, http.StatusBadRequest, "mesh job field too large"
+	}
+	if req.Kind == meshKindExec && strings.TrimSpace(req.Command) == "" {
+		return nil, http.StatusBadRequest, "command required"
+	}
+	if req.Kind == meshKindFolderDelete && !req.Confirm {
+		return nil, http.StatusBadRequest, "folder delete requires confirm=true (二次确认)"
+	}
+	return s.meshCreate(from, to, &meshJob{
+		Kind: req.Kind, Path: req.Path, Content: req.Content,
+		Command: req.Command, Title: req.Title, Body: req.Body,
+	})
+}
+
+// meshNodeSubmitHandler: a node sends a task/exec request to a peer.
+func (s *Server) meshNodeSubmitHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req meshSubmitReq
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Kind != meshKindTask && req.Kind != meshKindExec {
+		writeAPIError(w, http.StatusForbidden, "nodes may only submit task or exec jobs")
+		return
+	}
+	job, status, msg := s.meshSubmit(tok, req)
+	if msg != "" {
+		s.auditLog(tok.ID, audit.OpMeshExec, req.Kind+" -> "+req.To, "refused: "+msg)
+		writeAPIError(w, status, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+// meshClaimHandler hands the calling node its pending jobs and marks
+// them running. Pending-approval jobs are never claimable.
+func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	store := s.ensureMesh()
+	store.mu.Lock()
+	var out []meshJob
+	for _, j := range store.jobs {
+		if j.ToID == tok.ID && j.Status == meshPending {
+			j.Status = meshRunning
+			j.UpdatedAt = time.Now()
+			out = append(out, *j)
+		}
+	}
+	store.mu.Unlock()
+	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt.Before(out[k].CreatedAt) })
+	if out == nil {
+		out = []meshJob{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
+}
+
+// meshResultHandler records the target node's outcome. File jobs clear
+// their spool copy on success (mailbox, not storage).
+func (s *Server) meshResultHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		OK     bool   `json:"ok"`
+		Result string `json:"result"`
+		Error  string `json:"error"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Result) > 1<<20 {
+		writeAPIError(w, http.StatusBadRequest, "result too large")
+		return
+	}
+	store := s.ensureMesh()
+	store.mu.Lock()
+	j, ok := store.jobs[r.PathValue("id")]
+	if !ok {
+		store.mu.Unlock()
+		writeAPIError(w, http.StatusNotFound, "job not found")
+		return
+	}
+	if j.ToID != tok.ID {
+		store.mu.Unlock()
+		writeAPIError(w, http.StatusForbidden, "only the target node may report this job")
+		return
+	}
+	if j.Status != meshRunning && j.Status != meshPending {
+		store.mu.Unlock()
+		writeAPIError(w, http.StatusConflict, "job already finished")
+		return
+	}
+	j.Result, j.Error = req.Result, req.Error
+	if req.OK {
+		j.Status = meshDone
+	} else {
+		j.Status = meshFailed
+	}
+	j.UpdatedAt = time.Now()
+	kind, subject, fromName := j.Kind, meshJobSubject(j), j.FromName
+	store.mu.Unlock()
+	if kind == meshKindFile && req.OK {
+		_ = os.Remove(filepath.Join(s.meshSpoolDir(), r.PathValue("id")))
+	}
+	op := audit.OpMeshFolder
+	switch kind {
+	case meshKindFile:
+		op = audit.OpMeshFile
+	case meshKindTask:
+		op = audit.OpMeshTask
+	case meshKindExec:
+		op = audit.OpMeshExec
+	}
+	result := "ok"
+	if !req.OK {
+		result = "failed: " + req.Error
+	}
+	s.auditLog(tok.ID, op, fmt.Sprintf("%s %s <- %s %s", r.PathValue("id"), subject, fromName, kind), result)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// meshJobGetHandler lets sender or receiver poll one job.
+func (s *Server) meshJobGetHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	job, ok := s.meshGet(r.PathValue("id"))
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "job not found")
+		return
+	}
+	if job.FromID != tok.ID && job.ToID != tok.ID {
+		writeAPIError(w, http.StatusForbidden, "not your job")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"job": job})
+}
+
+// --- local console handlers (user, loopback/session gated upstream) ---
+
+func (s *Server) localMeshPermsHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		Mesh token.MeshPerms `json:"mesh"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.Mesh.ExecWhitelist) > 32 {
+		writeAPIError(w, http.StatusBadRequest, "exec whitelist too long")
+		return
+	}
+	for _, p := range req.Mesh.ExecWhitelist {
+		if len(p) > 256 {
+			writeAPIError(w, http.StatusBadRequest, "exec whitelist entry too long")
+			return
+		}
+	}
+	id := r.PathValue("id")
+	if err := s.tokens.SetMesh(id, req.Mesh); err != nil {
+		writeError(w, err)
+		return
+	}
+	s.auditLog("local", audit.OpMeshPerms, id, fmt.Sprintf("file=%v folder=%v write=%v delete=%v exec=%v whitelist=%d",
+		req.Mesh.FileTransfer, req.Mesh.RemoteFolder, req.Mesh.FolderWrite, req.Mesh.FolderDelete, req.Mesh.CrossExec, len(req.Mesh.ExecWhitelist)))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) localMeshJobsHandler(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, http.StatusOK, map[string]any{"jobs": s.meshList()})
+	case http.MethodPost:
+		var req meshSubmitReq
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		job, status, msg := s.meshSubmit(nil, req)
+		if msg != "" {
+			writeAPIError(w, status, msg)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"job": job})
+	default:
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		store := s.ensureMesh()
+		store.mu.Lock()
+		j, ok := store.jobs[r.PathValue("id")]
+		if !ok {
+			store.mu.Unlock()
+			writeAPIError(w, http.StatusNotFound, "job not found")
+			return
+		}
+		if j.Status != meshPendingApproval {
+			store.mu.Unlock()
+			writeAPIError(w, http.StatusConflict, "job is not waiting for approval")
+			return
+		}
+		if approve {
+			j.Status = meshPending
+		} else {
+			j.Status = meshRejected
+		}
+		j.UpdatedAt = time.Now()
+		subject, fromName, toName := meshJobSubject(j), j.FromName, j.ToName
+		store.mu.Unlock()
+		verdict := "approved"
+		if !approve {
+			verdict = "rejected"
+		}
+		s.auditLog("local", audit.OpMeshApprove, fmt.Sprintf("%s %s -> %s: %s", r.PathValue("id"), fromName, toName, subject), verdict)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": verdict})
+	}
+}
+
+// localMeshAuditHandler exposes mesh audit entries (real log tail,
+// filtered) for the node console audit section.
+func (s *Server) localMeshAuditHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	entries, err := s.audit.Tail(1000)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	wantToken := r.URL.Query().Get("token_id")
+	out := []audit.Entry{}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Op, "mesh_") {
+			continue
+		}
+		if wantToken != "" && e.TokenID != wantToken {
+			continue
+		}
+		out = append(out, e)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entries": out})
+}
+
+// meshRevokeNode cancels a node's pending jobs and drops its registry
+// entry. Called when the account is removed/revoked so a dead identity
+// leaves no claimable work behind.
+func (s *Server) meshRevokeNode(tokenID string) {
+	store := s.ensureMesh()
+	store.mu.Lock()
+	for _, j := range store.jobs {
+		if (j.ToID == tokenID || j.FromID == tokenID) &&
+			(j.Status == meshPending || j.Status == meshPendingApproval || j.Status == meshRunning) {
+			j.Status = meshRejected
+			j.Error = "node identity revoked"
+			j.UpdatedAt = time.Now()
+			if j.Kind == meshKindFile {
+				_ = os.Remove(filepath.Join(s.meshSpoolDir(), j.ID))
+			}
+		}
+	}
+	store.mu.Unlock()
+	s.ensureNodes()
+	s.nodes.mu.Lock()
+	delete(s.nodes.nodes, tokenID)
+	s.nodes.mu.Unlock()
+	s.auditLog("local", audit.OpMeshRevoke, tokenID, "pending jobs cancelled, registry entry dropped")
+}

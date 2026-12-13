@@ -149,6 +149,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 	mux.HandleFunc("/report", d.handleReport)
 	mux.HandleFunc("/watch", d.handleWatch)
 	mux.HandleFunc("/knock", d.handleKnock)
+	mux.HandleFunc("/send-file", d.handleSendFile)
+	mux.HandleFunc("/task", d.handleMeshSubmit("task"))
+	mux.HandleFunc("/exec-request", d.handleMeshSubmit("exec"))
+	mux.HandleFunc("/inbox", d.handleInbox)
+	mux.HandleFunc("/job", d.handleJobStatus)
 	srv := &http.Server{Addr: d.cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
@@ -156,6 +161,8 @@ func (d *Daemon) Run(ctx context.Context) error {
 	}()
 	go d.sentinelLoop(ctx)
 	go d.heartbeatLoop(ctx)
+	go d.jobLoop(ctx)
+	go d.updateLoop(ctx)
 	d.postNodeStatus(ctx) // MB sees the node now, not after first heartbeat
 	d.log.Printf("musemesh: node %q listening on %s, mb %s", d.cfg.NodeName, d.cfg.Listen, d.cfg.MBURL)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -365,4 +372,78 @@ func (d *Daemon) postNodeStatus(ctx context.Context) {
 	if err != nil {
 		d.log.Printf("musemesh: node status post failed: %v", err)
 	}
+}
+
+// handleSendFile: POST /send-file {to, path} uploads a local file to a
+// peer node through the MB relay spool.
+func (d *Daemon) handleSendFile(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	var req struct {
+		To   string `json:"to"`
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.To == "" || req.Path == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "to and path required"})
+		return
+	}
+	out, err := d.mb.SendMeshFile(r.Context(), req.To, req.Path)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "mb": out})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleMeshSubmit forwards task/exec requests to MB, which enforces
+// switches, approval and audit. The node never decides peer policy.
+func (d *Daemon) handleMeshSubmit(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+			return
+		}
+		var req map[string]any
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json"})
+			return
+		}
+		req["kind"] = kind
+		out, err := d.mb.SubmitMeshJob(r.Context(), req)
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "mb": out})
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// handleInbox: GET /inbox lists task descriptions delivered to this node.
+func (d *Daemon) handleInbox(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	tasks, err := d.InboxTasks()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tasks": tasks})
+}
+
+// handleJobStatus: GET /job?id=mesh_... polls a sent/received job.
+func (d *Daemon) handleJobStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet || r.URL.Query().Get("id") == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "GET /job?id= required"})
+		return
+	}
+	out, err := d.mb.MeshJobStatus(r.Context(), r.URL.Query().Get("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "mb": out})
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

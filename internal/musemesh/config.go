@@ -42,15 +42,23 @@ type NetworkConfig struct {
 
 // Config is the node tool's on-disk configuration (no secrets).
 type Config struct {
-	NodeName     string        `json:"node_name"`
-	Device       string        `json:"device"`
-	MBURL        string        `json:"mb_url"` // gateway base URL the node talks to (usually the local forward)
-	Listen       string        `json:"listen"` // local loopback API for the Muse process
-	WatchDir     string        `json:"watch_dir"`
-	TaskID       string        `json:"task_id"`
-	HeartbeatSec int           `json:"heartbeat_sec"`
-	SentinelSec  int           `json:"sentinel_sec"`
-	Network      NetworkConfig `json:"network"`
+	NodeName string `json:"node_name"`
+	Device   string `json:"device"`
+	MBURL    string `json:"mb_url"` // gateway base URL the node talks to (usually the local forward)
+	Listen   string `json:"listen"` // local loopback API for the Muse process
+	WatchDir string `json:"watch_dir"`
+	// ShareDir is the only directory remote-folder and file-receive
+	// jobs may touch. Empty = those jobs are refused on this node.
+	ShareDir string `json:"share_dir"`
+	// UpdateManifestURL, when set, is polled for a signed update
+	// manifest. UpdatePubKey is the base64 ed25519 public key that
+	// must have signed it; without a key updates are refused.
+	UpdateManifestURL string        `json:"update_manifest_url"`
+	UpdatePubKey      string        `json:"update_pubkey"`
+	TaskID            string        `json:"task_id"`
+	HeartbeatSec      int           `json:"heartbeat_sec"`
+	SentinelSec       int           `json:"sentinel_sec"`
+	Network           NetworkConfig `json:"network"`
 }
 
 // DefaultConfig returns parameterized defaults. MBURL points at the

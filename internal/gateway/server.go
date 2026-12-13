@@ -48,6 +48,8 @@ type Server struct {
 	pair      *pairStore
 	nodes     *nodeStore
 	nodesOnce sync.Once
+	mesh      *meshStore
+	meshOnce  sync.Once
 	http      *http.Server
 	ln        net.Listener
 	extraMu   sync.Mutex

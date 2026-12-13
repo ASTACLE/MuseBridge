@@ -3,11 +3,15 @@ package musemesh
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -182,10 +186,128 @@ func (c *MBClient) NodeStatus(ctx context.Context, payload map[string]any) error
 	return err
 }
 
-// Verify checks the stored access key against an authenticated
-// endpoint (GET /api/v1/roots). "Key stored" must never be reported
-// as "onboarded" without this: a wrong/revoked key fails here.
+// Verify checks the stored access key against the auth-only identity
+// endpoint (GET /api/v1/whoami). "Key stored" must never be reported
+// as "onboarded" without this: a wrong/revoked key fails here. It
+// deliberately avoids /roots, which depends on 1MCP being up.
 func (c *MBClient) Verify(ctx context.Context) error {
-	_, err := c.do(ctx, http.MethodGet, "/api/v1/roots", nil, true)
+	_, err := c.do(ctx, http.MethodGet, "/api/v1/whoami", nil, true)
 	return err
+}
+
+// ClaimJobs polls MB for jobs addressed to this node that are approved
+// and claimable. Pending-approval exec jobs are never returned.
+func (c *MBClient) ClaimJobs(ctx context.Context) ([]MeshJob, error) {
+	out, err := c.do(ctx, http.MethodPost, "/api/v1/node/jobs/claim", map[string]any{}, true)
+	if err != nil {
+		return nil, err
+	}
+	data, _ := json.Marshal(out["jobs"])
+	var jobs []MeshJob
+	if err := json.Unmarshal(data, &jobs); err != nil {
+		return nil, err
+	}
+	return jobs, nil
+}
+
+// JobResult reports a claimed job's outcome back to MB.
+func (c *MBClient) JobResult(ctx context.Context, id string, ok bool, result, errText string) error {
+	_, err := c.do(ctx, http.MethodPost, "/api/v1/node/jobs/"+url.PathEscape(id)+"/result",
+		map[string]any{"ok": ok, "result": result, "error": errText}, true)
+	return err
+}
+
+// SubmitMeshJob sends a task description or exec request to a peer node.
+func (c *MBClient) SubmitMeshJob(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	return c.do(ctx, http.MethodPost, "/api/v1/mesh/submit", payload, true)
+}
+
+// MeshJobStatus polls one job this node sent or received.
+func (c *MBClient) MeshJobStatus(ctx context.Context, id string) (map[string]any, error) {
+	return c.do(ctx, http.MethodGet, "/api/v1/mesh/jobs/"+url.PathEscape(id), nil, true)
+}
+
+// SendMeshFile uploads a local file to the MB spool for delivery to a
+// peer node. The SHA256 is computed here and verified by MB and again
+// by the receiver.
+func (c *MBClient) SendMeshFile(ctx context.Context, to, path string) (map[string]any, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	tok := ""
+	if c.Token != nil {
+		tok = c.Token()
+	}
+	if tok == "" {
+		return nil, fmt.Errorf("no access key stored yet: finish onboarding first")
+	}
+	q := url.Values{"to": {to}, "name": {pathBase(path)}, "sha256": {hex.EncodeToString(h.Sum(nil))}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.BaseURL+"/api/v1/mesh/send-file?"+q.Encode(), f)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/octet-stream")
+	clone := *c
+	clone.HTTP = &http.Client{Timeout: 10 * time.Minute}
+	resp, err := clone.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	var out map[string]any
+	_ = json.Unmarshal(data, &out)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg, _ := out["error"].(string)
+		return out, &APIError{Status: resp.StatusCode, Message: msg}
+	}
+	return out, nil
+}
+
+func pathBase(p string) string {
+	p = strings.ReplaceAll(p, "\\", "/")
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// DownloadMeshFile streams a spooled file addressed to this node.
+func (c *MBClient) DownloadMeshFile(ctx context.Context, jobID string) (io.ReadCloser, error) {
+	tok := ""
+	if c.Token != nil {
+		tok = c.Token()
+	}
+	if tok == "" {
+		return nil, fmt.Errorf("no access key stored yet")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		c.BaseURL+"/api/v1/mesh/files/"+url.PathEscape(jobID), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	clone := *c
+	clone.HTTP = &http.Client{Timeout: 10 * time.Minute}
+	resp, err := clone.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		return nil, &APIError{Status: resp.StatusCode, Message: strings.TrimSpace(string(data))}
+	}
+	return resp.Body, nil
 }

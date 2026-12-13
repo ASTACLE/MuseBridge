@@ -161,6 +161,7 @@ func (s *Server) tokensRevokeHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	s.meshRevokeNode(id)
 	s.auditLog(id, audit.OpTokenRevoke, "token "+id+" revoked via local UI", "revoked")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

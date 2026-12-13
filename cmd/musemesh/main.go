@@ -47,6 +47,10 @@ func main() {
 		err = cmdSetKey(os.Args[2:])
 	case "status":
 		err = cmdStatus(os.Args[2:])
+	case "install-service":
+		err = cmdInstallService(os.Args[2:])
+	case "update-check":
+		err = cmdUpdateCheck(os.Args[2:])
 	case "version":
 		fmt.Println("musemesh", musemesh.Version)
 	default:
@@ -60,7 +64,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: musemesh <run|knock|set-key|status|version> [--home DIR]")
+	fmt.Fprintln(os.Stderr, "usage: musemesh <run|knock|set-key|status|install-service|update-check|version> [--home DIR]")
 }
 
 func loadHome(args []string, extra func(fs *flag.FlagSet)) (string, musemesh.Config, *flag.FlagSet, error) {
@@ -195,5 +199,50 @@ func cmdStatus(args []string) error {
 		return nil
 	}
 	fmt.Println(string(data))
+	return nil
+}
+
+// cmdInstallService writes the two self-recovery layers (systemd unit
+// + fallback watchdog) into the node home. It activates nothing:
+// activation needs the user's approval on that machine.
+func cmdInstallService(args []string) error {
+	home, cfg, _, err := loadHome(args, nil)
+	if err != nil {
+		return err
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	out, err := musemesh.InstallServiceFiles(home, cfg, exe, "")
+	if err != nil {
+		return err
+	}
+	fmt.Print(out)
+	return nil
+}
+
+// cmdUpdateCheck reports whether a signed newer version exists.
+// It never applies anything by itself.
+func cmdUpdateCheck(args []string) error {
+	home, cfg, _, err := loadHome(args, nil)
+	if err != nil {
+		return err
+	}
+	d, err := musemesh.NewDaemon(home, cfg, log.Default())
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	m, err := d.CheckUpdate(ctx)
+	if err != nil {
+		return err
+	}
+	if m == nil {
+		fmt.Println("musemesh: no update available (current", musemesh.Version+")")
+		return nil
+	}
+	fmt.Printf("musemesh: signed update available: %s -> %s\n", musemesh.Version, m.Version)
 	return nil
 }

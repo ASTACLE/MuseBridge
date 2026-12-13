@@ -10,7 +10,7 @@ import (
 // `go build` runs, and embedded into the binary. There is no runtime
 // dependency on the web/ directory.
 //
-//go:embed dist
+//go:embed all:dist
 var distFS embed.FS
 
 // frontendFS is the embedded React build, rooted at dist/.

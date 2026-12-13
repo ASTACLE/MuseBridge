@@ -1,7 +1,8 @@
 # Build outputs
 musebridge.exe
 musebridge-console.exe
-/internal/gateway/dist/
+/internal/gateway/dist/*
+!/internal/gateway/dist/.gitkeep
 /web/dist/
 
 # Frontend dependencies

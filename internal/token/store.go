@@ -299,6 +299,11 @@ func (s *Store) SetNetworkEnabled(id string, enabled bool) error {
 	return s.setProfile(id, func(tok *Token) { tok.NetworkEnabled = enabled })
 }
 
+// SetMesh replaces the MuseMesh matrix switches for one account.
+func (s *Store) SetMesh(id string, mesh MeshPerms) error {
+	return s.setProfile(id, func(tok *Token) { tok.Mesh = mesh })
+}
+
 func (s *Store) setProfile(id string, apply func(*Token)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

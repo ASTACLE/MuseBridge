@@ -1,0 +1,2 @@
+Placeholder so a pure git checkout can go:embed dist and run gateway tests.
+The real frontend build output is copied here by scripts/build.ps1 and stays gitignored.

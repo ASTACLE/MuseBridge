@@ -41,9 +41,14 @@ type Token struct {
 	// Osaka gateway auto-issue this Muse a Link (EasyTier) config.
 	// Default off (absent in old records = off); the user toggles it
 	// in the account settings. It never carries a network password.
-	NetworkEnabled bool      `json:"network_enabled,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	NetworkEnabled bool `json:"network_enabled,omitempty"`
+	// Mesh holds the MuseMesh matrix switches for this node. All
+	// default off (absent in old records = off). CrossExec is the
+	// experimental direct-execution switch; ExecWhitelist lists
+	// command prefixes that may run without per-call user approval.
+	Mesh      MeshPerms `json:"mesh,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Public is the token as the local UI may show it: everything except
@@ -57,6 +62,7 @@ type Public struct {
 	Avatar         string    `json:"avatar,omitempty"`
 	Device         string    `json:"device,omitempty"`
 	NetworkEnabled bool      `json:"network_enabled"`
+	Mesh           MeshPerms `json:"mesh"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -67,7 +73,7 @@ func (t *Token) Public() Public {
 	copy(roots, t.Roots)
 	return Public{
 		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
-		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, Mesh: t.Mesh, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -139,4 +145,30 @@ func insidePath(abs, base string) bool {
 		base += `\`
 	}
 	return len(abs) > len(base) && strings.EqualFold(abs[:len(base)], base)
+}
+
+// MeshPerms are the per-node MuseMesh matrix switches, toggled by the
+// user in the node console. FolderWrite/FolderDelete only take effect
+// while RemoteFolder is on; the gateway enforces that, the UI merely
+// mirrors it.
+type MeshPerms struct {
+	FileTransfer  bool     `json:"file_transfer"`
+	RemoteFolder  bool     `json:"remote_folder"`
+	FolderWrite   bool     `json:"folder_write"`
+	FolderDelete  bool     `json:"folder_delete"`
+	CrossExec     bool     `json:"cross_exec"`
+	ExecWhitelist []string `json:"exec_whitelist,omitempty"`
+}
+
+// Whitelisted reports whether command starts with an approved prefix.
+// Prefix match on the trimmed command; empty prefixes never match.
+func (m MeshPerms) Whitelisted(command string) bool {
+	cmd := strings.TrimSpace(command)
+	for _, prefix := range m.ExecWhitelist {
+		prefix = strings.TrimSpace(prefix)
+		if prefix != "" && strings.HasPrefix(cmd, prefix) {
+			return true
+		}
+	}
+	return false
 }

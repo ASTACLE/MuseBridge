@@ -114,7 +114,7 @@ func (s *Server) localNodesHandler(w http.ResponseWriter, r *http.Request) {
 	for _, tok := range tokens {
 		entry := map[string]any{
 			"token_id": tok.ID, "name": tok.Name, "device": tok.Device,
-			"network_enabled": tok.NetworkEnabled, "online": false,
+			"network_enabled": tok.NetworkEnabled, "online": false, "mesh": tok.Mesh,
 		}
 		if n, ok := reported[tok.ID]; ok {
 			entry["online"] = n.Online

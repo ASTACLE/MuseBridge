@@ -34,6 +34,13 @@ const (
 	OpTokenDisable  = "token_disable"
 	OpTokenEnable   = "token_enable"
 	OpTokenRevoke   = "token_revoke"
+	OpMeshFile      = "mesh_file"
+	OpMeshFolder    = "mesh_folder"
+	OpMeshTask      = "mesh_task"
+	OpMeshExec      = "mesh_exec"
+	OpMeshApprove   = "mesh_approve"
+	OpMeshPerms     = "mesh_perms"
+	OpMeshRevoke    = "mesh_revoke"
 )
 
 // Entry is one audit line.
