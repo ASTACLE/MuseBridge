@@ -160,6 +160,57 @@ type MeshPerms struct {
 	ExecWhitelist []string `json:"exec_whitelist,omitempty"`
 }
 
+// shellMetaChars can never appear in a whitelisted command or entry:
+// matching is exact argv words, there is no shell to interpret them,
+// and allowing them would only invite concatenation bypasses.
+const shellMetaChars = ";&|$`><(){}*?~#!\n\r"
+
+// ExecWhitelist limits, enforced on every save (console handler).
+const (
+	MaxExecWhitelistEntries = 32
+	MaxExecWhitelistEntry   = 256
+)
+
+// ValidateExecWhitelist checks and normalizes whitelist entries for
+// storage: each entry is whitespace-collapsed to single-space argv
+// words ("git  status " -> "git status"), duplicates are dropped,
+// and empty entries, shell metacharacters and control characters are
+// rejected — such an entry could never match (Whitelisted refuses
+// those commands) and would only mislead the user into thinking a
+// command is approved. Returns the normalized list to store.
+func ValidateExecWhitelist(entries []string) ([]string, error) {
+	if len(entries) > MaxExecWhitelistEntries {
+		return nil, fmt.Errorf("exec whitelist too long: %d entries, max %d",
+			len(entries), MaxExecWhitelistEntries)
+	}
+	out := make([]string, 0, len(entries))
+	seen := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		if strings.ContainsAny(entry, shellMetaChars) {
+			return nil, fmt.Errorf("exec whitelist entry %q contains shell metacharacters; entries are exact command words, no pipes, redirects or chaining", entry)
+		}
+		for _, r := range entry {
+			if (r < 0x20 && r != '\t') || r == 0x7f {
+				return nil, fmt.Errorf("exec whitelist entry %q contains control characters", entry)
+			}
+		}
+		normalized := strings.Join(strings.Fields(entry), " ")
+		if normalized == "" {
+			return nil, fmt.Errorf("exec whitelist entry is empty")
+		}
+		if len(normalized) > MaxExecWhitelistEntry {
+			return nil, fmt.Errorf("exec whitelist entry too long: %d chars, max %d",
+				len(normalized), MaxExecWhitelistEntry)
+		}
+		if seen[normalized] {
+			continue
+		}
+		seen[normalized] = true
+		out = append(out, normalized)
+	}
+	return out, nil
+}
+
 // Whitelisted reports whether command is an exact argv-prefix match
 // of an approved entry AND contains no shell metacharacters. Prefix
 // string matching alone is bypassable by shell concatenation
@@ -167,7 +218,7 @@ type MeshPerms struct {
 // ; & | $ ` > < ( ) { } * ? ~ # ! or newline disqualifies, and the
 // entry's words must equal the command's leading words exactly.
 func (m MeshPerms) Whitelisted(command string) bool {
-	if strings.ContainsAny(command, ";&|$`><(){}*?~#!\n\r") {
+	if strings.ContainsAny(command, shellMetaChars) {
 
 		return false
 	}

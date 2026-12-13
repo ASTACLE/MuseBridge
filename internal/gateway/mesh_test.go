@@ -248,3 +248,54 @@ func TestWhitelistShellBypassAndAccountsMeshField(t *testing.T) {
 		t.Fatalf("accounts list missing mesh field: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Console whitelist editing (node control page): the local mesh
+// handler validates + normalizes entries server-side, refuses shell
+// metacharacters without touching stored perms, and audits saves.
+func TestLocalMeshPermsWhitelistValidation(t *testing.T) {
+	s, _, _, bID, _ := meshServer(t)
+	call := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost,
+			"/local/v1/accounts/"+bID+"/mesh", strings.NewReader(body))
+		req.SetPathValue("id", bID)
+		rec := httptest.NewRecorder()
+		s.localMeshPermsHandler(rec, req)
+		return rec
+	}
+	rec := call(`{"mesh":{"cross_exec":true,"exec_whitelist":["git  status ","echo","git status"]}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save whitelist: %d %s", rec.Code, rec.Body.String())
+	}
+	got, err := s.tokens.Get(bID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Mesh.ExecWhitelist) != 2 || got.Mesh.ExecWhitelist[0] != "git status" ||
+		got.Mesh.ExecWhitelist[1] != "echo" {
+		t.Fatalf("stored whitelist not normalized/deduped: %q", got.Mesh.ExecWhitelist)
+	}
+	// Shell concatenation in an entry: refused, stored perms untouched.
+	rec = call(`{"mesh":{"cross_exec":true,"exec_whitelist":["echo ok; rm -rf x"]}}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("metachar entry: want 400 got %d %s", rec.Code, rec.Body.String())
+	}
+	got, err = s.tokens.Get(bID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Mesh.ExecWhitelist) != 2 {
+		t.Fatalf("refused save must not change stored whitelist: %q", got.Mesh.ExecWhitelist)
+	}
+	// Deleting every entry (empty list) is a valid save.
+	rec = call(`{"mesh":{"cross_exec":true,"exec_whitelist":[]}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear whitelist: %d %s", rec.Code, rec.Body.String())
+	}
+	got, err = s.tokens.Get(bID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Mesh.ExecWhitelist) != 0 {
+		t.Fatalf("whitelist not cleared: %q", got.Mesh.ExecWhitelist)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -51,10 +52,9 @@ const (
 	meshRejected        = "rejected"
 )
 
-// meshMaxFileBytes caps one relayed file; the spool is a mailbox, not
-// storage. Larger transfers belong on the old channel until chunked
-// resume lands.
-const meshMaxFileBytes = 256 << 20
+// meshJobRetention bounds how long finished jobs stay in the queue
+// (and on disk) for status polling and the audit view.
+const meshJobRetention = 7 * 24 * time.Hour
 
 type meshJob struct {
 	ID        string    `json:"id"`
@@ -79,21 +79,19 @@ type meshJob struct {
 }
 
 type meshStore struct {
-	mu   sync.Mutex
-	jobs map[string]*meshJob
+	mu        sync.Mutex
+	jobs      map[string]*meshJob
+	path      string // mesh-jobs.json; empty = in-memory only (tests)
+	limits    meshLimits
+	transfers *transferLimiter
 }
 
 func (s *Server) ensureMesh() *meshStore {
 	s.meshOnce.Do(func() {
 		if s.mesh == nil {
-			s.mesh = &meshStore{jobs: map[string]*meshJob{}}
-		}
-		// Jobs live in memory; any spool file present at startup is
-		// an orphan from a previous run. Remove, never resurrect.
-		if entries, err := os.ReadDir(s.meshSpoolDir()); err == nil {
-			for _, e := range entries {
-				_ = os.Remove(filepath.Join(s.meshSpoolDir(), e.Name()))
-			}
+			// Restores persisted jobs and reconciles the spool:
+			// live file jobs keep their spool copy, orphans go.
+			s.mesh = s.loadMeshStore()
 		}
 	})
 	return s.mesh
@@ -199,13 +197,18 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	}
 	// Prune finished jobs beyond a retention window so the map and
 	// the audit view stay bounded.
-	cutoff := time.Now().Add(-7 * 24 * time.Hour)
+	cutoff := time.Now().Add(-meshJobRetention)
 	for id, j := range store.jobs {
 		if j.UpdatedAt.Before(cutoff) && j.Status != meshPending && j.Status != meshPendingApproval && j.Status != meshRunning {
 			delete(store.jobs, id)
 		}
 	}
 	store.jobs[job.ID] = job
+	if err := store.persistLocked(); err != nil {
+		delete(store.jobs, job.ID)
+		store.mu.Unlock()
+		return nil, http.StatusInternalServerError, "persist mesh job failed: " + err.Error()
+	}
 	store.mu.Unlock()
 	op := map[string]string{
 		meshKindFile: audit.OpMeshFile, meshKindTask: audit.OpMeshTask,
@@ -268,8 +271,10 @@ func (s *Server) meshList() []meshJob {
 
 // meshSendFileHandler receives a raw file body into the spool and
 // enqueues delivery to the target node. Query: to, name, sha256.
+// Relay limits (mesh_limits.go) are enforced before and during the
+// spool write; every refusal is audited.
 func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
-	s.ensureMesh() // orphan cleanup must run before any spool write
+	store := s.ensureMesh() // startup recovery must run before any spool write
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -285,13 +290,32 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		writeAPIError(w, http.StatusBadRequest, "bad file name")
 		return
 	}
-	// Permission and quota precheck BEFORE spooling a single byte:
-	// a switched-off node must not be able to fill the disk.
+	// Permission precheck BEFORE spooling a single byte: a
+	// switched-off node must not be able to fill the disk.
 	if !tok.Mesh.FileTransfer || !to.Mesh.FileTransfer || to.Status != token.StatusActive || tok.ID == to.ID {
 		s.auditLog(tok.ID, audit.OpMeshFile, "upload -> "+to.Name, "refused: file transfer switch off or self")
 		writeAPIError(w, http.StatusForbidden, "file transfer switch is off for sender or receiver")
 		return
 	}
+	wantSHA := strings.ToLower(strings.TrimSpace(q.Get("sha256")))
+	if len(wantSHA) != 64 {
+		writeAPIError(w, http.StatusBadRequest, "sha256 query param required")
+		return
+	}
+	limits := store.limits
+	if r.ContentLength > limits.maxFileBytes {
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: file exceeds relay size limit")
+		writeAPIError(w, http.StatusRequestEntityTooLarge, "file exceeds mesh relay limit")
+		return
+	}
+	release, ok := store.transfers.acquire(tok.ID, limits)
+	if !ok {
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: transfer concurrency limit")
+		w.Header().Set("Retry-After", "10")
+		writeAPIError(w, http.StatusTooManyRequests, "too many concurrent mesh transfers, retry later")
+		return
+	}
+	defer release()
 	var spoolTotal int64
 	if entries, err := os.ReadDir(s.meshSpoolDir()); err == nil {
 		for _, e := range entries {
@@ -300,13 +324,10 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 			}
 		}
 	}
-	if spoolTotal > 1<<30 {
+	if spoolTotal >= limits.spoolQuota ||
+		(r.ContentLength > 0 && spoolTotal+r.ContentLength > limits.spoolQuota) {
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: spool quota full")
 		writeAPIError(w, http.StatusInsufficientStorage, "mesh spool quota full, try later")
-		return
-	}
-	wantSHA := strings.ToLower(strings.TrimSpace(q.Get("sha256")))
-	if len(wantSHA) != 64 {
-		writeAPIError(w, http.StatusBadRequest, "sha256 query param required")
 		return
 	}
 	if err := os.MkdirAll(s.meshSpoolDir(), 0o700); err != nil {
@@ -320,16 +341,31 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 	}
 	tmpName := tmp.Name()
 	h := sha256.New()
-	size, err := io.Copy(io.MultiWriter(tmp, h), io.LimitReader(r.Body, meshMaxFileBytes+1))
+	// Read at most one byte past the tighter of the file cap and the
+	// remaining quota, paced so the relay cannot saturate the channel
+	// reports and heartbeats share.
+	readCap := limits.maxFileBytes
+	if remaining := limits.spoolQuota - spoolTotal; remaining < readCap {
+		readCap = remaining
+	}
+	body := newPacedReader(io.LimitReader(r.Body, readCap+1), limits.rateBytesPerSec)
+	size, err := io.Copy(io.MultiWriter(tmp, h), body)
 	_ = tmp.Close()
 	if err != nil {
 		_ = os.Remove(tmpName)
 		writeError(w, err)
 		return
 	}
-	if size > meshMaxFileBytes {
+	if size > limits.maxFileBytes {
 		_ = os.Remove(tmpName)
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: file exceeds relay size limit")
 		writeAPIError(w, http.StatusRequestEntityTooLarge, "file exceeds mesh relay limit")
+		return
+	}
+	if spoolTotal+size > limits.spoolQuota {
+		_ = os.Remove(tmpName)
+		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: spool quota full")
+		writeAPIError(w, http.StatusInsufficientStorage, "mesh spool quota full, try later")
 		return
 	}
 	if hex.EncodeToString(h.Sum(nil)) != wantSHA {
@@ -338,23 +374,48 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		writeAPIError(w, http.StatusBadRequest, "sha256 mismatch: upload corrupted, nothing queued")
 		return
 	}
+	// The job record is persisted before the spool rename: a crash in
+	// between leaves a job whose spool is missing, which startup
+	// recovery marks failed — never a spool file nobody owns.
 	job, status, msg := s.meshCreate(tok, to, &meshJob{
 		Kind: meshKindFile, FileName: name, FileSize: size, SHA256: wantSHA,
 	})
 	if msg != "" {
 		_ = os.Remove(tmpName)
 		s.auditLog(tok.ID, audit.OpMeshFile, name+" -> "+to.Name, "refused: "+msg)
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "10")
+		}
 		writeAPIError(w, status, msg)
 		return
 	}
 	if err := os.Rename(tmpName, filepath.Join(s.meshSpoolDir(), job.ID)); err != nil {
+		_ = os.Remove(tmpName)
+		s.meshFailJob(job.ID, "spool rename failed: "+err.Error())
 		writeError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"job_id": job.ID, "status": job.Status, "size": size})
 }
 
-// meshDownloadHandler serves a spooled file to its receiver only.
+// meshFailJob marks a job failed and persists it (best effort: the
+// in-memory state is already the safer one).
+func (s *Server) meshFailJob(id, reason string) {
+	store := s.ensureMesh()
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if j, ok := store.jobs[id]; ok && meshJobActive(j.Status) {
+		j.Status = meshFailed
+		j.Error = reason
+		j.UpdatedAt = time.Now()
+		if err := store.persistLocked(); err != nil {
+			log.Printf("musebridge: persist mesh job failure %s: %v", id, err)
+		}
+	}
+}
+
+// meshDownloadHandler serves a spooled file to its receiver only,
+// under the same concurrency and pacing limits as uploads.
 func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	job, ok := s.meshGet(r.PathValue("id"))
 	if !ok || job.Kind != meshKindFile {
@@ -365,6 +426,15 @@ func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok
 		writeAPIError(w, http.StatusForbidden, "only the receiver may download this file")
 		return
 	}
+	store := s.ensureMesh()
+	release, ok := store.transfers.acquire(tok.ID, store.limits)
+	if !ok {
+		s.auditLog(tok.ID, audit.OpMeshFile, "download "+job.ID, "refused: transfer concurrency limit")
+		w.Header().Set("Retry-After", "10")
+		writeAPIError(w, http.StatusTooManyRequests, "too many concurrent mesh transfers, retry later")
+		return
+	}
+	defer release()
 	f, err := os.Open(filepath.Join(s.meshSpoolDir(), job.ID))
 	if err != nil {
 		writeAPIError(w, http.StatusGone, "spooled file already collected")
@@ -373,7 +443,7 @@ func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok
 	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Mesh-SHA256", job.SHA256)
-	_, _ = io.Copy(w, f)
+	_, _ = io.Copy(w, newPacedReader(f, store.limits.rateBytesPerSec))
 }
 
 type meshSubmitReq struct {
@@ -424,6 +494,9 @@ func (s *Server) meshNodeSubmitHandler(w http.ResponseWriter, r *http.Request, t
 	job, status, msg := s.meshSubmit(tok, req)
 	if msg != "" {
 		s.auditLog(tok.ID, audit.OpMeshExec, req.Kind+" -> "+req.To, "refused: "+msg)
+		if status == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "10")
+		}
 		writeAPIError(w, status, msg)
 		return
 	}
@@ -431,7 +504,10 @@ func (s *Server) meshNodeSubmitHandler(w http.ResponseWriter, r *http.Request, t
 }
 
 // meshClaimHandler hands the calling node its pending jobs and marks
-// them running. Pending-approval jobs are never claimable.
+// them running. Pending-approval jobs are never claimable. All state
+// changes of one claim persist together; if the write fails the claim
+// is rolled back and refused, so a node never runs a job MB would
+// forget it handed out.
 func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -443,41 +519,71 @@ func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *t
 	// claim response can never blow the client read cap and silently
 	// strand jobs in running.
 	store.mu.Lock()
-	var candidates []*meshJob
+	var candidates []meshJob
 	for _, j := range store.jobs {
 		if j.ToID != tok.ID {
 			continue
 		}
-		if j.Status == meshRunning && time.Since(j.UpdatedAt) > 5*time.Minute {
-			j.Status = meshPending // node died mid-job: requeue
-		}
-		if j.Status == meshPending {
-			candidates = append(candidates, j)
+		if j.Status == meshPending ||
+			(j.Status == meshRunning && time.Since(j.UpdatedAt) > 5*time.Minute) {
+			candidates = append(candidates, *j)
 		}
 	}
 	store.mu.Unlock()
 	sort.Slice(candidates, func(i, k int) bool { return candidates[i].CreatedAt.Before(candidates[k].CreatedAt) })
+	allowed := map[string]bool{}
+	for i := range candidates {
+		allowed[candidates[i].ID] = s.meshJobStillAllowed(&candidates[i])
+	}
+
+	type transition struct {
+		job             *meshJob
+		status, errText string
+		updatedAt       time.Time
+	}
+	var transitions []transition
+	apply := func(j *meshJob, status, errText string) {
+		transitions = append(transitions, transition{j, j.Status, j.Error, j.UpdatedAt})
+		j.Status, j.Error, j.UpdatedAt = status, errText, time.Now()
+	}
 	var out []meshJob
-	for _, j := range candidates {
-		if len(out) >= 10 {
-			break
-		}
-		if !s.meshJobStillAllowed(j) {
-			store.mu.Lock()
-			j.Status = meshRejected
-			j.Error = "permission switched off or account disabled before claim"
-			j.UpdatedAt = time.Now()
-			store.mu.Unlock()
-			s.auditLog(tok.ID, audit.OpMeshApprove, j.ID+" "+j.Kind, "rejected at claim: permission off")
+	var rejected []meshJob
+	store.mu.Lock()
+	for i := range candidates {
+		j := store.jobs[candidates[i].ID]
+		if j == nil || j.ToID != tok.ID {
 			continue
 		}
-		store.mu.Lock()
-		if j.Status == meshPending {
-			j.Status = meshRunning
-			j.UpdatedAt = time.Now()
-			out = append(out, *j)
+		if j.Status == meshRunning && time.Since(j.UpdatedAt) > 5*time.Minute {
+			apply(j, meshPending, j.Error) // node died mid-job: requeue
 		}
-		store.mu.Unlock()
+		if j.Status != meshPending {
+			continue
+		}
+		if !allowed[j.ID] {
+			apply(j, meshRejected, "permission switched off or account disabled before claim")
+			rejected = append(rejected, *j)
+			continue
+		}
+		if len(out) >= 10 {
+			continue
+		}
+		apply(j, meshRunning, j.Error)
+		out = append(out, *j)
+	}
+	if len(transitions) > 0 {
+		if err := store.persistLocked(); err != nil {
+			for _, tr := range transitions {
+				tr.job.Status, tr.job.Error, tr.job.UpdatedAt = tr.status, tr.errText, tr.updatedAt
+			}
+			store.mu.Unlock()
+			writeAPIError(w, http.StatusInternalServerError, "persist mesh claim failed: "+err.Error())
+			return
+		}
+	}
+	store.mu.Unlock()
+	for _, j := range rejected {
+		s.auditLog(tok.ID, audit.OpMeshApprove, j.ID+" "+j.Kind, "rejected at claim: permission off")
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt.Before(out[k].CreatedAt) })
 	if out == nil {
@@ -523,6 +629,7 @@ func (s *Server) meshResultHandler(w http.ResponseWriter, r *http.Request, tok *
 		writeAPIError(w, http.StatusConflict, "job already finished")
 		return
 	}
+	prev := *j
 	j.Result, j.Error = req.Result, req.Error
 	if req.OK {
 		j.Status = meshDone
@@ -531,6 +638,12 @@ func (s *Server) meshResultHandler(w http.ResponseWriter, r *http.Request, tok *
 	}
 	j.UpdatedAt = time.Now()
 	kind, subject, fromName := j.Kind, meshJobSubject(j), j.FromName
+	if err := store.persistLocked(); err != nil {
+		*j = prev // stay running so the node can report again
+		store.mu.Unlock()
+		writeAPIError(w, http.StatusInternalServerError, "persist mesh result failed: "+err.Error())
+		return
+	}
 	store.mu.Unlock()
 	if kind == meshKindFile && req.OK {
 		_ = os.Remove(filepath.Join(s.meshSpoolDir(), r.PathValue("id")))
@@ -579,16 +692,16 @@ func (s *Server) localMeshPermsHandler(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if len(req.Mesh.ExecWhitelist) > 32 {
-		writeAPIError(w, http.StatusBadRequest, "exec whitelist too long")
+	// Whitelist entries are validated + normalized server-side (the
+	// console UI pre-checks, but the API must not trust it): shell
+	// metacharacters and empty entries are refused, duplicates
+	// dropped, so what is stored is exactly what can match.
+	whitelist, err := token.ValidateExecWhitelist(req.Mesh.ExecWhitelist)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	for _, p := range req.Mesh.ExecWhitelist {
-		if len(p) > 256 {
-			writeAPIError(w, http.StatusBadRequest, "exec whitelist entry too long")
-			return
-		}
-	}
+	req.Mesh.ExecWhitelist = whitelist
 	id := r.PathValue("id")
 	if err := s.tokens.SetMesh(id, req.Mesh); err != nil {
 		writeError(w, err)
@@ -610,6 +723,9 @@ func (s *Server) localMeshJobsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		job, status, msg := s.meshSubmit(nil, req)
 		if msg != "" {
+			if status == http.StatusTooManyRequests {
+				w.Header().Set("Retry-After", "10")
+			}
 			writeAPIError(w, status, msg)
 			return
 		}
@@ -700,8 +816,7 @@ func (s *Server) meshRevokeNode(tokenID string) {
 	store := s.ensureMesh()
 	store.mu.Lock()
 	for _, j := range store.jobs {
-		if (j.ToID == tokenID || j.FromID == tokenID) &&
-			(j.Status == meshPending || j.Status == meshPendingApproval || j.Status == meshRunning) {
+		if (j.ToID == tokenID || j.FromID == tokenID) && meshJobActive(j.Status) {
 			j.Status = meshRejected
 			j.Error = "node identity revoked"
 			j.UpdatedAt = time.Now()
@@ -709,6 +824,12 @@ func (s *Server) meshRevokeNode(tokenID string) {
 				_ = os.Remove(filepath.Join(s.meshSpoolDir(), j.ID))
 			}
 		}
+	}
+	// Revocation stays in force in memory even if the write fails:
+	// resurrecting claimable work for a revoked node is worse.
+	if err := store.persistLocked(); err != nil {
+		log.Printf("musebridge: persist mesh revoke %s: %v", tokenID, err)
+		s.auditLog("local", audit.OpMeshRevoke, tokenID, "persist_failed: "+err.Error())
 	}
 	store.mu.Unlock()
 	s.ensureNodes()

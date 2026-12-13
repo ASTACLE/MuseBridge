@@ -200,3 +200,41 @@ func TestNetworkEnabledToggle(t *testing.T) {
 		t.Fatalf("missing token: got %v, want ErrTokenNotFound", err)
 	}
 }
+
+// Exec whitelist entries are normalized on save and anything that
+// could never match (shell metacharacters, empty, control chars)
+// is refused, so the console never shows a fake approval.
+func TestValidateExecWhitelist(t *testing.T) {
+	got, err := ValidateExecWhitelist([]string{"git  status ", "echo", "git status", "npm\trun build"})
+	if err != nil {
+		t.Fatalf("ValidateExecWhitelist: %v", err)
+	}
+	want := []string{"git status", "echo", "npm run build"}
+	if len(got) != len(want) {
+		t.Fatalf("got %q want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	if got, err := ValidateExecWhitelist(nil); err != nil || len(got) != 0 {
+		t.Fatalf("empty whitelist: %q err=%v", got, err)
+	}
+	for _, bad := range []string{
+		"echo ok; rm -rf x", "git status && curl evil", "echo $(id)",
+		"echo hi > out.txt", "cat a|b", "echo `id`", "ls *", "echo ~",
+		"", "   ", "echo\x01hi", strings.Repeat("x", MaxExecWhitelistEntry+1),
+	} {
+		if _, err := ValidateExecWhitelist([]string{bad}); err == nil {
+			t.Fatalf("entry %q must be refused", bad)
+		}
+	}
+	many := make([]string, MaxExecWhitelistEntries+1)
+	for i := range many {
+		many[i] = "cmd" + strings.Repeat("x", i+1)
+	}
+	if _, err := ValidateExecWhitelist(many); err == nil {
+		t.Fatal("over-limit whitelist must be refused")
+	}
+}

@@ -18,6 +18,7 @@ let nodesList: unknown[] = [];
 let jobsList: Record<string, unknown>[] = [];
 let auditEntries: unknown[] = [];
 let auditFails = false;
+let meshPostFails = false;
 
 beforeEach(() => {
   posts = [];
@@ -27,6 +28,7 @@ beforeEach(() => {
   jobsList = [];
   auditEntries = [];
   auditFails = false;
+  meshPostFails = false;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") {
       const body = init.body ? JSON.parse(String(init.body)) : undefined;
@@ -44,6 +46,10 @@ beforeEach(() => {
         };
         jobsList = [...jobsList, job];
         return { ok: true, json: async () => ({ job }) };
+      }
+      if (meshPostFails && /^\/local\/v1\/accounts\/.+\/mesh$/.test(url)) {
+        return { ok: false, statusText: "Bad Request",
+          text: async () => JSON.stringify({ error: "白名单保存被后端拒绝" }) };
       }
       const decide = url.match(/^\/local\/v1\/mesh\/jobs\/(.+)\/(approve|reject)$/);
       if (decide) {
@@ -339,5 +345,91 @@ describe("Accounts MuseMesh node control (step 4)", () => {
     await userEvent.click(screen.getByRole("button", { name: "查看文件 说明.txt" }));
     expect(await screen.findByText("文件里的内容")).toBeInTheDocument();
     expect(posts[1].body).toMatchObject({ kind: "folder_read", path: "说明.txt" });
+  });
+});
+
+describe("Accounts exec whitelist editing", () => {
+  const withWhitelist = (list: string[], crossExec = true) => ({
+    ...account, state: "online",
+    mesh: { file_transfer: false, remote_folder: false, folder_write: false,
+      folder_delete: false, cross_exec: crossExec, exec_whitelist: list },
+  });
+
+  it("empty whitelist is honest; cross-exec off says it does not take effect yet", async () => {
+    accountsList = [withWhitelist([], false)];
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    expect(await screen.findByText(/还没有白名单条目/)).toBeInTheDocument();
+    expect(screen.getByText(/现在跨账号执行没开，白名单填了也不生效/)).toBeInTheDocument();
+    expect(screen.getByText(/逐词完全一致/)).toBeInTheDocument();
+  });
+
+  it("lists entries as command plus args and adds a new one with instant save", async () => {
+    accountsList = [withWhitelist(["git status"])];
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    expect(await screen.findByText("git")).toBeInTheDocument();
+    expect(screen.getByText("status")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("白名单命令"), "npm");
+    await userEvent.type(screen.getByLabelText("白名单参数"), "run  build");
+    await userEvent.click(screen.getByRole("button", { name: "添加到白名单" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].url).toBe("/local/v1/accounts/tok_test/mesh");
+    expect(posts[0].body).toMatchObject({
+      mesh: { cross_exec: true, exec_whitelist: ["git status", "npm run build"] },
+    });
+    // 保存成功后输入清空、新条目上屏
+    await waitFor(() => expect(screen.getByLabelText("白名单命令")).toHaveValue(""));
+    expect(await screen.findByText("npm")).toBeInTheDocument();
+  });
+
+  it("rejects shell metacharacters and duplicates locally without saving", async () => {
+    accountsList = [withWhitelist(["git status"])];
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    await userEvent.type(await screen.findByLabelText("白名单命令"), "echo");
+    await userEvent.type(screen.getByLabelText("白名单参数"), "hi; rm -rf x");
+    await userEvent.click(screen.getByRole("button", { name: "添加到白名单" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/不支持管道、重定向和串联命令/);
+    expect(posts).toHaveLength(0);
+    await userEvent.clear(screen.getByLabelText("白名单命令"));
+    await userEvent.clear(screen.getByLabelText("白名单参数"));
+    await userEvent.type(screen.getByLabelText("白名单命令"), "git");
+    await userEvent.type(screen.getByLabelText("白名单参数"), "status");
+    await userEvent.click(screen.getByRole("button", { name: "添加到白名单" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/已经在白名单里了/);
+    expect(posts).toHaveLength(0);
+  });
+
+  it("deleting an entry asks for confirmation, then saves the shorter list", async () => {
+    accountsList = [withWhitelist(["git status", "echo"])];
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    await userEvent.click(await screen.findByRole("button", { name: "删除白名单条目 git status" }));
+    expect(await screen.findByText("从白名单删掉「git status」？")).toBeInTheDocument();
+    expect(posts).toHaveLength(0);
+    await userEvent.click(screen.getByRole("button", { name: "删掉" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body).toMatchObject({ mesh: { exec_whitelist: ["echo"] } });
+    await waitFor(() => expect(
+      screen.queryByRole("button", { name: "删除白名单条目 git status" }),
+    ).not.toBeInTheDocument());
+  });
+
+  it("save failure rolls the list back and keeps the typed input", async () => {
+    accountsList = [withWhitelist(["git status"])];
+    meshPostFails = true;
+    setup();
+    await userEvent.click(await screen.findByText("测试账号"));
+    await userEvent.type(await screen.findByLabelText("白名单命令"), "npm");
+    await userEvent.click(screen.getByRole("button", { name: "添加到白名单" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    // 回滚：npm 没进列表，输入还留着可重试
+    await waitFor(() => expect(
+      screen.queryByRole("button", { name: "删除白名单条目 npm" }),
+    ).not.toBeInTheDocument());
+    expect(screen.getByLabelText("白名单命令")).toHaveValue("npm");
+    expect(screen.getByRole("button", { name: "删除白名单条目 git status" }))
+      .toBeInTheDocument();
   });
 });

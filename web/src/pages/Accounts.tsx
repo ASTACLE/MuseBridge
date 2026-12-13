@@ -290,6 +290,137 @@ function MeshPicker({ mesh, busy, onToggle }: {
   );
 }
 
+/* 执行白名单：条目是 argv 词串（"git status"），后端按词逐个精确
+ * 匹配命令开头（后面可再带参数），含 shell 元字符的命令永远不
+ * 放行。这里增删都走父级整包保存（即时生效、失败回滚）；输入先
+ * 本地校验说人话，后端再校验一遍不信任前端。 */
+const WHITELIST_MAX = 32;
+const WHITELIST_ENTRY_MAX = 256;
+const SHELL_META = /[;&|$`><(){}*?~#!\n\r]/;
+
+function whitelistProblem(command: string, args: string, existing: string[]): string {
+  const cmd = command.trim();
+  const argWords = args.trim() ? args.trim().split(/\s+/) : [];
+  if (!cmd) return "先填命令，比如 git、npm、echo。";
+  if (/\s/.test(cmd)) return "命令只能填一个词（程序名），参数填到右边那格。";
+  const entry = [cmd, ...argWords].join(" ");
+  if (SHELL_META.test(entry)) {
+    return "不能带 ; & | $ > < 这类 shell 符号：白名单只认命令和参数本身，不支持管道、重定向和串联命令。";
+  }
+  if (/["']/.test(entry)) {
+    return "不能用引号：每个参数就是一个词，带空格的参数没法用白名单精确匹配，这类命令每次批准更稳妥。";
+  }
+  if (entry.length > WHITELIST_ENTRY_MAX) return `这一条太长了（最多 ${WHITELIST_ENTRY_MAX} 个字符）。`;
+  if (existing.includes(entry)) return `「${entry}」已经在白名单里了，不用重复添加。`;
+  if (existing.length >= WHITELIST_MAX) return `白名单最多 ${WHITELIST_MAX} 条，先删掉不用的再添加。`;
+  return "";
+}
+
+function ExecWhitelist({ accountName, mesh, busy, onSave }: {
+  accountName: string; mesh: MeshPerms; busy: boolean;
+  onSave: (next: string[], doneText: string) => Promise<boolean>;
+}) {
+  const confirm = useConfirm();
+  const [command, setCommand] = useState("");
+  const [args, setArgs] = useState("");
+  const [problem, setProblem] = useState("");
+  const list = mesh.exec_whitelist;
+
+  const add = async () => {
+    const p = whitelistProblem(command, args, list);
+    if (p) { setProblem(p); return; }
+    const entry = [command.trim(), ...(args.trim() ? args.trim().split(/\s+/) : [])].join(" ");
+    setProblem("");
+    if (await onSave([...list, entry], `已把「${entry}」加入「${accountName}」的执行白名单，立刻生效`)) {
+      setCommand(""); setArgs("");
+    }
+  };
+
+  const remove = async (entry: string) => {
+    if (!(await confirm({
+      key: "mesh-whitelist-remove", title: `从白名单删掉「${entry}」？`,
+      description: `删掉后，其他账号再让「${accountName}」执行这条命令，就要你在这里批准了。白名单本身随时可以再加回来。`,
+      confirmLabel: "删掉", destructive: true,
+    }))) return;
+    await onSave(list.filter((e) => e !== entry),
+      `已从「${accountName}」的执行白名单删掉「${entry}」，立刻生效`);
+  };
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label className="text-sm font-medium">执行白名单（免批准命令）</label>
+      <div className="text-sm text-muted-foreground">
+        跨账号执行开着时，只有和下面条目逐词完全一致开头的命令不用你批准
+        （比如条目「git status」放行 git status，后面再带参数也行；
+        git push、git statusx 不放行）。带管道、重定向、串联符号的命令
+        永远要批准，白名单也救不了。
+        {!mesh.cross_exec && " 现在跨账号执行没开，白名单填了也不生效，可以先填好再开开关。"}
+      </div>
+      {list.length === 0 ? (
+        <div className="text-sm text-muted-foreground">
+          还没有白名单条目：跨账号执行的每条命令都要你在这里批准。
+          有常用又安全的命令，在下面添加后就能免批准。
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {list.map((entry) => {
+            const words = entry.split(/\s+/).filter(Boolean);
+            return (
+              <div key={entry} className="flex flex-col gap-1 rounded-xl border px-3 py-2">
+                <div className="flex min-h-11 flex-wrap items-center gap-2">
+                  <span className="text-xs text-muted-foreground">命令</span>
+                  <code className="min-w-0 text-sm font-semibold break-all">{words[0]}</code>
+                  <Button size="sm" variant="ghost" disabled={busy}
+                    aria-label={`删除白名单条目 ${entry}`}
+                    className="ml-auto"
+                    onClick={() => remove(entry)}>
+                    删除
+                  </Button>
+                </div>
+                {words.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-xs text-muted-foreground">参数</span>
+                    {words.slice(1).map((w, i) => (
+                      <code key={`${w}-${i}`}
+                        className="rounded-full bg-muted px-2 py-1 text-sm break-all text-muted-foreground">
+                        {w}
+                      </code>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-0 basis-32">
+          <Input value={command} aria-label="白名单命令" placeholder="命令，如 git"
+            disabled={busy}
+            onChange={(e) => { setCommand(e.target.value); setProblem(""); }} />
+        </div>
+        <div className="min-w-0 flex-1 basis-48">
+          <Input value={args} aria-label="白名单参数" placeholder="参数（可留空，空格分隔，如 status --short）"
+            disabled={busy}
+            onChange={(e) => { setArgs(e.target.value); setProblem(""); }}
+            onKeyDown={(e) => { if (e.key === "Enter") void add(); }} />
+        </div>
+        <Button size="sm" variant="outline" disabled={busy || !command.trim()}
+          onClick={() => void add()}>
+          {busy ? "保存中…" : "添加到白名单"}
+        </Button>
+      </div>
+      {problem && (
+        <div role="alert" className="text-sm break-words text-bad-foreground">{problem}</div>
+      )}
+      <div className="text-sm text-muted-foreground">
+        添加后立刻生效、不用再点保存。参数每个词都要对上才放行，
+        不支持引号包住带空格的参数；拿不准的命令宁可每次批准。
+      </div>
+    </div>
+  );
+}
+
 type FolderEntry = { name: string; dir: boolean; size?: number; mod?: string };
 
 function fmtSize(n?: number): string {
@@ -704,6 +835,27 @@ export default function Accounts() {
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
   };
 
+  /* 矩阵权限整包保存：开关和白名单共用一条路——乐观更新、POST
+   * 即时生效、失败回滚原样并 toast 说清。返回是否保存成功，
+   * 白名单添加失败时保留输入不清空。 */
+  const saveMesh = async (a: Account, next: MeshPerms, doneText: string): Promise<boolean> => {
+    const prev = meshOf(a, meshOverride[a.id]);
+    setMeshOverride((o) => ({ ...o, [a.id]: next }));
+    setMeshBusy(a.id);
+    try {
+      await postJson(`/local/v1/accounts/${a.id}/mesh`, { mesh: next });
+      toast.success(doneText);
+      load(); setAuditKey((k) => k + 1);
+      return true;
+    } catch (e) {
+      setMeshOverride((o) => ({ ...o, [a.id]: prev }));
+      toast.error(`矩阵权限保存失败，已恢复原样：${(e as Error).message}`);
+      return false;
+    } finally {
+      setMeshBusy(null);
+    }
+  };
+
   const toggleMesh = async (a: Account, key: MeshKey, value: boolean) => {
     const prev = meshOf(a, meshOverride[a.id]);
     const next: MeshPerms = { ...prev, [key]: value };
@@ -712,17 +864,12 @@ export default function Accounts() {
       next.folder_write = false; next.folder_delete = false;
     }
     const label = MESH_SWITCHES.find((s) => s.key === key)?.label ?? key;
-    setMeshOverride((o) => ({ ...o, [a.id]: next }));
-    setMeshBusy(a.id);
-    try {
-      await postJson(`/local/v1/accounts/${a.id}/mesh`, { mesh: next });
-      toast.success(`「${a.name}」${label}已${value ? "开" : "关"}，立刻生效`);
-      load(); setAuditKey((k) => k + 1);
-    } catch (e) {
-      setMeshOverride((o) => ({ ...o, [a.id]: prev }));
-      toast.error(`矩阵权限保存失败，已恢复原样：${(e as Error).message}`);
-    }
-    setMeshBusy(null);
+    await saveMesh(a, next, `「${a.name}」${label}已${value ? "开" : "关"}，立刻生效`);
+  };
+
+  const saveWhitelist = async (a: Account, list: string[], doneText: string): Promise<boolean> => {
+    const prev = meshOf(a, meshOverride[a.id]);
+    return saveMesh(a, { ...prev, exec_whitelist: list }, doneText);
   };
 
   const decideExec = async (j: MeshJob, ok: boolean) => {
@@ -1035,6 +1182,10 @@ export default function Accounts() {
                     <MeshPicker mesh={meshOf(a, meshOverride[a.id])}
                       busy={meshBusy === a.id}
                       onToggle={(key, value) => toggleMesh(a, key, value)} />
+                    <ExecWhitelist accountName={a.name}
+                      mesh={meshOf(a, meshOverride[a.id])}
+                      busy={meshBusy === a.id}
+                      onSave={(list, doneText) => saveWhitelist(a, list, doneText)} />
                     {meshOf(a, meshOverride[a.id]).remote_folder && (
                       nodeById.get(a.id)?.online ? (
                         <RemoteFolder account={a}

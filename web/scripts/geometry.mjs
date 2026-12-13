@@ -69,8 +69,12 @@ const mocks = {
   "/local/v1/tokens": { tokens: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], status: "active", created_at: iso(1440), updated_at: iso(5) }] },
   "/local/v1/accounts": {
     workspace: "D:\\Workspace\\Demo", pending: [],
-    accounts: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], state: "online", running_tasks: 1, last_activity: iso(5), current_task: "示例项目", device: "示例设备", has_access_key: true }],
+    accounts: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], state: "online", running_tasks: 1, last_activity: iso(5), current_task: "示例项目", device: "示例设备", has_access_key: true,
+      mesh: { file_transfer: true, remote_folder: false, folder_write: false, folder_delete: false, cross_exec: true, exec_whitelist: ["git status", "npm run build --workspace=web"] } }],
   },
+  "/local/v1/nodes": { nodes: [{ token_id: "tok-demo", name: "Nyx", online: true, virtual_ip: "10.0.0.5", version: "0.1.0", network_up: true, last_seen: iso(2) }] },
+  "/local/v1/mesh/jobs": { jobs: [] },
+  "/local/v1/mesh/audit": { entries: [] },
   "/local/v1/market": {
     connected: true, total: 42, exposed: 40,
     groups: [
@@ -310,6 +314,22 @@ for (const v of VARIANTS) {
     await page("Page.navigate", { url: `${origin}/?v=${v.name}-${p}#${p}` });
     await loaded;
     await new Promise((r) => setTimeout(r, 900));
+    if (p === "accounts") {
+      // Expand the node card so the matrix switches + exec whitelist
+      // editor are inside the geometry gate, not just the collapsed row.
+      await page("Runtime.evaluate", { expression: `(() => {
+        const row = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("Nyx"));
+        if (row) row.click();
+        return !!row;
+      })()`, returnByValue: true });
+      await new Promise((r) => setTimeout(r, 600));
+      await page("Runtime.evaluate", { expression: `(() => {
+        const el = document.querySelector('[aria-label="白名单命令"]');
+        if (el) el.scrollIntoView({ block: "center" });
+        return !!el;
+      })()`, returnByValue: true });
+      await new Promise((r) => setTimeout(r, 300));
+    }
     const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
     const bad = res.result.value || [];
     if (v.width < 768) {
