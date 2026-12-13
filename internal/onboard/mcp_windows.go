@@ -80,7 +80,7 @@ func startBundledMCP(workspace string) bool {
 		return false
 	}
 	node := filepath.Join(bundle, "node.exe")
-	cli := filepath.Join(bundle, "node_modules", "@1mcp", "agent", "dist", "index.js")
+	cli := filepath.Join(bundle, "node_modules", "@1mcp", "agent", "build", "index.js")
 	if _, err := os.Stat(cli); err != nil {
 		// Fall back to the .bin shim layout.
 		cli = filepath.Join(bundle, "node_modules", ".bin", "1mcp.cmd")

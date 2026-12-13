@@ -44,7 +44,7 @@ foreach ($exe in 'uv.exe', 'uvx.exe') {
 # Verify every entry point the preset config points at exists.
 $entries = @(
   'node.exe', 'uv.exe', 'uvx.exe',
-  'node_modules\@1mcp\agent\dist\index.js',
+  'node_modules\@1mcp\agent\build\index.js',
   'node_modules\@modelcontextprotocol\server-filesystem\dist\index.js',
   'node_modules\@modelcontextprotocol\server-sequential-thinking\dist\index.js',
   'node_modules\@wonderwhy-er\desktop-commander\dist\index.js',
