@@ -72,12 +72,17 @@ export function TaskCard({
   const pillX = areaW > 0
     ? pillCollapsed
       ? Math.max(0, areaW - 12 - 36)
-      : Math.max(0, (areaW - (pillW || 36)) / 2)
+      : Math.max(0, (areaW - Math.min(pillW || 36, Math.max(36, areaW - 24))) / 2)
     : 0;
   useEffect(() => {
     if (!isNarrow || !pillOpen) return;
     const onOutside = (e: PointerEvent) => {
-      if (!(e.target as HTMLElement).closest("[data-mb-control-pill]")) setPillOpen(false);
+      const t = e.target as HTMLElement;
+      // 确认框（停止等）打开时点框内按钮不收胶囊，免得框还没答胶囊先没了
+      if (t.closest('[role="dialog"],[role="alertdialog"]')) return;
+      // 菜单遮罩虽在胶囊容器里，点它就是点别处：关菜单的同时一次收起，
+      // 不用点两次
+      if (t.closest("[data-mb-pill-menu-overlay]") || !t.closest("[data-mb-control-pill]")) setPillOpen(false);
     };
     document.addEventListener("pointerdown", onOutside);
     return () => document.removeEventListener("pointerdown", onOutside);
@@ -125,7 +130,7 @@ export function TaskCard({
   const restSteps = task.plan.filter((x) => x.status !== "done");
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
   const elapsedWord = elapsed(task, endMs);
-  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-primary animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
+  const dotCls = task.status === "done" ? "bg-ok" : task.status === "running" ? "bg-ok animate-pulse" : task.status === "paused" || task.status === "waiting" ? "bg-warn animate-pulse" : "bg-muted-foreground/50";
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
     <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-5", step.status === "in_progress" && "font-medium")}>
       {step.status === "done" ? (
@@ -204,9 +209,11 @@ export function TaskCard({
             </Button>
           </div>
           {silent && (
-            <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn">超过 1 分钟没动静，可能卡住了</span>
+            <span className="w-fit rounded-full bg-warn-bg px-2 py-1 text-xs font-medium text-warn">
+              超过 1 分钟没动静，已向 Muse 反馈 {task.stall_feedback_count ?? 0} 次
+            </span>
           )}
-          {(task.directives?.length ?? 0) > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{task.directives![task.directives!.length-1].text}</p>}
+          {(() => { const userDirs = (task.directives ?? []).filter((d) => d.source !== "stall-feedback"); return userDirs.length > 0 && <p className="mb-plan-directive truncate rounded-md bg-warn-bg px-2 py-1 text-xs text-warn">纠偏变更：{userDirs[userDirs.length-1].text}</p>; })()}
           {task.plan.length > 0 && (
             <ol className="flex flex-col">
               {doneSteps.length > 0 && !showDone && (
@@ -322,7 +329,7 @@ export function TaskCard({
               style={{ transform: `translateX(${pillX}px)` }}
               className="absolute bottom-3 left-0 z-20 transition-transform duration-200 motion-reduce:transition-none"
             >
-              <ControlBar task={task} collapsed={pillCollapsed} onNaturalWidth={setPillW} />
+              <ControlBar task={task} collapsed={pillCollapsed} maxWidth={areaW > 0 ? Math.max(36, areaW - 24) : undefined} onNaturalWidth={setPillW} />
               {isNarrow && (
                 <Button
                   type="button"

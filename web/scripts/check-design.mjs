@@ -53,7 +53,7 @@ function walk(dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) walk(p);
-    else if (/\.(tsx|css)$/.test(name)) {
+    else if (/\.(tsx|ts|css)$/.test(name)) {
       const rel = relative(src, p).split("\\").join("/");
       const text = readFileSync(p, "utf8");
       // Sole exception: the prefers-reduced-motion kill-switch,

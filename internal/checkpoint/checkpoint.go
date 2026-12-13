@@ -102,7 +102,47 @@ func clearStaleIndexLock(ctx context.Context, dir string) {
 	}
 }
 
+// resolveRepoDir finds the repo to checkpoint. The reported
+// workspace is often the project folder while the repo lives one
+// level down (e.g. workspace "muse-pc-bridge", repo in "v03/"):
+// git only searches upward, so a parent-of-repo workspace used to
+// be misreported as "not a git repo" and lose its save-point.
+// Look one level down: exactly one child repo is unambiguous and
+// gets checkpointed; several child repos is ambiguous and is
+// reported plainly instead of guessing which one the task edits.
+func resolveRepoDir(ctx context.Context, dir string) (string, string) {
+	if _, err := git(ctx, dir, "rev-parse", "--show-toplevel"); err == nil {
+		return dir, ""
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", "工作目录不是 git 仓库，改动不可撤销"
+	}
+	var repos []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, e.Name(), ".git")); err == nil {
+			repos = append(repos, e.Name())
+		}
+	}
+	switch len(repos) {
+	case 1:
+		return filepath.Join(dir, repos[0]), ""
+	case 0:
+		return "", "工作目录不是 git 仓库，改动不可撤销"
+	default:
+		return "", "工作目录下有多个 git 仓库（" + strings.Join(repos, "、") + "），无法确定存档哪一个，改动不可撤销；报计划时把 workspace 写到具体仓库目录"
+	}
+}
+
 func takeOnce(ctx context.Context, dir string) Info {
+	repoDir, note := resolveRepoDir(ctx, dir)
+	if repoDir == "" {
+		return Info{Kind: "none", Undoable: false, Note: note}
+	}
+	dir = repoDir
 	root, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return Info{Kind: "none", Undoable: false, Note: "工作目录不是 git 仓库，改动不可撤销"}

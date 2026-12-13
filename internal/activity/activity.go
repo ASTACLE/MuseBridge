@@ -192,10 +192,10 @@ func (s *Store) saveLocked() {
 	_ = atomicfile.Write(s.path, data, 0o600)
 }
 
-// ReportTTL is how long a report stays fresh under the current mode.
-func (s *Store) ReportTTL() time.Duration {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// reportTTLLocked is the single source for report freshness:
+// gate, display and lifecycle must agree, so the档位 lives only
+// here (it used to be inlined in three places and could drift).
+func (s *Store) reportTTLLocked() time.Duration {
 	switch s.settings.Mode {
 	case ModeStrict:
 		return 5 * time.Minute
@@ -204,6 +204,13 @@ func (s *Store) ReportTTL() time.Duration {
 	default:
 		return 10 * time.Minute
 	}
+}
+
+// ReportTTL is how long a report stays fresh under the current mode.
+func (s *Store) ReportTTL() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reportTTLLocked()
 }
 
 // SetReport records a progress report and returns it.
@@ -258,14 +265,7 @@ func (s *Store) FreshReport(tokenID string) (Report, bool) {
 	if !ok {
 		return Report{}, false
 	}
-	ttl := 10 * time.Minute
-	switch s.settings.Mode {
-	case ModeStrict:
-		ttl = 5 * time.Minute
-	case ModeLoose:
-		ttl = 30 * time.Minute
-	}
-	return r, time.Since(r.At) <= ttl
+	return r, time.Since(r.At) <= s.reportTTLLocked()
 }
 
 // Tier returns the tier for one gateway tool (allow when unknown).
@@ -379,6 +379,7 @@ func (s *Store) Record(e Event) int64 {
 	if e.TaskID != "" {
 		if t, ok := s.tasks[e.TaskID]; ok {
 			t.LastActivityAt = e.At
+		clearStallFeedbackLocked(t)
 			// Count real tool calls toward plan staleness; reports
 			// and blocked calls do not count.
 			if e.Tool != "report" && e.Status != "blocked" {

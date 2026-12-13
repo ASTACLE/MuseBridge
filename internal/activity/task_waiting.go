@@ -12,7 +12,7 @@ const StalledAfter = 5 * time.Minute
 const CloseableAfter = time.Hour
 
 func (s *Store) sweepStalledLocked(now time.Time) {
-	changed := false
+	changed := s.sweepStallFeedbackLocked(now)
 	for id, t := range s.tasks {
 		if t.Status == TaskWaiting {
 			// Explicit wait: never reclassified as stalled. Only

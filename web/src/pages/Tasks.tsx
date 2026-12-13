@@ -81,7 +81,7 @@ export default function Tasks() {
     t.id !== current?.id &&
     seen[t.id] !== undefined &&
     seen[t.id] !== t.last_activity_at;
-  const finished = tasks.filter((t) => t.status !== "running" && t.status !== "waiting");
+  const finished = tasks.filter((t) => t.status !== "running" && t.status !== "waiting" && t.status !== "paused"); // 暂停的任务还要恢复，不算历史，清除时不删
 
   /* +N overflow circle (Xiaowen 2026-12-13): the top row never
    * wraps and never scrolls. The current task stays expanded as a

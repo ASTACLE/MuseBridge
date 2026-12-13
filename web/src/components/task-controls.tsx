@@ -3,10 +3,10 @@ import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
   PauseIcon, PlayIcon, PlusIcon, SquareIcon,
 } from "lucide-react";
-import { controlTask, errorMessage, type TaskInfo } from "@/lib/api";
+import { controlTask, postJson, type TaskInfo } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
-import { useNow } from "@/components/task-stream";
+import { elapsedMs, useNow } from "@/components/task-stream";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
@@ -17,15 +17,13 @@ import { Switch } from "@/components/ui/switch";
  * task account's workspace, applying immediately. */
 
 function clockElapsed(task: TaskInfo, toMs: number): string {
-  let ms = toMs - new Date(task.started_at).getTime() - (task.paused_total_ms ?? 0);
-  if (task.paused_at) ms -= toMs - new Date(task.paused_at).getTime();
-  const sec = Math.max(0, Math.floor(ms / 1000));
+  const sec = Math.floor(elapsedMs(task, toMs) / 1000);
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
   const mm = h > 0 ? String(m).padStart(2, "0") : String(m);
   return `${h > 0 ? h + ":" : ""}${mm}:${String(ss).padStart(2, "0")}`;
 }
 
-export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: TaskInfo; collapsed?: boolean; onNaturalWidth?: (w: number) => void }) {
+export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }: { task: TaskInfo; collapsed?: boolean; maxWidth?: number; onNaturalWidth?: (w: number) => void }) {
   // Morph measurement: the pill row animates its width between
   // the 36px round button and its natural width. Size/shape
   // match the top task tab (h-9, rounded-full, bg-secondary,
@@ -40,8 +38,15 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
     const el = contentRef.current;
     if (!el) return;
     const measure = () => {
-      setNaturalW(el.offsetWidth);
-      onNaturalWidth?.(el.offsetWidth);
+      // 自然宽逐个子元素实测求和：封顶时状态文字会截断，容器
+      // offsetWidth/scrollWidth 都不再是自然宽；文字按 scrollWidth
+      // （完整文本宽）算，按钮按实际宽算，再加间距和左右内边距。
+      const kids = [...el.children] as HTMLElement[];
+      const gap = 8; // gap-2
+      const w = kids.reduce((sum, k) => sum + Math.max(k.offsetWidth, k.scrollWidth), 0)
+        + gap * Math.max(0, kids.length - 1) + 12 + 4; // pl-3 + pr-1
+      setNaturalW(w);
+      onNaturalWidth?.(w);
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -72,11 +77,6 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
 
   if (["done", "stopped", "stalled", "closeable"].includes(task.status)) return null;
 
-  const post = async (url: string, body: unknown) => {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) throw new Error(await errorMessage(r));
-    return r.json().catch(() => ({}));
-  };
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const act = async (action: "pause" | "resume" | "stop" | "approve-waiting") => {
     setBusy(true); setMsg("");
@@ -86,12 +86,12 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
   };
   const toggleAuto = async () => {
     const next = !auto;
-    try { await post("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
+    try { await postJson("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等待确认都要你点头"); }
     catch (e) { flash((e as Error).message); }
   };
   const setWorkspace = async (rel: string) => {
     try {
-      await post(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
+      await postJson(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
       flash(rel ? `工作区已切到 ${rel}` : "工作区已切到全部项目");
       setWsOpen(false); load();
     } catch (e) { flash((e as Error).message); }
@@ -99,7 +99,7 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
   const pickFolder = async () => {
     flash("已弹出文件夹选择框…");
     try {
-      const d = await post("/local/v1/workspaces/pick", {});
+      const d = await postJson("/local/v1/workspaces/pick", {});
       if (d.cancelled) { flash("没选文件夹"); return; }
       await setWorkspace(d.workspace ?? "");
     } catch (e) { flash((e as Error).message); }
@@ -110,17 +110,18 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
     return norm.split(/[\\/]/).pop() || norm;
   }).join("、");
 
+  const menuOpen = menu && !collapsed; // 折叠/宽窄切换后菜单自动关，不残留
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
   const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
-  const accentBtn = "inline-flex h-7 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
+  const accentBtn = "inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
   return (
     <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
-      {menu && (
+      {menuOpen && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
+          <div data-mb-pill-menu-overlay="" className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
           <div className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
             <div className="flex items-center gap-2 px-3 py-2"
               title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
@@ -159,7 +160,7 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
       )}
       <div
         data-mb-pill-shell=""
-        style={{ width: collapsed ? 36 : naturalW || undefined }}
+        style={{ width: collapsed ? 36 : Math.min(naturalW || 36, maxWidth || naturalW || 36) }}
         className="h-9 overflow-hidden rounded-full bg-secondary shadow-float transition-all duration-200 motion-reduce:transition-none"
       >
         <div
@@ -167,12 +168,12 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
           aria-hidden={collapsed || undefined}
           inert={collapsed}
           className={cn(
-            "flex h-9 w-max items-center gap-2 pr-1 pl-3 transition-all duration-200 motion-reduce:transition-none",
+            "flex h-9 w-full min-w-0 items-center gap-2 pr-1 pl-3 transition-all duration-200 motion-reduce:transition-none",
             collapsed ? "pointer-events-none scale-95 opacity-0" : "scale-100 opacity-100",
           )}
         >
         <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
-        <span className="text-sm font-medium whitespace-nowrap tabular-nums">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium whitespace-nowrap tabular-nums">
           {statusWord} {clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now)}
         </span>
         {waiting && !task.waiting_auto_at ? (
@@ -188,7 +189,7 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
         ) : (
           <>
             <button type="button" disabled={busy} onClick={() => void act("pause")} title="暂停任务"
-              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
+              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
               <PauseIcon className="size-3.5" />暂停
             </button>
             <button type="button" disabled={busy} className={accentBtn}
@@ -200,14 +201,14 @@ export function ControlBar({ task, collapsed = false, onNaturalWidth }: { task: 
           </>
         )}
         <Button type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
-          aria-expanded={menu}
+          aria-expanded={menuOpen}
           onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); }}
-          className={cn("size-7 rounded-full", menu && "bg-muted text-foreground")}>
+          className={cn("size-7 shrink-0 rounded-full", menuOpen && "bg-muted text-foreground")}>
           <MoreHorizontalIcon className="size-5" />
         </Button>
         </div>
       </div>
-      {!menu && msg && <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>}
+      {!menuOpen && msg && <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
         <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn">
           有 {task.directives!.length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到

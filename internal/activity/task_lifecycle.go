@@ -168,14 +168,7 @@ func (s *Store) ValidateTaskCoded(id, tokenID string) (Task, string, string, str
 		}
 		return Task{}, fmt.Sprintf("计划太久没更新：已连续 %d 次工具调用没更新计划清单，写/执行先拦下。下一步：POST /api/v1/report 更新计划，例如 {\"task_id\":\"%s\",\"doing\":\"正在做什么\",\"purpose\":\"为什么做\",\"done_step\":%d,\"current_step\":%d}（当前步是第 %d 步「%s」；这步做完了就把 done_step/current_step 往后推，还在做这步就原样报 current_step 确认），更新完再重试刚才这次调用", t.CallsSincePlanUpdate, id, cur, cur, cur, title), "plan_stale", "先更新计划清单再重试"
 	}
-	ttl := 10 * time.Minute
-	switch s.settings.Mode {
-	case ModeStrict:
-		ttl = 5 * time.Minute
-	case ModeLoose:
-		ttl = 30 * time.Minute
-	}
-	if time.Since(t.LastReportAt) > ttl {
+	if time.Since(t.LastReportAt) > s.reportTTLLocked() {
 		return Task{}, "task purpose report expired: POST /api/v1/report with {task_id:\"" + id + "\", doing, purpose} before write/exec calls", "report_expired", "先刷新汇报再重试"
 	}
 	return *t, "", "", ""
@@ -250,6 +243,7 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 	}
 	t.LastReportAt = now
 	t.LastActivityAt = now
+	clearStallFeedbackLocked(t)
 	// Completion gate: last step ticked must come with finish.
 	// All steps done but no finish report = system催收尾.
 	if !finish && len(t.Plan) > 0 {

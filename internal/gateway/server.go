@@ -8,6 +8,7 @@ package gateway
 import (
 	"context"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -84,7 +85,9 @@ func (s *Server) Start() error {
 	s.cfg.Addr = ln.Addr().String()
 	s.ln = ln
 	if s.cfg.ExtraAddr != "" {
-		_ = s.startExtra()
+		if err := s.startExtra(); err != nil {
+			log.Printf("musebridge: extra listener (EasyTier) failed: %v", err)
+		}
 	}
 	close(s.ready)
 	go s.autoConnect()
@@ -160,7 +163,9 @@ func (s *Server) Shutdown() {
 // program prepares itself and the user only mints a token.
 func (s *Server) autoConnect() {
 	if ts := onboard.CheckTailscale(); ts.Running {
-		_ = onboard.SetupServe(s.cfg.Addr, "127.0.0.1:13050")
+		if err := onboard.SetupServe(s.cfg.Addr, "127.0.0.1:13050"); err != nil {
+			log.Printf("musebridge: tailscale serve setup failed: %v", err)
+		}
 	}
 	if dir, ok := s.roots.Dir("muse"); ok {
 		onboard.EnsureMCPAt(s.cfg.DataDir, dir)

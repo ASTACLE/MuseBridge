@@ -22,7 +22,7 @@
 ## 字阶：五档
 
 `text-xs` 12 / `text-sm` 14（正文默认）/ `text-base` 16 /
-`text-xl` 20 / `text-display` 28（页大标题）。禁止 `text-[13px]`
+`text-xl` 20 / `text-display` 28。各页左上角大标题已去掉（2026-12-13 小文定，太占空间），display 档只留给真正需要大字的空状态等场景，不要再给页面加标题行。禁止 `text-[13px]`
 这类任意值。字重只用 400/500/600/700（normal/medium/semibold/bold）。
 
 ## 间距：4 的倍数

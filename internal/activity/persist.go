@@ -3,9 +3,12 @@ package activity
 import (
 	"bufio"
 	"encoding/json"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
+
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
 
 // persist.go: tasks survive a restart in tasks.json; events are
@@ -98,12 +101,17 @@ func (s *Store) persistLocked() {
 	}
 	data, err := json.Marshal(st)
 	if err != nil {
+		log.Printf("musebridge: tasks marshal failed: %v", err)
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(s.tasksPath), 0o755)
-	tmp := s.tasksPath + ".tmp"
-	if os.WriteFile(tmp, data, 0o600) == nil {
-		_ = os.Rename(tmp, s.tasksPath)
+	if err := os.MkdirAll(filepath.Dir(s.tasksPath), 0o755); err != nil {
+		log.Printf("musebridge: tasks dir create failed: %v", err)
+		return
+	}
+	if err := atomicfile.Write(s.tasksPath, data, 0o600); err != nil {
+		// Never swallow: memory thinks it saved, restart would lose
+		// tasks with no trace of why.
+		log.Printf("musebridge: tasks persist failed: %v", err)
 	}
 }
 
@@ -184,8 +192,12 @@ func (s *Store) compactEventsLocked() {
 			_, _ = w.Write(append(data, '\n'))
 		}
 	}
-	_ = w.Flush()
+	if err := w.Flush(); err != nil {
+		log.Printf("musebridge: events compact flush failed: %v", err)
+	}
 	_ = f.Close()
 	_ = os.Chmod(tmp, 0o600)
-	_ = os.Rename(tmp, s.eventsPath)
+	if err := os.Rename(tmp, s.eventsPath); err != nil {
+		log.Printf("musebridge: events compact rename failed: %v", err)
+	}
 }

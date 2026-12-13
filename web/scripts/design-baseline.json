@@ -136,19 +136,14 @@
    "token": "pl-12"
   },
   {
-   "file": "pages/Tools.tsx",
-   "reason": "96px bottom clearance so content clears mobile bottom nav",
-   "token": "pb-24"
-  },
-  {
    "file": "components/ui/sheet.tsx",
    "reason": "48px sheet header clearance for the close button",
    "token": "pr-12"
   },
   {
-   "file": "pages/Settings.tsx",
-   "reason": "64px bottom clearance so last switch clears status footer",
-   "token": "pb-16"
+   "file": "pages/Tools.tsx",
+   "token": "pr-12",
+   "reason": "search input clearance for inset refresh button (32px button + margins), text must not slide under it"
   }
  ]
 }

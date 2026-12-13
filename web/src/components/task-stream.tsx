@@ -22,10 +22,16 @@ export function useNow(intervalMs = 1000): number {
   return now;
 }
 
-export function elapsed(task: TaskInfo, toMs: number): string {
+// elapsedMs is the single source for task clock math (paused time
+// excluded); elapsed/clockElapsed only format it differently.
+export function elapsedMs(task: TaskInfo, toMs: number): number {
   let ms = toMs - new Date(task.started_at).getTime() - (task.paused_total_ms ?? 0);
   if (task.paused_at) ms -= toMs - new Date(task.paused_at).getTime();
-  const sec = Math.max(0, Math.floor(ms / 1000));
+  return Math.max(0, ms);
+}
+
+export function elapsed(task: TaskInfo, toMs: number): string {
+  const sec = Math.floor(elapsedMs(task, toMs) / 1000);
   if (sec < 60) return `${sec} 秒`;
   const min = Math.floor(sec / 60);
   if (min < 60) return `${min} 分 ${sec % 60} 秒`;

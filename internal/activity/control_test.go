@@ -71,11 +71,16 @@ func TestDeleteClearAndPauseTiming(t *testing.T) {
 	}
 	s.SetTaskControl(a.ID, "stop")
 	s.UpdateTask(b.ID, nil, 0, 1, "", "", true)
+	paused := s.StartTask("tok", "暂停中", "ws4", []string{"一步"}, "做", "验")
+	s.SetTaskControl(paused.ID, "pause")
 	if n := s.ClearFinishedTasks(); n != 2 {
 		t.Fatalf("cleared %d, want 2", n)
 	}
 	if _, ok := s.TaskByID(a.ID); ok {
 		t.Fatal("task survived clear")
+	}
+	if got, ok := s.TaskByID(paused.ID); !ok || got.Status != TaskPaused {
+		t.Fatalf("paused task swept by clear: ok=%v status=%s", ok, got.Status)
 	}
 	// Checkpoint info (incl. untracked snapshot) persists.
 	c := s.StartTask("tok", "丙", "ws3", []string{"一步"}, "做", "验")

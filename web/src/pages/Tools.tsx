@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CACHE_UPDATED_EVENT, cachedJson, errorMessage } from "../lib/api";
+import { CACHE_UPDATED_EVENT, cachedJson, postJson } from "../lib/api";
 import { toast } from "sonner";
 import {
   AppWindowIcon, BookOpenIcon, BrainIcon, ClockIcon, CodeIcon,
@@ -82,14 +82,6 @@ function toolDesc(name: string): string {
   return "暂无中文说明（英文原名在下方小字）";
 }
 
-async function post(url: string, body: unknown) {
-  const r = await fetch(url, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!r.ok) throw new Error(await errorMessage(r));
-  return r.json().catch(() => ({}));
-}
 
 export default function Tools() {
   const confirm = useConfirm();
@@ -150,7 +142,7 @@ export default function Tools() {
     // stale-cache reload here used to bounce the switch back.
     setMarket((m) => m && { ...m, groups: m.groups.map((x) => x.id === g.id ? { ...x, enabled } : x) });
     try {
-      await post("/local/v1/market/switch", { group: g.id, enabled });
+      await postJson("/local/v1/market/switch", { group: g.id, enabled });
       toast.success(enabled ? `「${g.name}」已启用，已同步到 1MCP` : `「${g.name}」已停用，已同步到 1MCP，Muse 看不到也调不了`);
       load(true);
     } catch { setMarket(prev); toast.error("开关失败"); }
@@ -159,14 +151,14 @@ export default function Tools() {
     const prev = market;
     setMarket((m) => m && { ...m, groups: m.groups.map((x) => ({ ...x, tools: x.tools.map((t) => t.name === tool ? { ...t, enabled } : t) })) });
     try {
-      await post("/local/v1/market/switch", { tool, enabled });
+      await postJson("/local/v1/market/switch", { tool, enabled });
       load(true);
     } catch { setMarket(prev); toast.error("开关失败"); }
   };
   const test = async (g: Group) => {
     setTesting(g.id);
     try {
-      const r = await post("/local/v1/market/test", { group: g.id });
+      const r = await postJson<{ ok: boolean; message: string; ms: number }>("/local/v1/market/test", { group: g.id });
       setTestResults((p)=>({...p,[g.id]:r}));
       if (r.ok) toast.success(`${g.name} 测试通过（${r.ms} 毫秒）`);
       else toast.error(`${g.name}：${r.message}`);
@@ -175,7 +167,7 @@ export default function Tools() {
   };
   const uninstall = async (g: Group) => {
     try {
-      await post("/local/v1/plugins/remove", { id: g.id });
+      await postJson("/local/v1/plugins/remove", { id: g.id });
       toast.success(`「${g.name}」已卸载`);
       setDetail(null); load(true);
     } catch { toast.error("卸载失败"); }
@@ -191,14 +183,14 @@ export default function Tools() {
 
   const ghInstall = async () => {
     try {
-      const r = await post("/local/v1/github-sync/install", {});
+      const r = await postJson("/local/v1/github-sync/install", {});
       toast.success(r.message ?? "浏览器会打开 GitHub 登录页");
       load(true);
     } catch { toast.error("没能打开登录窗口，再试一次"); }
   };
   const ghSyncNow = async () => {
     try {
-      const r = await post("/local/v1/github-sync/sync", {});
+      const r = await postJson("/local/v1/github-sync/sync", {});
       if (r.ok) toast.success(r.message); else toast.error(r.message);
       load(true);
     } catch { toast.error("同步没启动，再试一次"); }
@@ -206,7 +198,7 @@ export default function Tools() {
   const ghDisconnect = async () => {
     if (!(await confirm({ key: "github-disconnect", title: "断开 GitHub 同步？", description: "这台电脑上存的 GitHub 登录凭据会被删除，之后自动同步会停。", confirmLabel: "断开", destructive: true }))) return;
     try {
-      const r = await post("/local/v1/github-sync/disconnect", {});
+      const r = await postJson("/local/v1/github-sync/disconnect", {});
       toast.success(r.message);
       load(true);
     } catch { toast.error("断开失败"); }
@@ -218,11 +210,11 @@ export default function Tools() {
       <Icon className="size-6" />
     </span>);
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col pb-24 sm:pb-8">
+    <div className="mx-auto flex w-full max-w-5xl flex-col pb-8">
       <div className="relative">
           <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新" className="absolute top-1/2 right-1 z-10 size-8 -translate-y-1/2"><RefreshCwIcon className="size-4"/></Button>
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
-        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-8 pl-12 text-base shadow-none focus-visible:ring-0" />
+        <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-12 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>
       <div className="flex flex-wrap gap-2 pt-4 pb-1">
         {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} onClick={()=>setCat(c)} className={cn("shrink-0 rounded-full active:scale-95",cat===c&&"bg-foreground font-semibold text-background hover:bg-foreground/90")}>{c}</Button>))}
@@ -238,8 +230,8 @@ export default function Tools() {
             <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.embedded ? `内部运行中${onemcp.settings.pid ? `（进程 ${onemcp.settings.pid}）` : ""}` : "内部 1MCP 未运行"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
             {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
             </div>
-            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await post("/local/v1/onemcp/settings",{auto_update:v});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
-            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await post("/local/v1/onemcp/update",{});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
+            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson("/local/v1/onemcp/settings",{auto_update:v});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
+            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson("/local/v1/onemcp/update",{});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
           </div>
         </div></section>}
       <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-xl font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>

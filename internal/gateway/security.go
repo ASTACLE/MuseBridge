@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -50,8 +51,13 @@ func loadSessionToken(dataDir string) string {
 	}
 	tok := hex.EncodeToString(buf)
 	if dataDir != "" {
-		_ = os.MkdirAll(dataDir, 0o700)
-		_ = atomicfile.Write(path, []byte(tok+"\n"), 0o600)
+		if err := os.MkdirAll(dataDir, 0o700); err != nil {
+			log.Printf("musebridge: session token dir create failed: %v", err)
+		} else if err := atomicfile.Write(path, []byte(tok+"\n"), 0o600); err != nil {
+			// Write failure = token changes on restart and every
+			// connected Muse drops; that must leave a trace.
+			log.Printf("musebridge: session token persist failed: %v", err)
+		}
 	}
 	return tok
 }

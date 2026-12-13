@@ -94,6 +94,34 @@ func TestCheckpointDirtyPreservesUserChanges(t *testing.T) {
 	}
 }
 
+// Workspace reported as the parent folder, repo one level down:
+// the save-point must find the child repo instead of claiming
+// "not a git repo". Several child repos must not be guessed.
+func TestCheckpointFindsSingleChildRepo(t *testing.T) {
+	repo := initRepo(t)
+	parent := t.TempDir()
+	child := filepath.Join(parent, "v03")
+	if err := os.Rename(repo, child); err != nil {
+		t.Fatal(err)
+	}
+	info := Take(context.Background(), parent)
+	if !info.Undoable || info.Kind != "commit" {
+		t.Fatalf("parent-of-repo checkpoint wrong: %+v", info)
+	}
+	if filepath.Clean(info.RepoRoot) != filepath.Clean(child) {
+		t.Fatalf("repo root = %s, want child %s", info.RepoRoot, child)
+	}
+	// A second child repo makes it ambiguous: plainly not undoable.
+	other := initRepo(t)
+	if err := os.Rename(other, filepath.Join(parent, "other")); err != nil {
+		t.Fatal(err)
+	}
+	info = Take(context.Background(), parent)
+	if info.Undoable || !strings.Contains(info.Note, "多个 git 仓库") {
+		t.Fatalf("ambiguous child repos must not be guessed: %+v", info)
+	}
+}
+
 func TestCheckpointNonGitNotUndoable(t *testing.T) {
 	info := Take(context.Background(), t.TempDir())
 	if info.Undoable || info.Kind != "none" || info.Note == "" {

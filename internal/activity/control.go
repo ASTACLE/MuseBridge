@@ -22,6 +22,9 @@ const (
 type Directive struct {
 	Text string    `json:"text"`
 	At   time.Time `json:"at"`
+	// Source marks machine-queued directives (e.g. stall-feedback)
+	// so they can be refreshed/cleared without touching the user's.
+	Source string `json:"source,omitempty"`
 }
 
 // AddDirective queues a user directive on a task.
@@ -141,12 +144,13 @@ func (s *Store) DeleteTask(id string) bool {
 }
 
 // ClearFinishedTasks removes every history task (done/stopped/
-// stalled/closeable/paused). Running/waiting tasks are untouched.
+// stalled/closeable). Running/waiting/paused tasks are untouched:
+// a paused task is meant to be resumed, not swept as history.
 func (s *Store) ClearFinishedTasks() int {
 	s.mu.Lock()
 	ids := []string{}
 	for id, t := range s.tasks {
-		if t.Status != TaskRunning && t.Status != TaskWaiting {
+		if t.Status != TaskRunning && t.Status != TaskWaiting && t.Status != TaskPaused {
 			ids = append(ids, id)
 		}
 	}

@@ -10,7 +10,6 @@ import {
   setToolTier,
   type GatewayTool,
   type Mode,
-  type ToolInfo,
   type ToolTier,
 } from "@/lib/api";
 import { MODE_DESC, MODE_LABEL, TIER_LABEL, TOOL_DESC, TOOL_LABEL } from "@/lib/format";
@@ -26,8 +25,7 @@ import { cn } from "@/lib/utils";
  * description and a three-tier permission control （始终允许 /
  * 需要批准 / 禁止）. "需要批准" means the call needs a fresh
  * progress report and is highlighted live; approval itself happens
- * in the Muse app. Below, the underlying 1MCP tools are listed
- * read-only, grouped by backend. */
+ * in the Muse app. */
 const READ_TOOLS = ["report", "list", "read", "search"];
 
 interface ElevatedRequest {
@@ -38,7 +36,6 @@ interface ElevatedRequest {
 export default function Access() {
   const { activity, refresh } = useStatus();
   const [gateway, setGateway] = useState<GatewayTool[] | null>(null);
-  const [, setTools] = useState<ToolInfo[]>([]);
   const [error, setError] = useState("");
   const [conn, setConn] = useState<OnboardStatus | null>(null);
   const loadConn = () => getOnboardStatus().then(setConn).catch(() => {});
@@ -99,7 +96,6 @@ export default function Access() {
     listTools()
       .then((r) => {
         setGateway(r.gateway);
-        setTools(r.tools);
         setError("");
       })
       .catch((e) => setError(String(e)));

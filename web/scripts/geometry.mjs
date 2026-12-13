@@ -32,7 +32,7 @@ const task = {
     { title: "验证交付", status: "pending" },
   ],
   doing: "正在落地改动", purpose: "视觉回归示例任务", status: "running",
-  started_at: iso(12), last_report_at: iso(1), last_activity_at: iso(1),
+  started_at: iso(12), last_report_at: iso(2), last_activity_at: iso(2), stall_feedback_count: 2,
 };
 const mocks = {
   "/local/v1/connection": {
@@ -190,6 +190,8 @@ const PAGES = ["tasks", "dashboard", "accounts", "tools", "access", "logs", "set
 const VARIANTS = [
   { name: "wide-light", width: 1280, height: 800, theme: "light" },
   { name: "narrow-light", width: 390, height: 844, theme: "light" },
+  { name: "narrow-360", width: 360, height: 800, theme: "light" },
+  { name: "narrow-320", width: 320, height: 720, theme: "light" },
   { name: "wide-dark", width: 1280, height: 800, theme: "dark" },
 ];
 let failures = 0;
@@ -209,7 +211,20 @@ const INVARIANTS = `(() => {
       const ns = getComputedStyle(n);
       if (ns.opacity === "0" && ns.pointerEvents === "none") return null;
     }
-    return r; };
+    // 按裁剪祖先（overflow 非 visible）的可视区裁剪矩形：滚出
+    // 滚动容器可视区的部分实际被裁掉看不见，不能按完整矩形
+    // 判叠压（反馈流滚到底时旧条目矩形会伸到计划头底下）。
+    let { left, right, top, bottom } = r;
+    for (let n = el.parentElement; n; n = n.parentElement) {
+      const ns = getComputedStyle(n);
+      if (/(auto|scroll|hidden|clip)/.test(ns.overflowY + ns.overflowX)) {
+        const nr = n.getBoundingClientRect();
+        left = Math.max(left, nr.left); right = Math.min(right, nr.right);
+        top = Math.max(top, nr.top); bottom = Math.min(bottom, nr.bottom);
+        if (right - left <= 0 || bottom - top <= 0) return null;
+      }
+    }
+    return { left, right, top, bottom, width: right - left, height: bottom - top }; };
   const inter = [...document.querySelectorAll("button,a,input,select,textarea,[role=button],[role=switch]")];
   const rects = [];
   for (const el of inter) { const r = vis(el); if (!r) continue;
@@ -223,6 +238,20 @@ const INVARIANTS = `(() => {
     if (ra.bottom > innerHeight - 32 || rb.bottom > innerHeight - 32 || ra.bottom <= 0 || rb.bottom <= 0) continue; // below fold, scrollable
     const ox = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left);
     const oy = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
+    // 内嵌控件不是叠压：按钮绝对定位嵌在输入框同一容器里（如搜索框
+    // 右端的刷新按钮）时，矩形必然重叠，真正要验的是输入框内边距
+    // 有没有给按钮留够位置、文字会不会钻到按钮底下。留够了放行，
+    // 留不够照样报红——这是检查机制理解包含关系，不是豁免名单。
+    const inset = (btn, inp, rb2, ri) => {
+      if (btn.tagName !== "BUTTON" || inp.tagName !== "INPUT") return false;
+      if (!inp.parentElement || !inp.parentElement.contains(btn)) return false;
+      const padR = parseFloat(getComputedStyle(inp).paddingRight) || 0;
+      const padL = parseFloat(getComputedStyle(inp).paddingLeft) || 0;
+      // 按钮在右端：右边距 + 按钮宽 <= 右内边距；左端同理
+      if (rb2.left > ri.left + ri.width / 2) return (ri.right - rb2.left) <= padR + 1;
+      return (rb2.right - ri.left) <= padL + 1;
+    };
+    if (inset(a, b, ra, rb) || inset(b, a, rb, ra)) continue;
     if (ox > 4 && oy > 4) out.push("overlap " + (a.getAttribute("aria-label")||a.textContent.trim().slice(0,16)) + " x " + (b.getAttribute("aria-label")||b.textContent.trim().slice(0,16)));
   }
   for (const el of document.querySelectorAll("span,p,h1,h2,h3,td,li")) {
@@ -327,6 +356,14 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
     failures++; console.log(`geometry FAIL tasks-more-pick: opened=${opened} menu=${menuCount} picked=${picked} after=${JSON.stringify(after)}`);
   } else console.log(`geometry OK tasks-more-pick (+N menu ${menuCount} items, current now: ${after.current})`);
   await shot("tasks-narrow-circle-picked.png");
+}
+// Stall banner shows the backend feedback counter, not a guess.
+{
+  await page("Page.navigate", { url: `${origin}/?v=stall-banner#tasks` });
+  await new Promise((r) => setTimeout(r, 1200));
+  const banner = await evalJson(`document.body.textContent.includes("已向 Muse 反馈 2 次")`);
+  if (!banner) { failures++; console.log("geometry FAIL stall-banner: 已向 Muse 反馈 2 次 not shown"); }
+  else console.log("geometry OK stall-banner (已向 Muse 反馈 2 次)");
 }
 // ---------- floating control pill resident / round ----------
 // Wide: full pill resident. Narrow: shrinks to a 36px round

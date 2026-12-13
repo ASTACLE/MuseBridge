@@ -82,6 +82,20 @@ export async function errorMessage(res: Response): Promise<string> {
   return text.trim() || res.statusText;
 }
 
+// postJson is THE way pages POST to /local/v1/*: one error shape,
+ // one JSON parse. Pages used to each carry a private copy of this
+ // because localJson was not exported — copies drift, errors differ.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- local API responses are untyped JSON; callers narrow what they use
+export async function postJson<T = Record<string, any>>(path: string, body?: unknown, method = "POST"): Promise<T> {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await errorMessage(res));
+  return res.json().catch(() => ({})) as Promise<T>;
+}
+
 async function localJson(path: string, init?: RequestInit): Promise<unknown> {
   if (!init?.method || init.method === "GET") {
     const hit = inflight.get(path); if (hit) return hit;
@@ -132,7 +146,8 @@ export interface TaskInfo {
   doing: string;
   purpose: string;
   status: "running" | "done" | "paused" | "stopped" | "stalled" | "closeable" | "waiting";
-  directives?: { text: string; at: string }[];
+  directives?: { text: string; at: string; source?: string }[];
+  stall_feedback_count?: number;
   instruction?: string;
   waiting?: string;
   waiting_reason?: string;
@@ -269,14 +284,6 @@ export async function setToolTier(
 // picked by name, job history, audit log, file browsing, the 1MCP
 // tool list, and connection details. The frontend never holds a
 // token plaintext; exec submissions carry only the token id.
-export interface ExecView {
-  job_id: string;
-  status: string;
-  output: string;
-  exit_code?: number;
-  launcher_error: boolean;
-}
-
 export interface JobView {
   job_id: string;
   token_id: string;
@@ -382,16 +389,10 @@ export interface OnboardStatus {
 }
 
 export async function getOnboardStatus(): Promise<OnboardStatus> {
-  const res = await fetch("/local/v1/onboard/status");
-  if (!res.ok) throw new Error("读取引导状态失败");
-  return res.json();
+  return (await localJson("/local/v1/onboard/status")) as OnboardStatus;
 }
 
 export async function onboardServe(): Promise<void> {
-  const res = await fetch("/local/v1/onboard/serve", { method: "POST" });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.error ?? "挂内网映射失败");
-  }
+  await postJson("/local/v1/onboard/serve");
 }
 

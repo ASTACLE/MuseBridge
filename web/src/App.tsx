@@ -318,12 +318,12 @@ function Shell() {
                 >
                   <ErrorBoundary key={page}>
                   {page === "tasks" && <Tasks />}
-                  {page === "dashboard" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Dashboard onNavigate={goPage} /></Suspense>}
-                  {page === "accounts" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Accounts /></Suspense>}
-                  {page === "tools" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Tools /></Suspense>}
-                  {page === "access" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Access /></Suspense>}
-                  {page === "logs" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Logs /></Suspense>}
-                  {page === "settings" && <Suspense fallback={<div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>}><Settings /></Suspense>}
+                  {page === "dashboard" && <Suspense fallback={<PageSkeleton />}><Dashboard onNavigate={goPage} /></Suspense>}
+                  {page === "accounts" && <Suspense fallback={<PageSkeleton />}><Accounts /></Suspense>}
+                  {page === "tools" && <Suspense fallback={<PageSkeleton />}><Tools /></Suspense>}
+                  {page === "access" && <Suspense fallback={<PageSkeleton />}><Access /></Suspense>}
+                  {page === "logs" && <Suspense fallback={<PageSkeleton />}><Logs /></Suspense>}
+                  {page === "settings" && <Suspense fallback={<PageSkeleton />}><Settings /></Suspense>}
                   </ErrorBoundary>
                 </motion.div>
               </AnimatePresence>
@@ -355,6 +355,10 @@ function Shell() {
       <Toaster />
     </div>
   );
+}
+
+function PageSkeleton() {
+  return <div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>;
 }
 
 export default function App() {

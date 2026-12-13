@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useConfirm } from "@/components/confirm-dialog";
-import { errorMessage } from "@/lib/api";
+import { postJson } from "@/lib/api";
 
 /* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
@@ -55,14 +55,6 @@ function Avatar({ name, url, dim }: { name: string; url?: string; dim?: boolean 
   );
 }
 
-async function post(url: string, body?: unknown, method = "POST") {
-  const r = await fetch(url, {
-    method, headers: { "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  if (!r.ok) throw new Error(await errorMessage(r));
-  return r.json().catch(() => ({}));
-}
 
 function ago(iso?: string): string {
   if (!iso) return "还没活动过";
@@ -173,7 +165,7 @@ function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: 
           onChange={(e) => setNewName(e.target.value)} />
         <Button size="sm" variant="outline" disabled={!newName.trim()} onClick={async () => {
           try {
-            await post("/local/v1/workspaces/create", { name: newName.trim() });
+            await postJson("/local/v1/workspaces/create", { name: newName.trim() });
             setRoots(newName.trim()); setNewName(""); loadWs();
             toast.success("项目文件夹已建好并选为工作区");
           } catch (e) { toast.error((e as Error).message); }
@@ -225,14 +217,14 @@ export default function Accounts() {
   const invite = async (replaceId?: string) => {
     setBusy(true);
     try {
-      const r = await post("/local/v1/accounts/add", {});
+      const r = await postJson("/local/v1/accounts/add", {});
       // Clipboard can fail (focus/permission); never claim "已复制"
       // unless the write actually landed. The invite itself is
       // valid either way — the waiting row can re-copy it.
       let copied = true;
       try { await navigator.clipboard.writeText(r.copy_text); }
       catch { copied = false; }
-      if (replaceId) await post(`/local/v1/pairing/${replaceId}/cancel`).catch(() => {});
+      if (replaceId) await postJson(`/local/v1/pairing/${replaceId}/cancel`).catch(() => {});
       if (copied) toast.success("接入提示词已复制，粘贴给要接入的 Muse 就行");
       else toast.error("邀请已生成，但接入提示词没复制上（剪贴板被拦）。在下面「等待加入」那一行点「重新复制接入提示词」");
       load();
@@ -243,7 +235,7 @@ export default function Accounts() {
   const recopy = async (p: Pending) => {
     let r;
     try {
-      r = await post(`/local/v1/pairing/${p.id}/copy`);
+      r = await postJson(`/local/v1/pairing/${p.id}/copy`);
     } catch (e) { toast.error((e as Error).message); load(); return; }
     try {
       await navigator.clipboard.writeText(r.copy_text);
@@ -255,7 +247,7 @@ export default function Accounts() {
 
   const cancelInvite = async (p: Pending) => {
     try {
-      await post(`/local/v1/pairing/${p.id}/cancel`);
+      await postJson(`/local/v1/pairing/${p.id}/cancel`);
       toast.success(TERMINAL.includes(p.stage) ? "已清除" : "邀请已取消");
       load();
     } catch (e) { toast.error(`操作失败：${(e as Error).message}`); }
@@ -267,7 +259,7 @@ export default function Accounts() {
       return;
     }
     try {
-      await post(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
+      await postJson(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
         ok ? { ...approve.scopes, roots: rootsList(approve.roots ?? ""), network_enabled: approve.network } : undefined);
       toast.success(ok
         ? `已允许「${p.reported_name || p.name}」接入，在它那一行点复制接入密钥，填进它弹出的连接卡`
@@ -280,7 +272,7 @@ export default function Accounts() {
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/update`, {
+      await postJson(`/local/v1/accounts/${a.id}/update`, {
         name: edit.name.trim(), ...edit.scopes,
         roots: rootsList(edit.roots), network_enabled: edit.network,
       });
@@ -292,7 +284,7 @@ export default function Accounts() {
   const toggleDisabled = async (a: Account) => {
     const disabling = a.state !== "disabled";
     try {
-      await post(`/local/v1/accounts/${a.id}/${disabling ? "disable" : "enable"}`);
+      await postJson(`/local/v1/accounts/${a.id}/${disabling ? "disable" : "enable"}`);
       toast.success(disabling
         ? `已停用「${a.name}」，它立刻不能再操作这台电脑，点启用可恢复`
         : `已启用「${a.name}」`);
@@ -307,7 +299,7 @@ export default function Accounts() {
       confirmLabel: "移除", destructive: true,
     }))) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/remove`);
+      await postJson(`/local/v1/accounts/${a.id}/remove`);
       toast.success(`已移除「${a.name}」`);
       setOpenId(null); load();
     } catch (e) { toast.error(`移除失败：${(e as Error).message}`); load(); }
@@ -317,7 +309,7 @@ export default function Accounts() {
     if (reset && !(await confirm({ key: "reset-key", title: `重置「${a.name}」的接入密钥？`, description: "旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。", confirmLabel: "重置", destructive: true }))) return;
     let r;
     try {
-      r = await post(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
+      r = await postJson(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
     } catch (e) { toast.error((e as Error).message); load(); return; }
     try {
       await navigator.clipboard.writeText(r.access_key);

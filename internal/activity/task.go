@@ -98,6 +98,11 @@ type Task struct {
 	RecoveryCount      int        `json:"recovery_count,omitempty"`
 	RecoveryLeaseUntil *time.Time `json:"recovery_lease_until,omitempty"`
 	RecoveryEscalated  bool       `json:"recovery_escalated,omitempty"`
+	// Stall feedback counter (stall_feedback.go): how many times
+	// MB has queued feedback to this task's Muse during the
+	// current silent spell. Persisted; cleared on any activity.
+	StallFeedbackCount int        `json:"stall_feedback_count,omitempty"`
+	StallFeedbackAt    *time.Time `json:"stall_feedback_at,omitempty"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.
