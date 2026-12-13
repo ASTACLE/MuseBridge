@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -26,11 +27,16 @@ type Request struct {
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9 _.-]{1,64}$`)
 
-func Validate(r Request) error {
+func Validate(r Request) error { return validate(r, true) }
+
+// validate checks the whitelisted action fields. Purpose is only
+// required when a request is created (the user reads it before
+// approving); the elevated helper never sees it.
+func validate(r Request, needPurpose bool) error {
 	if !nameRe.MatchString(r.Name) {
 		return fmt.Errorf("invalid name")
 	}
-	if r.Purpose == "" {
+	if needPurpose && r.Purpose == "" {
 		return fmt.Errorf("purpose required")
 	}
 	switch r.Action {
@@ -46,6 +52,36 @@ func Validate(r Request) error {
 		return fmt.Errorf("action not whitelisted")
 	}
 	return nil
+}
+
+// Args encodes an approved request for the elevated helper's
+// command line. The request used to travel through a predictable
+// temp file (mb-elev-<id>.json in the shared temp dir): between
+// the user's approval click and the UAC prompt being answered,
+// any same-user process could swap the file's contents, so the
+// helper would run a different whitelisted action than the one
+// approved. Arguments are fixed at process creation and cannot
+// be swapped while UAC waits.
+func Args(r Request) []string {
+	return []string{r.Action, r.Name, strconv.Itoa(r.Port), r.Protocol}
+}
+
+// ParseArgs is the helper side of Args; it re-validates every
+// field, so a hand-crafted command line gets no more than the
+// whitelist allows.
+func ParseArgs(args []string) (Request, error) {
+	if len(args) != 4 {
+		return Request{}, fmt.Errorf("usage: elevated-helper <action> <name> <port> <protocol>")
+	}
+	port, err := strconv.Atoi(args[2])
+	if err != nil {
+		return Request{}, fmt.Errorf("invalid port")
+	}
+	r := Request{Action: args[0], Name: args[1], Port: port, Protocol: args[3]}
+	if err := validate(r, false); err != nil {
+		return Request{}, err
+	}
+	return r, nil
 }
 
 // pendingTTL bounds how long a persisted pending request survives:

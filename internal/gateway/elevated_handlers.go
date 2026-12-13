@@ -56,17 +56,33 @@ func (s *Server) localElevatedDecideHandler(w http.ResponseWriter, r *http.Reque
 	go s.runElevated(req)
 	writeJSON(w, 200, req)
 }
-func (s *Server) runElevated(req elevated.Request) {
-	data, _ := json.Marshal(req)
-	f := filepath.Join(os.TempDir(), "mb-elev-"+req.ID+".json")
-	if err := os.WriteFile(f, data, 0600); err != nil {
-		s.elev.Finish(req.ID, err.Error(), false)
-		return
+
+// psQuote single-quotes a string for PowerShell; embedded single
+// quotes are doubled, which is PowerShell's only escape inside
+// single-quoted strings.
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+}
+
+// elevatedCommand builds the RunAs launch line. The approved
+// request travels as command-line arguments, never through a
+// temp file a same-user process could swap while the UAC
+// prompt waits for the user's click.
+func elevatedCommand(helper string, req elevated.Request) string {
+	args := elevated.Args(req)
+	quoted := make([]string, len(args))
+	for i, a := range args {
+		quoted[i] = psQuote(a)
 	}
-	defer func() { _ = os.Remove(f) }()
+	return "Start-Process -FilePath " + psQuote(helper) +
+		" -ArgumentList @(" + strings.Join(quoted, ",") + ")" +
+		" -Verb RunAs -Wait -WindowStyle Hidden"
+}
+
+func (s *Server) runElevated(req elevated.Request) {
 	exe, _ := os.Executable()
 	helper := filepath.Join(filepath.Dir(exe), "musebridge-elevated.exe")
-	ps := "Start-Process -FilePath '" + helper + "' -ArgumentList '" + f + "' -Verb RunAs -Wait -WindowStyle Hidden"
+	ps := elevatedCommand(helper, req)
 	cmd := exec.Command("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps)
 	procwin.Hide(cmd) // only the UAC prompt may show, never a console flash
 	out, err := cmd.CombinedOutput()

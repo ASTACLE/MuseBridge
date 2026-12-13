@@ -10,6 +10,29 @@ func TestValidate(t *testing.T) {
 		t.Fatal("valid")
 	}
 }
+func TestArgsRoundTrip(t *testing.T) {
+	want := Request{Action: "firewall-allow", Name: "MB Test Rule", Port: 18081, Protocol: "TCP", Purpose: "p"}
+	got, err := ParseArgs(Args(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Action != want.Action || got.Name != want.Name || got.Port != want.Port || got.Protocol != want.Protocol {
+		t.Fatalf("round trip changed request: %+v", got)
+	}
+	// Hand-crafted command lines get no more than the whitelist.
+	for _, args := range [][]string{
+		{"shell", "x", "0", ""},
+		{"firewall-allow", "x", "99999", "TCP"},
+		{"firewall-allow", "x", "80", "SCTP"},
+		{"firewall-allow", "x;calc", "80", "TCP"},
+		{"service-start", "Spooler"},
+		{"service-start", "Spooler", "notaport", ""},
+	} {
+		if _, err := ParseArgs(args); err == nil {
+			t.Fatalf("ParseArgs(%q) accepted", args)
+		}
+	}
+}
 func TestStore(t *testing.T) {
 	s := NewStore()
 	r, _ := s.Create(Request{Action: "service-start", Name: "Spooler", Purpose: "p"})

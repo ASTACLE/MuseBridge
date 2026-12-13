@@ -1,29 +1,22 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
-	"github.com/ASTACLE/MuseBridge/internal/elevated"
-	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"os"
 	"os/exec"
 	"strconv"
+
+	"github.com/ASTACLE/MuseBridge/internal/elevated"
+	"github.com/ASTACLE/MuseBridge/internal/procwin"
 )
 
+// The approved request arrives as command-line arguments, fixed
+// at process creation. It used to arrive via a predictable temp
+// file that a same-user process could swap while the UAC prompt
+// waited, changing what the user had actually approved.
 func main() {
-	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: elevated-helper request.json")
-		os.Exit(2)
-	}
-	data, err := os.ReadFile(os.Args[1])
+	r, err := elevated.ParseArgs(os.Args[1:])
 	if err != nil {
-		panic(err)
-	}
-	var r elevated.Request
-	if err := json.Unmarshal(data, &r); err != nil {
-		panic(err)
-	}
-	if err := elevated.Validate(r); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
