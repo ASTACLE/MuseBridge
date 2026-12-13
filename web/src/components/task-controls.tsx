@@ -34,7 +34,7 @@ import { Switch } from "@/components/ui/switch";
  * (border + float shadow), so they read as one control family
  * stacked in the bottom-right corner. */
 export const FLOAT_ROUND_BTN =
-  "inline-flex size-11 shrink-0 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-float transition hover:text-foreground active:scale-95";
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-full border bg-card/80 text-muted-foreground shadow-float backdrop-blur-md transition hover:bg-card hover:text-foreground active:scale-95";
 
 function clockElapsed(task: TaskInfo, toMs: number): string {
   const sec = Math.floor(elapsedMs(task, toMs) / 1000);

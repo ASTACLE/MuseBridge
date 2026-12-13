@@ -405,9 +405,11 @@ export function TaskCard({
           <Changes task={task} />
           {/* Spacer so the last stream items can scroll clear of
               the floating pill and the jump button instead of
-              hiding behind them: 112px >= jump top offset
-              (68px bottom + 44px button) asserted in geometry. */}
-          <div data-mb-stream-spacer="" className="h-28" />
+              hiding behind them: 128px spacer > jump top offset
+              (68px bottom + 44px button = 112) + 16px breathing
+              room, asserted in geometry. Exactly-112 left the
+              last line touching the buttons (user screenshot). */}
+          <div data-mb-stream-spacer="" className="h-32" />
           </div>
           {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
               sticky float inside the stream it rode on top of

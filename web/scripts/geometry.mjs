@@ -602,7 +602,7 @@ await shot("tasks-narrow-jump.png");
 await evalJson(`(() => { const pill = document.querySelector("[data-mb-control-pill]"); const stream = pill.parentElement.querySelector(":scope > div"); stream.scrollTop = stream.scrollHeight; stream.dispatchEvent(new Event("scroll")); })()`);
 await new Promise((r) => setTimeout(r, 600));
 const jumpGone = await evalJson(`!document.querySelector("[data-mb-jump-bottom]")`);
-if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.anchorW !== 44 || jump.anchorH !== 44 || jump.gapAboveAnchor !== 12 || jump.overlapsPill || jump.spacerH < jump.clearNeeded || !jumpGone) {
+if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.anchorW !== 44 || jump.anchorH !== 44 || jump.gapAboveAnchor !== 12 || jump.overlapsPill || jump.spacerH < jump.clearNeeded + 16 || !jumpGone) {
   failures++; console.log(`geometry FAIL jump-bottom: ${JSON.stringify({ jump, jumpGone })}`);
 } else console.log(`geometry OK jump-bottom (44px arrow circle = anchor size, 12px gap, no text, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
 // ---------- sidebar default + status bar on wide ----------
