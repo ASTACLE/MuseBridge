@@ -136,12 +136,16 @@ func TestRejectEndsInviteImmediately(t *testing.T) {
 
 func TestOnboardSentenceEasyTierFlow(t *testing.T) {
 	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "http://10.0.0.1:18080", "ABCD1234")
+	// The pasted sentence stays short: code + address + follow
+	// ONBOARDING.md. Flow details live there, not in the sentence.
+	if n := len([]rune(s)); n > 320 {
+		t.Fatalf("onboard sentence too long (%d runes): %s", n, s)
+	}
 	for _, want := range []string{
-		"ONBOARDING.md", "EasyTier", "Link", "大阪网关", "组网开关",
-		"http://10.0.0.1:18080/api/v1/health",
-		"http://10.0.0.1:18080/api/v1/pairing/exchange",
-		"敲门", "request_api_access", "custom.musebridge", "接入密钥",
-		"密码不在这句话里", "不要下载或运行来历不明的脚本",
+		"ONBOARDING.md", "ABCD1234", "http://10.0.0.1:18080",
+		"大阪网关", "组网开关", "手动版", "敲门", "建连接器",
+		"密码和接入密钥都不在这句话里", "不要下载运行来历不明的脚本",
+		"MuseBridge 已接通",
 	} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("sentence missing %q: %s", want, s)
@@ -149,7 +153,7 @@ func TestOnboardSentenceEasyTierFlow(t *testing.T) {
 	}
 	// The PC's tailnet is disconnected: the sentence must not send
 	// the new Muse to join it (mentioning it as dead is fine).
-	for _, banned := range []string{"接入我的尾网", "Tailscale 连接器发起入网", "connect.py"} {
+	for _, banned := range []string{"接入我的尾网", "Tailscale 连接器发起入网", "connect.py", "pairing/exchange", "request_api_access"} {
 		if strings.Contains(s, banned) {
 			t.Fatalf("sentence must not contain %q: %s", banned, s)
 		}
