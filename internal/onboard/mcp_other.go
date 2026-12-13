@@ -12,3 +12,4 @@ func StartInstallerUpdate(dataDir, workspace string) InstallerState {
 	st.Message = "安装器只支持 Windows"
 	return st
 }
+func StopManagedMCP() {}

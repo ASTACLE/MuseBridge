@@ -30,15 +30,18 @@ const APIVersion = "1"
 // never listens on 0.0.0.0.
 const DefaultAddr = "127.0.0.1:18080"
 
-// DefaultMCPAddr is the 1MCP endpoint the gateway talks to first:
-// loopback on the same PC. Verified 2026-12-12 against 1MCP 0.40.3:
-// dc get_config and start_process succeed over loopback repeatedly,
-// so the gateway no longer depends on Tailscale Serve for 1MCP.
-// If loopback connect fails, the client rediscovers the Tailscale
-// Serve address (DiscoverMCPAddr) as fallback, then alternates.
-const DefaultMCPAddr = "http://127.0.0.1:3050/mcp"
+// ManagedMCPPort is the loopback port of the 1MCP instance
+// MuseBridge itself starts and owns (embedded, not an external
+// service). It is deliberately not 3050: an external 1MCP left
+// running on 3050 must never be silently adopted as if it were
+// the embedded one (2026-12-13 owner order: 1MCP runs inside
+// MuseBridge, started by it, killed with it).
+const ManagedMCPPort = 13050
 
-// LocalMCPAddr is the loopback 1MCP endpoint (same as default).
+// DefaultMCPAddr is the embedded 1MCP endpoint.
+const DefaultMCPAddr = "http://127.0.0.1:13050/mcp"
+
+// LocalMCPAddr is the embedded loopback endpoint (same as default).
 const LocalMCPAddr = DefaultMCPAddr
 
 // Config is the runtime configuration for the skeleton backend.
@@ -55,10 +58,9 @@ type Config struct {
 	DataDir string
 }
 
-// Default returns the skeleton configuration. The 1MCP address comes
-// from MUSEBRIDGE_MCP_ADDR when set; otherwise loopback
-// DefaultMCPAddr, with Tailscale Serve rediscovery as fallback on
-// connect failure (see cmd/musebridge alternating rediscover).
+// Default returns the skeleton configuration. The 1MCP address is
+// the embedded instance MuseBridge starts itself; the
+// MUSEBRIDGE_MCP_ADDR override exists only for development.
 func Default() Config {
 	mcpAddr := os.Getenv("MUSEBRIDGE_MCP_ADDR")
 	if mcpAddr == "" {

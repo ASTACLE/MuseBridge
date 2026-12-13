@@ -146,17 +146,21 @@ func (s *Server) WaitReady(timeout time.Duration) error {
 
 // Shutdown stops the server gracefully.
 func (s *Server) Shutdown() {
+	// The embedded 1MCP is MuseBridge's child: quitting the app
+	// stops it too (the Job Object also kills it if the app is
+	// force-killed).
+	onboard.StopManagedMCP()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = s.http.Shutdown(ctx)
 }
 
-// autoConnect mounts the tailnet mappings and starts the bundled
+// autoConnect mounts the tailnet mappings and starts the embedded
 // 1MCP in the background: connecting a Muse needs no wizard, the
 // program prepares itself and the user only mints a token.
 func (s *Server) autoConnect() {
 	if ts := onboard.CheckTailscale(); ts.Running {
-		_ = onboard.SetupServe(s.cfg.Addr, "127.0.0.1:3050")
+		_ = onboard.SetupServe(s.cfg.Addr, "127.0.0.1:13050")
 	}
 	if dir, ok := s.roots.Dir("muse"); ok {
 		onboard.EnsureMCPAt(s.cfg.DataDir, dir)

@@ -53,7 +53,7 @@ func (s *Server) localOnboardServeHandler(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if err := onboard.SetupServe(s.cfg.Addr, "127.0.0.1:3050"); err != nil {
+	if err := onboard.SetupServe(s.cfg.Addr, "127.0.0.1:13050"); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
 	}

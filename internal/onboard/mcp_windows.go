@@ -10,15 +10,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
+	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
+	"github.com/ASTACLE/MuseBridge/internal/config"
 	"github.com/ASTACLE/MuseBridge/internal/procwin"
 )
 
-const mcpLocalPort = "127.0.0.1:3050"
+// mcpLocalPort is the embedded instance's internal loopback
+// address. External 1MCP instances (3050, scheduled tasks) are
+// never adopted.
+var mcpLocalPort = "127.0.0.1:" + strconv.Itoa(config.ManagedMCPPort)
 
 func mcpReachable() bool {
 	conn, err := net.DialTimeout("tcp", mcpLocalPort, 800*time.Millisecond)
@@ -47,34 +52,28 @@ func InstallerDir() string {
 }
 func BundleDir() string { return InstallerDir() }
 
-var (
-	ensureMu   sync.Mutex
-	lastEnsure time.Time
-	installMu  sync.Mutex
-)
+var installMu sync.Mutex
 
-// EnsureMCPAt: existing external 1MCP wins. Otherwise first
-// initialization pulls latest into the managed runtime, starts
-// it, and schedules the daily auto-update check.
+// EnsureMCPAt starts (or keeps) the embedded 1MCP: MuseBridge
+// pulls the managed runtime on first initialization, starts it
+// as its own child on the internal port, restarts it if it
+// crashes, and stops it when MuseBridge quits. An external 1MCP
+// already running elsewhere is ignored, never adopted.
 func EnsureMCPAt(dataDir, workspace string) bool {
-	if mcpReachable() {
+	sup.mu.Lock()
+	sup.dataDir, sup.workspace = dataDir, workspace
+	alive := sup.cmd != nil && sup.cmd.Process != nil
+	if !sup.loop {
+		sup.stop = false
+		sup.loop = true
+		sup.done = make(chan struct{})
+		go supLoop(sup.done)
+	}
+	sup.mu.Unlock()
+	if alive {
 		go maybeAutoUpdate(dataDir, workspace)
-		return true
 	}
-	ensureMu.Lock()
-	if time.Since(lastEnsure) < time.Minute {
-		ensureMu.Unlock()
-		return false
-	}
-	lastEnsure = time.Now()
-	ensureMu.Unlock()
-	go func() {
-		if err := InstallOrUpdate(dataDir, workspace, false); err != nil {
-			return
-		}
-		startManagedMCP(dataDir, workspace)
-	}()
-	return false
+	return alive && mcpReachable()
 }
 func EnsureMCP(workspace string) bool { return EnsureMCPAt(defaultDataDir(), workspace) }
 func defaultDataDir() string {
@@ -89,7 +88,9 @@ func maybeAutoUpdate(dataDir, workspace string) {
 	if !st.Managed || !UpdateDue(st, time.Now()) {
 		return
 	}
-	_ = InstallOrUpdate(dataDir, workspace, true)
+	if err := InstallOrUpdate(dataDir, workspace, true); err == nil {
+		restartManagedMCP(dataDir, workspace)
+	}
 }
 
 // InstallOrUpdate installs into a staging folder, verifies every
@@ -146,19 +147,19 @@ func InstallOrUpdate(dataDir, workspace string, update bool) error {
 	// PC without system Node must still initialize (v0.4.43/44 bug).
 	node := filepath.Join(installer, "node.exe")
 	npmCli := filepath.Join(installer, "npm", "package", "bin", "npm-cli.js")
-	if _, err := os.Stat(node); err == nil {
-		if _, err := os.Stat(npmCli); err == nil {
-			cmd = exec.CommandContext(ctx, node, append([]string{npmCli}, args...)...)
-		}
+	if err := verifyNode(node); err != nil {
+		return setInstallerError(dataDir, err.Error())
 	}
-	if cmd == nil {
-		if p, err := exec.LookPath("npm.cmd"); err == nil {
-			cmd = exec.CommandContext(ctx, "cmd.exe", append([]string{"/c", p}, args...)...)
-		} else {
-			return setInstallerError(dataDir, "安装器里没有 npm，拉不了最新工具")
-		}
+	if _, err := os.Stat(npmCli); err != nil {
+		return setInstallerError(dataDir, "安装器里没有 npm，拉不了最新工具")
 	}
+	cmd = exec.CommandContext(ctx, node, append([]string{npmCli}, args...)...)
 	cmd.Dir = staging
+	cmd.Env = append(os.Environ(),
+		"PATH="+installer+";"+os.Getenv("PATH"),
+		"npm_config_cache="+filepath.Join(dataDir, "components", "npm-cache"),
+		"NO_PROXY=127.0.0.1,localhost",
+	)
 	procwin.Hide(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -187,7 +188,7 @@ func InstallOrUpdate(dataDir, workspace string, update bool) error {
 	st.LastUpdate = time.Now().Format(time.RFC3339)
 	st.Versions = InstalledVersions(runtime)
 	if pending {
-		st.Message = "新版已下载，1MCP 正在运行，下次启动生效"
+		st.Message = "新版已下载，正在重启内部 1MCP 生效"
 	} else {
 		st.Message = "最新版已就绪"
 	}
@@ -209,53 +210,71 @@ func setInstallerError(dataDir, msg string) error {
 	return fmt.Errorf("%s", msg)
 }
 
-func startManagedMCP(dataDir, workspace string) bool {
-	installer := InstallerDir()
-	runtime := RuntimeDir(dataDir)
-	if installer == "" || !RuntimeReady(runtime) {
-		return false
+// verifyNode guards against a bundle whose node.exe is not Node
+// at all (2026-12-13: the shipped installer carried the pnpm
+// binary copied from PATH, so every managed install failed with
+// a pnpm spawn error and the external 1MCP stayed load-bearing).
+func verifyNode(node string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, node, "--version")
+	procwin.Hide(cmd)
+	out, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("安装器里的 node.exe 跑不起来：%v", err)
 	}
-	if err := writeMCPConfig(dataDir, workspace); err != nil {
-		return false
+	v := strings.TrimSpace(string(out))
+	if !strings.HasPrefix(v, "v") {
+		return fmt.Errorf("安装器里的 node.exe 不是 Node.js（报的是 %s），请重新打包安装器", v)
 	}
-	node := filepath.Join(installer, "node.exe")
-	cli := filepath.Join(runtime, "node_modules", "@1mcp", "agent", "dist", "index.js")
-	cmd := exec.Command(node, cli, "serve", "--host", "127.0.0.1", "--port", "3050")
-	cmd.Dir = runtime
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000200 | 0x08000000}
-	if err := cmd.Start(); err != nil {
-		return false
-	}
-	for i := 0; i < 30; i++ {
-		if mcpReachable() {
-			return true
-		}
-		time.Sleep(time.Second)
-	}
-	return false
+	return nil
 }
 
-func writeMCPConfig(dataDir, workspace string) error {
+func mcpConfigPath() (string, error) {
 	appData := os.Getenv("APPDATA")
 	if appData == "" {
-		return fmt.Errorf("APPDATA not set")
+		return "", fmt.Errorf("APPDATA not set")
 	}
-	dir := filepath.Join(appData, "1mcp")
-	path := filepath.Join(dir, "mcp.json")
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	return filepath.Join(appData, "1mcp", "mcp.json"), nil
+}
+
+// writeMCPConfig merges any existing config (old external setup)
+// into the embedded one: tools and switches are preserved,
+// commands are repointed at the managed runtime. The original
+// is backed up once as mcp.json.bak-pre-embedded.
+func writeMCPConfig(dataDir, workspace string) error {
+	path, err := mcpConfigPath()
+	if err != nil {
 		return err
 	}
-	cfg := MCPConfig(RuntimeDir(dataDir), InstallerDir(), workspace)
+	existing := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		trimmed := strings.TrimPrefix(string(data), "\ufeff")
+		if err := json.Unmarshal([]byte(trimmed), &existing); err != nil {
+			return fmt.Errorf("现有 1MCP 配置不是合法 JSON，没敢改：%w", err)
+		}
+		backup := path + ".bak-pre-embedded"
+		if _, err := os.Stat(backup); err != nil {
+			_ = os.WriteFile(backup, data, 0o600)
+		}
+	}
+	cfg := MergeManagedConfig(existing, RuntimeDir(dataDir), InstallerDir(), workspace)
 	data, _ := json.MarshalIndent(cfg, "", "  ")
-	return os.WriteFile(path, data, 0o600)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return atomicfile.Write(path, data, 0o600)
 }
 
 // StartInstallerUpdate is the Tools page manual update/reinstall.
+// After a successful pull the embedded instance restarts so the
+// new version takes effect immediately.
 func StartInstallerUpdate(dataDir, workspace string) InstallerState {
-	go func() { _ = InstallOrUpdate(dataDir, workspace, true) }()
+	go func() {
+		if err := InstallOrUpdate(dataDir, workspace, true); err == nil {
+			restartManagedMCP(dataDir, workspace)
+		}
+	}()
 	st := LoadInstallerState(dataDir)
 	st.Status = "updating"
 	st.Message = "正在拉取最新版 1MCP 和工具"

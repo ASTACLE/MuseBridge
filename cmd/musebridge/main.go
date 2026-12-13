@@ -61,25 +61,11 @@ func main() {
 	} else {
 		log.Printf("musebridge: launcher ok")
 	}
+	// 1MCP is embedded: MuseBridge starts its own managed
+	// instance on the internal loopback port and owns its
+	// lifecycle (see internal/onboard supervisor). There is no
+	// external 1MCP to discover or fall back to.
 	mcpClient := mcp.NewClient(cfg.MCPAddr)
-	// 1MCP loopback first; on connect failure alternate between
-	// Tailscale Serve discovery and loopback so neither a dead
-	// Serve mapping nor a loopback lease refusal wedges the gateway.
-	// An explicit MUSEBRIDGE_MCP_ADDR always wins and disables this.
-	if os.Getenv("MUSEBRIDGE_MCP_ADDR") == "" {
-		serveNext := true
-		mcpClient.SetRediscover(func() string {
-			if serveNext {
-				serveNext = false
-				if addr := config.DiscoverMCPAddr(); addr != "" {
-					return addr
-				}
-				return config.LocalMCPAddr
-			}
-			serveNext = true
-			return config.LocalMCPAddr
-		})
-	}
 	srv := gateway.NewServer(cfg,
 		mcpClient,
 		roots,

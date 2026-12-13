@@ -51,16 +51,52 @@ func TestLatestSpecsAndConfig(t *testing.T) {
 }
 func TestRuntimeReadyAndVersions(t *testing.T) {
 	dir := t.TempDir()
-	for _, e := range []string{"node_modules/@1mcp/agent/dist/index.js", "node_modules/@modelcontextprotocol/server-filesystem/dist/index.js", "node_modules/@wonderwhy-er/desktop-commander/dist/index.js", "node_modules/@upstash/context7-mcp/dist/index.js", "node_modules/@modelcontextprotocol/server-sequential-thinking/dist/index.js"} {
-		p := filepath.Join(dir, filepath.FromSlash(e))
+	// @1mcp/agent ships build/index.js (bin field), others dist.
+	pkgs := map[string]string{
+		"@1mcp/agent": "build/index.js",
+		"@modelcontextprotocol/server-filesystem":          "dist/index.js",
+		"@wonderwhy-er/desktop-commander":                  "dist/index.js",
+		"@upstash/context7-mcp":                            "dist/index.js",
+		"@modelcontextprotocol/server-sequential-thinking": "dist/index.js",
+		"@playwright/mcp":                                  "cli.js",
+	}
+	for pkg, entry := range pkgs {
+		p := filepath.Join(dir, "node_modules", filepath.FromSlash(pkg), filepath.FromSlash(entry))
 		os.MkdirAll(filepath.Dir(p), 0o755)
 		os.WriteFile(p, []byte("x"), 0o600)
+		pj := filepath.Join(dir, "node_modules", filepath.FromSlash(pkg), "package.json")
+		os.WriteFile(pj, []byte(`{"version":"1.0.0","bin":"`+entry+`"}`), 0o600)
 	}
 	if !RuntimeReady(dir) {
 		t.Fatal("ready")
 	}
-	os.WriteFile(filepath.Join(dir, "node_modules", "@1mcp", "agent", "package.json"), []byte(`{"version":"9.9.9"}`), 0o600)
+	os.WriteFile(filepath.Join(dir, "node_modules", "@1mcp", "agent", "package.json"), []byte(`{"version":"9.9.9","bin":"build/index.js"}`), 0o600)
 	if InstalledVersions(dir)["@1mcp/agent"] != "9.9.9" {
 		t.Fatal("version")
+	}
+}
+
+func TestMergeManagedConfigPreservesTools(t *testing.T) {
+	existing := map[string]any{"mcpServers": map[string]any{
+		"dc":         map[string]any{"command": "node", "args": []any{`D:\old\dc.js`}, "disabledTools": []any{"kill_process"}},
+		"win":        map[string]any{"command": `C:\tools\uvx.exe`, "args": []any{"--python", "3.13", "windows-mcp==0.6.9"}},
+		"playwright": map[string]any{"command": "npx", "args": []any{"-y", "@playwright/mcp"}},
+		"custom":     map[string]any{"command": "mytool.exe", "args": []any{"--x"}},
+	}}
+	cfg := MergeManagedConfig(existing, `C:\data\components\1mcp`, `C:\mb\installer`, `C:\ws`)
+	servers := cfg["mcpServers"].(map[string]any)
+	dc := servers["dc"].(map[string]any)
+	if dc["disabledTools"] == nil {
+		t.Fatal("disabledTools lost")
+	}
+	win := servers["win"].(map[string]any)
+	if cmd, _ := win["command"].(string); !strings.Contains(cmd, "installer") || !strings.HasSuffix(cmd, "uvx.exe") {
+		t.Fatalf("win command %v", win["command"])
+	}
+	if args := win["args"].([]any); args[len(args)-1] != "windows-mcp==0.6.9" {
+		t.Fatalf("win pin lost %v", args)
+	}
+	if servers["custom"] == nil || servers["playwright"] == nil || servers["files"] == nil {
+		t.Fatalf("servers lost: %v", servers)
 	}
 }

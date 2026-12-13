@@ -38,7 +38,7 @@ type Group = {
 const TILE = ["bg-tile-1/15 text-tile-1","bg-tile-2/15 text-tile-2","bg-tile-3/15 text-tile-3","bg-tile-4/15 text-tile-4","bg-tile-5/15 text-tile-5","bg-tile-6/15 text-tile-6"];
 const tile = (k:string)=>TILE[[...k].reduce((a,c)=>a+c.charCodeAt(0),0)%TILE.length];
 type Market = { groups: Group[]; total: number; exposed: number; connected: boolean };
-type OneMCP = { settings: { auto_update: boolean; status: string; message: string; last_check?: string; last_update?: string; versions?: Record<string,string>; managed: boolean }; installer: boolean; runtime: string };
+type OneMCP = { settings: { auto_update: boolean; status: string; message: string; last_check?: string; last_update?: string; versions?: Record<string,string>; managed: boolean; embedded?: boolean; pid?: number }; installer: boolean; runtime: string };
 type GitHubSync = {
   logged_in: boolean; phase: string; message: string; repo: string;
   last_sync_at: string; last_sync_result: string; mirror_ready: boolean;
@@ -237,8 +237,8 @@ export default function Tools() {
         <div className="mt-3 rounded-xl border p-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
             <div className="min-w-0 flex-1"><div className="font-semibold">自带安装器 · 自动拉最新</div>
-            <div className="text-sm text-muted-foreground">第一次初始化自动拉取最新版 1MCP 和各个工具，之后每天后台检查更新。{onemcp.settings.message}</div>
-            <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.managed ? "托管运行" : "外部 1MCP（不接管）"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
+            <div className="text-sm text-muted-foreground">1MCP 在 MuseBridge 内部运行：随软件启动、随软件关闭，不用外部服务。第一次初始化自动拉取最新版和各个工具，之后每天后台检查更新。{onemcp.settings.message}</div>
+            <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.embedded ? `内部运行中${onemcp.settings.pid ? `（进程 ${onemcp.settings.pid}）` : ""}` : "内部 1MCP 未运行"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
             {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
             </div>
             <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await post("/local/v1/onemcp/settings",{auto_update:v});setOnemcp((p)=>p&&{...p,settings:r.settings});toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
