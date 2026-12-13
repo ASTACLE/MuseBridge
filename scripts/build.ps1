@@ -54,7 +54,7 @@ Copy-Item "$root\web\dist" $dist -Recurse
 # .gitkeep is the one tracked file in dist (go:embed needs the dir in a
 # fresh clone); the wholesale replace above deletes it every build and
 # leaves the worktree dirty. Restore it so builds are side-effect free.
-New-Item -ItemType File -Path "$dist\.gitkeep" -Force | Out-Null
+[IO.File]::WriteAllText("$dist\.gitkeep", "Placeholder so a pure git checkout can go:embed dist and run gateway tests.`nThe real frontend build output is copied here by scripts/build.ps1 and stays gitignored.`n")
 
 Set-Location $root
 go mod tidy
