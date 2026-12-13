@@ -34,6 +34,12 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   // the shell from the natural width reported here.
   const contentRef = useRef<HTMLDivElement>(null);
   const [naturalW, setNaturalW] = useState(0);
+  const lastW = useRef(0);
+  // Measure after EVERY render, not via ResizeObserver: the row is
+  // w-full under the width cap, so its box does not change when
+  // content does (pause->resume swaps one button for two) and RO
+  // never fires — the shell kept the stale width and clipped
+  // buttons (independent review). Summing children is cheap.
   useLayoutEffect(() => {
     const el = contentRef.current;
     if (!el) return;
@@ -45,14 +51,14 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       const gap = 8; // gap-2
       const w = kids.reduce((sum, k) => sum + Math.max(k.offsetWidth, k.scrollWidth), 0)
         + gap * Math.max(0, kids.length - 1) + 12 + 4; // pl-3 + pr-1
-      setNaturalW(w);
-      onNaturalWidth?.(w);
+      if (w !== lastW.current) {
+        lastW.current = w;
+        setNaturalW(w);
+        onNaturalWidth?.(w);
+      }
     };
     measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [onNaturalWidth]);
+  });
   const confirm = useConfirm();
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
@@ -110,7 +116,11 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
     return norm.split(/[\\/]/).pop() || norm;
   }).join("、");
 
-  const menuOpen = menu && !collapsed; // 折叠/宽窄切换后菜单自动关，不残留
+  // Collapse really closes the menu state (not just hides it):
+  // deriving menuOpen alone left menu=true, so re-expanding after
+  // a wide/narrow switch resurrected the menu (independent review).
+  if (collapsed && (menu || wsOpen)) { setMenu(false); setWsOpen(false); }
+  const menuOpen = menu && !collapsed;
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
@@ -209,9 +219,9 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
         </div>
       </div>
       {!menuOpen && msg && <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>}
-      {(task.directives?.length ?? 0) > 0 && (
+      {(task.directives?.filter((d) => d.source !== "stall-feedback").length ?? 0) > 0 && (
         <p className="absolute bottom-full left-1/2 mb-1 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn">
-          有 {task.directives!.length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
+          有 {task.directives!.filter((d) => d.source !== "stall-feedback").length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
         </p>
       )}
     </div>

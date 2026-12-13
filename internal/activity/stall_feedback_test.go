@@ -53,11 +53,22 @@ func TestStallFeedbackCountsAndClears(t *testing.T) {
 	if !ok || got2.StallFeedbackCount != 2 {
 		t.Fatalf("count not persisted: ok=%v count=%d", ok, got2.StallFeedbackCount)
 	}
-	// Real activity clears counter and pending stall directive.
+	// Real activity clears the counter but KEEPS the queued
+	// directive: the report/tool call is the delivery point, and
+	// deleting it here made "已向 Muse 反馈" a lie (review blocker).
 	s.Record(Event{TokenID: "tok", TaskID: task.ID, Tool: "read", Status: "ok"})
 	got, _ = s.TaskByID(task.ID)
-	if got.StallFeedbackCount != 0 || len(s.PendingDirectives(task.ID)) != 0 {
-		t.Fatalf("activity must clear: count=%d dirs=%d", got.StallFeedbackCount, len(s.PendingDirectives(task.ID)))
+	if got.StallFeedbackCount != 0 || len(s.PendingDirectives(task.ID)) != 1 {
+		t.Fatalf("activity clears count, keeps directive: count=%d dirs=%d", got.StallFeedbackCount, len(s.PendingDirectives(task.ID)))
+	}
+	// TakeDirectives (called right after UpdateTask in the handler)
+	// actually delivers it, exactly once.
+	taken := s.TakeDirectives(task.ID)
+	if len(taken) != 1 || taken[0].Source != stallDirectiveSource {
+		t.Fatalf("stall feedback must be delivered: %+v", taken)
+	}
+	if len(s.PendingDirectives(task.ID)) != 0 {
+		t.Fatal("directive must be gone after delivery")
 	}
 	// Waiting and paused never count.
 	for _, status := range []string{TaskWaiting, "paused"} {

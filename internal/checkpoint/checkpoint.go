@@ -80,7 +80,11 @@ func Take(ctx context.Context, dir string) Info {
 			return info
 		}
 		if attempt == 1 {
-			clearStaleIndexLock(ctx, dir)
+			// The lock lives in the resolved repo, which may be a
+			// child of dir (parent-of-repo workspace).
+			if repoDir, _ := resolveRepoDir(ctx, dir); repoDir != "" {
+				clearStaleIndexLock(ctx, repoDir)
+			}
 		}
 		time.Sleep(time.Duration(attempt+1) * 400 * time.Millisecond)
 	}

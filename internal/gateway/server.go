@@ -56,6 +56,7 @@ type Server struct {
 	// button asks the shell to show the main window.
 	OpenMainWindow func()
 	ready          chan struct{}
+	stallStop      chan struct{}
 }
 
 // NewServer builds the server with its routes. It does not listen yet.
@@ -91,6 +92,22 @@ func (s *Server) Start() error {
 	}
 	close(s.ready)
 	go s.autoConnect()
+	// Stall feedback must queue even while the window is hidden in
+	// the tray (UI polling stops then), so the backend sweeps on
+	// its own ticker instead of relying on snapshot polls.
+	s.stallStop = make(chan struct{})
+	go func() {
+		tick := time.NewTicker(30 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-s.stallStop:
+				return
+			case <-tick.C:
+				s.act.SweepStallFeedback()
+			}
+		}
+	}()
 	if err := s.http.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}
@@ -152,6 +169,10 @@ func (s *Server) Shutdown() {
 	// The embedded 1MCP is MuseBridge's child: quitting the app
 	// stops it too (the Job Object also kills it if the app is
 	// force-killed).
+	if s.stallStop != nil {
+		close(s.stallStop)
+		s.stallStop = nil
+	}
 	onboard.StopManagedMCP()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

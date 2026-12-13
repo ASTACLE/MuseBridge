@@ -379,7 +379,7 @@ func (s *Store) Record(e Event) int64 {
 	if e.TaskID != "" {
 		if t, ok := s.tasks[e.TaskID]; ok {
 			t.LastActivityAt = e.At
-		clearStallFeedbackLocked(t)
+			clearStallFeedbackLocked(t)
 			// Count real tool calls toward plan staleness; reports
 			// and blocked calls do not count.
 			if e.Tool != "report" && e.Status != "blocked" {
@@ -460,13 +460,7 @@ func (s *Store) Snapshot(n int) Snapshot {
 			bytesMin += e.Bytes
 		}
 	}
-	ttl := 10
-	switch s.settings.Mode {
-	case ModeStrict:
-		ttl = 5
-	case ModeLoose:
-		ttl = 30
-	}
+	ttl := int(s.reportTTLLocked().Minutes())
 	return Snapshot{
 		Mode: s.settings.Mode, TTLMin: ttl, Reports: reports,
 		Events: events, Version: s.version, BytesMin: bytesMin,

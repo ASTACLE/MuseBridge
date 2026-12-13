@@ -37,12 +37,18 @@ func (s *Store) appendEventLocked(e Event) {
 	}
 	s.eventsByTask[e.TaskID] = bucket
 	if s.eventsPath != "" {
-		if data, err := json.Marshal(e); err == nil {
-			_ = os.MkdirAll(filepath.Dir(s.eventsPath), 0o755)
-			if f, err := os.OpenFile(s.eventsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-				_, _ = f.Write(append(data, '\n'))
-				_ = f.Close()
+		data, err := json.Marshal(e)
+		if err != nil {
+			log.Printf("activity: marshal event: %v", err)
+		} else if err := os.MkdirAll(filepath.Dir(s.eventsPath), 0o755); err != nil {
+			log.Printf("activity: events dir: %v", err)
+		} else if f, err := os.OpenFile(s.eventsPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err != nil {
+			log.Printf("activity: open events log: %v", err)
+		} else {
+			if _, err := f.Write(append(data, '\n')); err != nil {
+				log.Printf("activity: append event: %v", err)
 			}
+			_ = f.Close()
 		}
 	}
 }

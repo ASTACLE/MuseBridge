@@ -19,22 +19,32 @@ import (
 // True stalls are claimed by the VM watchdog (recovery.go).
 //
 // Waiting/paused tasks never count: that is not being stuck.
-// Any real activity (report, tool event, finish, pause, waiting)
-// clears the counter and drops the pending stall directive.
+// Any real activity clears the counter; the queued directive is
+// still delivered at that report/tool call, then gone.
 
 const StallFeedbackAfter = time.Minute
 const StallFeedbackEvery = time.Minute
 
 const stallDirectiveSource = "stall-feedback"
 
-// clearStallFeedbackLocked resets the counter and removes the
-// pending stall directive (activity resumed: no need to deliver).
+// clearStallFeedbackLocked resets the counter when activity
+// resumes. The queued directive is deliberately KEPT: the report
+// or tool call that just proved activity is exactly the delivery
+// point (TakeDirectives runs right after UpdateTask), and deleting
+// it here would make the banner's "已向 Muse 反馈" a lie — the
+// feedback would never reach Muse. It is delivered once, then gone.
 func clearStallFeedbackLocked(t *Task) bool {
 	if t.StallFeedbackCount == 0 && t.StallFeedbackAt == nil {
 		return false
 	}
 	t.StallFeedbackCount = 0
 	t.StallFeedbackAt = nil
+	return true
+}
+
+// dropStallDirectiveLocked removes an undelivered stall directive
+// when the task leaves running: no delivery point remains.
+func dropStallDirectiveLocked(t *Task) {
 	kept := t.Directives[:0]
 	for _, d := range t.Directives {
 		if d.Source != stallDirectiveSource {
@@ -42,18 +52,18 @@ func clearStallFeedbackLocked(t *Task) bool {
 		}
 	}
 	t.Directives = kept
-	return true
 }
 
 // sweepStallFeedbackLocked queues one feedback per silent minute.
-// Called from the snapshot sweep, so it runs whenever the UI or
-// watchdog polls; the counter only moves when a directive is
+// Runs on the gateway ticker (SweepStallFeedback) and from the
+// snapshot sweep; the counter only moves when a directive is
 // really queued and an event recorded — never from a UI timer.
 func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 	changed := false
 	for _, t := range s.tasks {
 		if t.Status != TaskRunning {
 			if clearStallFeedbackLocked(t) {
+				dropStallDirectiveLocked(t)
 				changed = true
 			}
 			continue
@@ -94,4 +104,17 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 		changed = true
 	}
 	return changed
+}
+
+// SweepStallFeedback runs one stall-feedback pass. The gateway
+// calls it on a ticker so feedback queues even while the window
+// is hidden in the tray — UI polling stops then, and a snapshot-
+// only sweep would never fire (found by independent review).
+func (s *Store) SweepStallFeedback() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sweepStallFeedbackLocked(time.Now()) {
+		s.persistLocked()
+		s.bumpLocked()
+	}
 }
