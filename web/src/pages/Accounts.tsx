@@ -139,7 +139,10 @@ function NetworkPicker({ enabled, setEnabled }: { enabled: boolean; setEnabled: 
   );
 }
 
-function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: string) => void }) {
+/* roots 为 null 表示还没选（批准新账号时用）：没选不等于全部项目，
+ * 必须亲手点一个项目、或亲手点「全部项目」，才能确认批准。
+ * 编辑已有账号时 roots 始终是字符串（空字符串 = 全部项目）。 */
+function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: (r: string) => void }) {
   const [folders, setFolders] = useState<string[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [newName, setNewName] = useState("");
@@ -176,7 +179,8 @@ function WorkspacePicker({ roots, setRoots }: { roots: string; setRoots: (r: str
           } catch (e) { toast.error((e as Error).message); }
         }}>新建并选它</Button>
       </div>
-      {!roots && <div className="text-sm text-warn">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
+      {roots === null && <div className="text-sm text-warn">还没选工作区：点一个项目名，或者明确点「全部项目」。没选不能确认批准。</div>}
+      {roots === "" && <div className="text-sm text-warn">⚠ 选了「全部项目」= 所有项目都给它。只想给某个项目，点上面的项目名。</div>}
     </div>
   );
 }
@@ -201,7 +205,7 @@ export default function Accounts() {
   // 展开中的行：账号 id（改权限和工作区）或待批准 id（选权限和工作区后允许）
   const [openId, setOpenId] = useState<string | null>(null);
   const [edit, setEdit] = useState<{ name: string; scopes: Scopes; roots: string; network: boolean } | null>(null);
-  const [approve, setApprove] = useState<{ scopes: Scopes; roots: string; network: boolean }>({ scopes: READ_ONLY, roots: "", network: false });
+  const [approve, setApprove] = useState<{ scopes: Scopes; roots: string | null; network: boolean }>({ scopes: READ_ONLY, roots: null, network: false });
 
   const load = useCallback(() => {
     fetch("/local/v1/accounts").then((r) => r.json()).then((d) => {
@@ -258,9 +262,13 @@ export default function Accounts() {
   };
 
   const decide = async (p: Pending, ok: boolean) => {
+    if (ok && approve.roots === null) {
+      toast.error("还没选工作区，先点一个项目，或者明确点「全部项目」");
+      return;
+    }
     try {
       await post(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
-        ok ? { ...approve.scopes, roots: rootsList(approve.roots), network_enabled: approve.network } : undefined);
+        ok ? { ...approve.scopes, roots: rootsList(approve.roots ?? ""), network_enabled: approve.network } : undefined);
       toast.success(ok
         ? `已允许「${p.reported_name || p.name}」接入，在它那一行点复制接入密钥，填进它弹出的连接卡`
         : `已拒绝「${p.reported_name || p.name}」，没有建账号`);
@@ -363,7 +371,7 @@ export default function Accounts() {
                       </div>
                     </div>
                     <Button size="sm" onClick={() => {
-                      setApprove({ scopes: READ_ONLY, roots: "", network: false });
+                      setApprove({ scopes: READ_ONLY, roots: null, network: false });
                       setOpenId(open ? null : p.id);
                     }}>允许</Button>
                     <Button size="sm" variant="destructive" onClick={() => decide(p, false)}>拒绝</Button>
@@ -377,11 +385,13 @@ export default function Accounts() {
                       <WorkspacePicker roots={approve.roots}
                         setRoots={(r) => setApprove({ ...approve, roots: r })} />
                       <div className="text-sm text-muted-foreground">
-                        批准后：{permText(approve.scopes,
-                          rootsList(approve.roots).length ? rootsList(approve.roots) : [workspace], workspace)}
+                        {approve.roots === null
+                          ? "批准后：还没选工作区，选好这里会显示它能碰哪些项目"
+                          : <>批准后：{permText(approve.scopes,
+                              rootsList(approve.roots).length ? rootsList(approve.roots) : [workspace], workspace)}</>}
                       </div>
                       <div className="flex gap-2">
-                        <Button size="sm" onClick={() => decide(p, true)}>确认允许接入</Button>
+                        <Button size="sm" disabled={approve.roots === null} onClick={() => decide(p, true)}>确认允许接入</Button>
                         <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>再想想</Button>
                       </div>
                     </div>
