@@ -37,8 +37,15 @@ func TestJailPathRefusesEscape(t *testing.T) {
 		_ = err
 	}
 	got, err := jailPath(share, "../../etc/passwd")
-	if err == nil && !strings.HasPrefix(got, share) {
-		t.Fatalf("escape not contained: %s", got)
+	// jailPath returns the EvalSymlinks-expanded root; on Windows
+	// runners TempDir may carry an 8.3 short path (RUNNER~1) that
+	// expands to the long form, so compare against the real share.
+	realShare, evalErr := filepath.EvalSymlinks(share)
+	if evalErr != nil {
+		realShare = share
+	}
+	if err == nil && got != realShare && !strings.HasPrefix(got, realShare+string(filepath.Separator)) {
+		t.Fatalf("escape not contained: %s (share %s)", got, realShare)
 	}
 	// Symlink hop out must be refused.
 	outside := t.TempDir()
