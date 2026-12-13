@@ -67,6 +67,11 @@ func (s *Server) nodeStatusHandler(w http.ResponseWriter, r *http.Request, tok *
 	if !decodeJSON(w, r, &req) {
 		return
 	}
+	if req.Changes < 0 || len(req.Version) > 64 || len(req.VirtualIP) > 64 ||
+		len(req.WatchDir) > 512 || len(req.TaskID) > 128 {
+		writeAPIError(w, http.StatusBadRequest, "node status fields out of range")
+		return
+	}
 	s.ensureNodes()
 	s.nodes.mu.Lock()
 	s.nodes.nodes[tok.ID] = &nodeStatus{

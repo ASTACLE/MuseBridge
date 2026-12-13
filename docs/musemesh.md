@@ -46,7 +46,7 @@ go build -o musemesh ./cmd/musemesh
 接入三步（密钥不进聊天、不进命令行参数）：
 
 ```sh
-musemesh knock --code <MB 邀请码>   # 敲门，等用户在 MB 点批准
+echo <MB 邀请码> | musemesh knock  # 敲门（邀请码走 stdin），等用户在 MB 点批准
 musemesh set-key                    # 从 stdin 读接入密钥（第2行可选 Link 密码），加密落盘
 musemesh run                        # 常驻：组网+哨兵+心跳+本地 API
 musemesh status                     # 查节点/MB 可达/组网状态（分开如实报）
@@ -80,9 +80,13 @@ systemd 系统服务管进程存活（Restart 策略）+ Muse 定时任务
 ## 当前状态（2026-12-13 第一期推进中）
 
 已落地：节点骨架、加密身份、敲门对接 MB 现有邀请/批准接口、
-本地回环 API、哨兵/心跳/汇报转发、EasyTier no-tun 托管
-（密钥走环境变量不进 argv）、MB 侧节点注册表
+本地回环 API（强制回环）、哨兵/心跳/汇报转发、EasyTier
+no-tun 托管（密钥走环境变量不进 argv；转发目标是配置值，
+「只到 MB」是接入配置约定而非代码常量；故意不提供 socks5，
+它会破坏单目标保证）、MB 侧节点注册表
 （`POST /api/v1/node/status` + `GET /local/v1/nodes`）。
+`onboarded` 只在接入密钥经 MB 鉴权验证通过后才为真，
+`key_stored` 单独表示存了密钥。
 未落地：文件互传、远程文件夹、跨账号执行、自动更新、
 easytier-core 随单文件打包方式（查证中）、全新账号一条命令
 部署实测（等用户醒后走安全对话框）。

@@ -181,3 +181,11 @@ func (c *MBClient) NodeStatus(ctx context.Context, payload map[string]any) error
 	_, err := c.do(ctx, http.MethodPost, "/api/v1/node/status", payload, true)
 	return err
 }
+
+// Verify checks the stored access key against an authenticated
+// endpoint (GET /api/v1/roots). "Key stored" must never be reported
+// as "onboarded" without this: a wrong/revoked key fails here.
+func (c *MBClient) Verify(ctx context.Context) error {
+	_, err := c.do(ctx, http.MethodGet, "/api/v1/roots", nil, true)
+	return err
+}

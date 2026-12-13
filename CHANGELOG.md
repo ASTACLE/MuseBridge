@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.81
+
+- MuseMesh 独立复验中低问题全修：ProcessState 竞态改 done 通道；哨兵基线立即取+换目录重置（防假改动）+快照截断进 status；节点启动即报注册表、心跳间隔限 5–120 秒防假离线；邀请码改 stdin 不进 argv；删 socks5 口子保单目标、文档明示转发目标为配置约定；identity 权限防预置 tmp 降级；身份损坏不再静默吞、status 连不上退出码非零；knock 结果落盘；本地 API 请求体上限/超时/knock 并发锁；注册表字段校验；onboarded 改为密钥经 MB 鉴权验证通过才为真（key_stored/verified 分开报）。
+
 ## v0.4.80
 
 - MuseMesh 独立复验返工：本地 API 监听强制回环（config 写 0.0.0.0 直接拒绝启动，复验实测能绑全网卡且无鉴权）；修 daemon 与 network 两把锁 AB-BA 死锁顺序（身份改原子变量、状态查询不持锁调网络层，加并发回归测试 -race 过）；easytier-core 内嵌释放钩子落地（go:embed + musemesh_embed 构建标签，官方 core 不进 git、发布构建校验后塞入，运行时释放到状态目录 bin/ 并校验哈希，开发构建走 core_path/PATH）。

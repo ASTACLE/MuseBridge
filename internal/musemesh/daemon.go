@@ -3,9 +3,12 @@ package musemesh
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -40,6 +43,10 @@ type Daemon struct {
 	taskID     string
 	lastChange time.Time
 	changes    int
+	truncated  bool
+	verified   bool
+	verifyErr  string
+	knockMu    sync.Mutex
 }
 
 func NewDaemon(home string, cfg Config, logger *log.Logger) (*Daemon, error) {
@@ -55,6 +62,9 @@ func NewDaemon(home string, cfg Config, logger *log.Logger) (*Daemon, error) {
 		d.identity.Store(&id)
 	} else {
 		d.identity.Store(&Identity{})
+		if !errors.Is(err, os.ErrNotExist) {
+			logger.Printf("musemesh: identity load failed (treating as not onboarded): %v", err)
+		}
 	}
 	d.mb = NewMBClient(cfg.MBURL, func() string { return d.identity.Load().AccessKey })
 	d.net = NewNetworkManager(cfg.Network, func() string { return d.identity.Load().LinkSecret })
@@ -80,17 +90,21 @@ func (d *Daemon) Status() map[string]any {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return map[string]any{
-		"node":         d.cfg.NodeName,
-		"onboarded":    d.identity.Load().Ready(),
-		"mb_url":       d.cfg.MBURL,
-		"mb_reachable": d.mbOK,
-		"mb_checked":   d.mbChecked,
-		"mb_error":     d.mbErr,
-		"network":      netStatus,
-		"watch_dir":    d.watchDir,
-		"task_id":      d.taskID,
-		"last_change":  d.lastChange,
-		"changes":      d.changes,
+		"node":            d.cfg.NodeName,
+		"key_stored":      d.identity.Load().Ready(),
+		"onboarded":       d.identity.Load().Ready() && d.verified,
+		"verified":        d.verified,
+		"verify_error":    d.verifyErr,
+		"mb_url":          d.cfg.MBURL,
+		"mb_reachable":    d.mbOK,
+		"mb_checked":      d.mbChecked,
+		"mb_error":        d.mbErr,
+		"network":         netStatus,
+		"watch_dir":       d.watchDir,
+		"task_id":         d.taskID,
+		"last_change":     d.lastChange,
+		"changes":         d.changes,
+		"watch_truncated": d.truncated,
 	}
 }
 
@@ -98,9 +112,18 @@ func (d *Daemon) checkMB(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	_, err := d.mb.Health(ctx)
+	verified, verifyErr := false, ""
+	if err == nil && d.identity.Load().Ready() {
+		if verr := d.mb.Verify(ctx); verr != nil {
+			verifyErr = verr.Error()
+		} else {
+			verified = true
+		}
+	}
 	d.mu.Lock()
 	d.mbChecked = time.Now()
 	d.mbOK = err == nil
+	d.verified, d.verifyErr = verified, verifyErr
 	if err != nil {
 		d.mbErr = err.Error()
 	} else {
@@ -126,13 +149,14 @@ func (d *Daemon) Run(ctx context.Context) error {
 	mux.HandleFunc("/report", d.handleReport)
 	mux.HandleFunc("/watch", d.handleWatch)
 	mux.HandleFunc("/knock", d.handleKnock)
-	srv := &http.Server{Addr: d.cfg.Listen, Handler: mux}
+	srv := &http.Server{Addr: d.cfg.Listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		_ = srv.Close()
 	}()
 	go d.sentinelLoop(ctx)
 	go d.heartbeatLoop(ctx)
+	d.postNodeStatus(ctx) // MB sees the node now, not after first heartbeat
 	d.log.Printf("musemesh: node %q listening on %s, mb %s", d.cfg.NodeName, d.cfg.Listen, d.cfg.MBURL)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
@@ -160,7 +184,7 @@ func (d *Daemon) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var payload map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&payload); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json: " + err.Error()})
 		return
 	}
@@ -186,7 +210,7 @@ func (d *Daemon) handleWatch(w http.ResponseWriter, r *http.Request) {
 		Dir    string `json:"dir"`
 		TaskID string `json:"task_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad json: " + err.Error()})
 		return
 	}
@@ -209,16 +233,30 @@ func (d *Daemon) handleKnock(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Code string `json:"code"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Code == "" {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || req.Code == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "code required"})
 		return
 	}
+	if !d.knockMu.TryLock() {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "knock already in progress"})
+		return
+	}
+	defer d.knockMu.Unlock()
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Minute)
 	defer cancel()
 	res, err := d.mb.KnockWait(ctx, req.Code, d.cfg.NodeName, d.cfg.Device)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error()})
 		return
+	}
+	if res.Approved {
+		id := d.Identity()
+		id.Gateway = res.Gateway
+		id.NetworkEnabled = res.NetworkEnabled
+		id.ApprovedAt = time.Now()
+		if err := d.SaveIdentity(id); err != nil {
+			d.log.Printf("musemesh: persist knock result failed: %v", err)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"approved": res.Approved, "gateway": res.Gateway,
@@ -227,26 +265,25 @@ func (d *Daemon) handleKnock(w http.ResponseWriter, r *http.Request) {
 }
 
 // sentinelLoop polls the watched directory and reports only real
-// changes. Without a task_id it still tracks changes for /status.
+// changes. Baseline is taken immediately (not after first tick, which
+// swallowed early changes) and reset whenever the watched dir changes
+// (diffing across directories would report fake changes).
 func (d *Daemon) sentinelLoop(ctx context.Context) {
 	var prev Snapshot
-	ticker := time.NewTicker(time.Duration(d.cfg.SentinelSec) * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
+	prevDir := ""
+	poll := func() {
 		d.mu.Lock()
 		dir, taskID := d.watchDir, d.taskID
 		d.mu.Unlock()
 		if dir == "" {
-			prev = nil
-			continue
+			prev, prevDir = nil, ""
+			return
 		}
-		snap := TakeSnapshot(dir)
-		if prev != nil {
+		snap, truncated := TakeSnapshot(dir)
+		d.mu.Lock()
+		d.truncated = truncated
+		d.mu.Unlock()
+		if prev != nil && dir == prevDir {
 			if changed := Diff(prev, snap); len(changed) > 0 {
 				d.mu.Lock()
 				d.lastChange = time.Now()
@@ -262,7 +299,18 @@ func (d *Daemon) sentinelLoop(ctx context.Context) {
 				}
 			}
 		}
-		prev = snap
+		prev, prevDir = snap, dir
+	}
+	poll()
+	ticker := time.NewTicker(time.Duration(d.cfg.SentinelSec) * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			poll()
+		}
 	}
 }
 
@@ -285,23 +333,10 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 				d.log.Printf("musemesh: network restart failed: %v", err)
 			}
 		}
+		d.postNodeStatus(ctx)
 		d.mu.Lock()
 		taskID := d.taskID
-		onboarded := d.identity.Load().Ready()
-		watchDir, lastChange, changes := d.watchDir, d.lastChange, d.changes
 		d.mu.Unlock()
-		if onboarded {
-			nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-			err := d.mb.NodeStatus(nctx, map[string]any{
-				"version": Version, "virtual_ip": d.cfg.Network.VirtualIP,
-				"network_up": d.net.Status().Running, "watch_dir": watchDir,
-				"task_id": taskID, "last_change": lastChange, "changes": changes,
-			})
-			if err != nil {
-				d.log.Printf("musemesh: node status post failed: %v", err)
-			}
-			cancel()
-		}
 		if taskID != "" {
 			hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			if _, err := d.mb.Heartbeat(hctx, taskID, "alive", fmt.Sprintf("节点 %s 在线", d.cfg.NodeName), 0); err != nil {
@@ -309,5 +344,25 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 			}
 			cancel()
 		}
+	}
+}
+
+// postNodeStatus reports registry status to MB when a key is stored.
+func (d *Daemon) postNodeStatus(ctx context.Context) {
+	if !d.identity.Load().Ready() {
+		return
+	}
+	d.mu.Lock()
+	taskID, watchDir, lastChange, changes := d.taskID, d.watchDir, d.lastChange, d.changes
+	d.mu.Unlock()
+	nctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	err := d.mb.NodeStatus(nctx, map[string]any{
+		"version": Version, "virtual_ip": d.cfg.Network.VirtualIP,
+		"network_up": d.net.Status().Running, "watch_dir": watchDir,
+		"task_id": taskID, "last_change": lastChange, "changes": changes,
+	})
+	if err != nil {
+		d.log.Printf("musemesh: node status post failed: %v", err)
 	}
 }

@@ -37,7 +37,6 @@ type NetworkConfig struct {
 	MBVirtualIP string   `json:"mb_virtual_ip"` // MuseBridge node address in the mesh
 	MBPort      int      `json:"mb_port"`       // MuseBridge gateway port
 	ForwardPort int      `json:"forward_port"`  // local loopback port forwarded to MB
-	SocksPort   int      `json:"socks_port"`    // 0 = no socks5
 	RPCPort     int      `json:"rpc_port"`      // easytier rpc portal on loopback
 }
 
@@ -133,8 +132,10 @@ func (c Config) Validate() error {
 	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
 		return fmt.Errorf("listen %q must be a loopback address", c.Listen)
 	}
-	if c.HeartbeatSec < 5 {
-		return fmt.Errorf("heartbeat_sec %d too small (min 5)", c.HeartbeatSec)
+	if c.HeartbeatSec < 5 || c.HeartbeatSec > 120 {
+		// Upper bound keeps MB's 3-minute offline threshold honest:
+		// a slower heartbeat would flap the node fake-offline.
+		return fmt.Errorf("heartbeat_sec %d out of range (5-120)", c.HeartbeatSec)
 	}
 	if c.SentinelSec < 2 {
 		return fmt.Errorf("sentinel_sec %d too small (min 2)", c.SentinelSec)

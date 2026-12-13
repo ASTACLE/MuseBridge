@@ -108,11 +108,11 @@ func TestSentinelDiff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "node_modules", "x", "y.js"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	before := TakeSnapshot(dir)
+	before, _ := TakeSnapshot(dir)
 	if len(before) != 1 {
 		t.Fatalf("snapshot should exclude node_modules, got %v", before)
 	}
-	if got := Diff(before, TakeSnapshot(dir)); len(got) != 0 {
+	if got := Diff(before, mustSnapshot(dir)); len(got) != 0 {
 		t.Fatalf("no change expected, got %v", got)
 	}
 	time.Sleep(10 * time.Millisecond)
@@ -122,7 +122,7 @@ func TestSentinelDiff(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte("package b"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	changed := Diff(before, TakeSnapshot(dir))
+	changed := Diff(before, mustSnapshot(dir))
 	if len(changed) != 2 {
 		t.Fatalf("want 2 changed, got %v", changed)
 	}
@@ -163,6 +163,16 @@ func fakeMB(t *testing.T, knock408First bool) (*httptest.Server, *[]map[string]a
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		reports = append(reports, body)
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "task_id": "t-1"})
+	})
+	mux.HandleFunc("/api/v1/roots", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer test-key" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"roots": []string{}})
+	})
+	mux.HandleFunc("/api/v1/node/status", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
 	})
 	mux.HandleFunc("/api/v1/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "task_status": "running"})
@@ -274,7 +284,7 @@ func TestDaemonLocalAPI(t *testing.T) {
 	if status == nil {
 		t.Fatal("daemon /status never came up")
 	}
-	if status["onboarded"] != true || status["mb_reachable"] != true {
+	if status["onboarded"] != true || status["verified"] != true || status["mb_reachable"] != true {
 		t.Fatalf("status wrong: %v", status)
 	}
 	resp, err := http.Post(base+"/report", "application/json",
@@ -359,4 +369,9 @@ func TestDaemonNoLockInversion(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("deadlock: concurrent Status/SaveIdentity did not finish")
 	}
+}
+
+func mustSnapshot(dir string) Snapshot {
+	snap, _ := TakeSnapshot(dir)
+	return snap
 }

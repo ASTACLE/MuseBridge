@@ -23,11 +23,12 @@ import (
 // LinkSecret is the mesh network secret, likewise delivered through
 // secure input. Either may be empty before onboarding completes.
 type Identity struct {
-	AccessKey  string    `json:"access_key,omitempty"`
-	LinkSecret string    `json:"link_secret,omitempty"`
-	AccountID  string    `json:"account_id,omitempty"`
-	Gateway    string    `json:"gateway,omitempty"`
-	ApprovedAt time.Time `json:"approved_at,omitempty"`
+	AccessKey      string    `json:"access_key,omitempty"`
+	LinkSecret     string    `json:"link_secret,omitempty"`
+	AccountID      string    `json:"account_id,omitempty"`
+	Gateway        string    `json:"gateway,omitempty"`
+	ApprovedAt     time.Time `json:"approved_at,omitempty"`
+	NetworkEnabled bool      `json:"network_enabled,omitempty"`
 }
 
 // Ready reports whether the node can authenticate to MuseBridge.
@@ -59,6 +60,7 @@ func (s *IdentityStore) Exists() bool {
 
 func (s *IdentityStore) loadOrCreateKey() ([]byte, error) {
 	if data, err := os.ReadFile(s.keyPath()); err == nil {
+		_ = os.Chmod(s.keyPath(), 0o600)
 		if len(data) != 32 {
 			return nil, fmt.Errorf("identity key file corrupt: %d bytes", len(data))
 		}
@@ -108,6 +110,9 @@ func (s *IdentityStore) Save(id Identity) error {
 	sealed := aead.Seal(nonce, nonce, plain, nil)
 	tmp := s.statePath() + ".tmp"
 	if err := os.WriteFile(tmp, sealed, 0o600); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0o600); err != nil { // pre-existing tmp may carry looser perms
 		return err
 	}
 	return os.Rename(tmp, s.statePath())

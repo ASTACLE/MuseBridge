@@ -27,7 +27,11 @@ const maxSnapshotFiles = 20000
 // Snapshot maps file path -> mtime (unix nano) under root.
 type Snapshot map[string]int64
 
-func TakeSnapshot(root string) Snapshot {
+// TakeSnapshot returns the snapshot and whether it hit the file cap
+// (changes beyond the cap are missed; callers surface that in
+// /status instead of pretending full coverage).
+func TakeSnapshot(root string) (Snapshot, bool) {
+	truncated := false
 	out := Snapshot{}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -50,11 +54,12 @@ func TakeSnapshot(root string) Snapshot {
 		}
 		out[path] = info.ModTime().UnixNano()
 		if len(out) >= maxSnapshotFiles {
+			truncated = true
 			return filepath.SkipAll
 		}
 		return nil
 	})
-	return out
+	return out, truncated
 }
 
 // Diff returns paths added, modified, or deleted between snapshots.

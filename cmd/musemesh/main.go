@@ -5,7 +5,7 @@
 // Subcommands:
 //
 //	musemesh run                 run the node daemon (network+sentinel+local API)
-//	musemesh knock --code XXX    pairing knock; blocks until approved in MB
+//	musemesh knock               pairing knock; invite code read from stdin
 //	musemesh set-key             read access key (and optional link secret)
 //	                             from stdin, store encrypted; never argv
 //	musemesh status              print local daemon /status, or offline state
@@ -16,6 +16,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -94,17 +95,19 @@ func cmdRun(args []string) error {
 }
 
 func cmdKnock(args []string) error {
-	var code string
-	home, cfg, _, err := loadHome(args, func(fs *flag.FlagSet) {
-		fs.StringVar(&code, "code", "", "one-time invite code from MuseBridge")
-	})
+	home, cfg, _, err := loadHome(args, nil)
 	if err != nil {
 		return err
 	}
-	if code == "" {
-		return fmt.Errorf("--code is required")
+	// Invite code via stdin, never argv (process list / shell history).
+	scanner := bufio.NewScanner(os.Stdin)
+	code := ""
+	if scanner.Scan() {
+		code = strings.TrimSpace(scanner.Text())
 	}
-	_ = home
+	if code == "" {
+		return fmt.Errorf("invite code required on stdin")
+	}
 	mb := musemesh.NewMBClient(cfg.MBURL, func() string { return "" })
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
@@ -112,6 +115,14 @@ func cmdKnock(args []string) error {
 	res, err := mb.KnockWait(ctx, code, cfg.NodeName, cfg.Device)
 	if err != nil {
 		return err
+	}
+	if res.Approved {
+		store := musemesh.NewIdentityStore(home)
+		id, _ := store.Load()
+		id.Gateway, id.NetworkEnabled, id.ApprovedAt = res.Gateway, res.NetworkEnabled, time.Now()
+		if err := store.Save(id); err != nil {
+			return fmt.Errorf("persist knock result: %w", err)
+		}
 	}
 	fmt.Printf("musemesh: approved=%v network_enabled=%v gateway=%s\n", res.Approved, res.NetworkEnabled, res.Gateway)
 	fmt.Println("musemesh: next:", res.Next)
@@ -133,7 +144,10 @@ func cmdSetKey(args []string) error {
 		return err
 	}
 	store := musemesh.NewIdentityStore(home)
-	id, _ := store.Load() // zero value on first run
+	id, err := store.Load()
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("existing identity unreadable, refusing to overwrite: %w", err)
+	}
 	scanner := bufio.NewScanner(os.Stdin)
 	lines := []string{}
 	for scanner.Scan() && len(lines) < 2 {
@@ -167,8 +181,7 @@ func cmdStatus(args []string) error {
 	client := &http.Client{Timeout: 5 * time.Second}
 	resp, err := client.Get("http://" + cfg.Listen + "/status")
 	if err != nil {
-		fmt.Println("musemesh: daemon not reachable on", cfg.Listen, "-", err)
-		return nil
+		return fmt.Errorf("daemon not reachable on %s: %w", cfg.Listen, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)

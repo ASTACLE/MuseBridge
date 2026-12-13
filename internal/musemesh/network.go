@@ -17,8 +17,12 @@ import (
 // NetworkManager runs easytier-core in no-tun mode as a child process:
 //
 //   - no TUN device, no system network changes, no VPN slot;
-//   - the mesh is reachable through a loopback port-forward pinned to
-//     exactly one target (MuseBridge) plus an optional socks5;
+//   - the mesh is reachable through a loopback port-forward to the
+//     configured MuseBridge target only. There is deliberately no
+//     socks5: it would let local processes reach any mesh member,
+//     breaking the single-target guarantee. The target itself is a
+//     config value (parameterization), so "only MB" is a config
+//     convention enforced by onboarding, not a code constant;
 //   - the network secret goes through ET_NETWORK_SECRET env, never
 //     argv (argv is world-readable in the process list).
 //
@@ -33,6 +37,7 @@ type NetworkManager struct {
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
+	done    chan struct{} // closed when the core process exits
 	started time.Time
 	lastErr string
 }
@@ -80,9 +85,6 @@ func (m *NetworkManager) Args() []string {
 	if n.VirtualIP != "" {
 		args = append(args, "--ipv4", n.VirtualIP)
 	}
-	if n.SocksPort > 0 {
-		args = append(args, "--socks5", strconv.Itoa(n.SocksPort))
-	}
 	for _, peer := range n.Peers {
 		args = append(args, "--peers", peer)
 	}
@@ -93,7 +95,7 @@ func (m *NetworkManager) Args() []string {
 func (m *NetworkManager) Start(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cmd != nil && m.cmd.Process != nil && m.cmd.ProcessState == nil {
+	if m.runningLocked() {
 		return nil
 	}
 	secret := ""
@@ -117,10 +119,13 @@ func (m *NetworkManager) Start(ctx context.Context) error {
 		return fmt.Errorf("start easytier-core: %w", err)
 	}
 	m.cmd = cmd
+	m.done = make(chan struct{})
 	m.started = time.Now()
 	m.lastErr = ""
+	done := m.done
 	go func() {
 		err := cmd.Wait()
+		close(done)
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if err != nil {
@@ -131,13 +136,28 @@ func (m *NetworkManager) Start(ctx context.Context) error {
 }
 
 // Stop terminates the core process.
+// runningLocked reports core liveness via the done channel, never
+// cmd.ProcessState (written by Wait without our lock: data race).
+func (m *NetworkManager) runningLocked() bool {
+	if m.cmd == nil || m.done == nil {
+		return false
+	}
+	select {
+	case <-m.done:
+		return false
+	default:
+		return true
+	}
+}
+
 func (m *NetworkManager) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cmd != nil && m.cmd.Process != nil && m.cmd.ProcessState == nil {
+	if m.runningLocked() {
 		_ = m.cmd.Process.Kill()
 	}
 	m.cmd = nil
+	m.done = nil
 }
 
 // NetworkStatus is the honest, queryable network state. Running only
@@ -155,7 +175,7 @@ func (m *NetworkManager) Status() NetworkStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := NetworkStatus{Enabled: m.cfg.Enabled, LastErr: m.lastErr}
-	if m.cmd != nil && m.cmd.Process != nil && m.cmd.ProcessState == nil {
+	if m.runningLocked() {
 		st.Running = true
 		st.Since = m.started
 		st.Args = m.Args()
