@@ -233,6 +233,7 @@ export function TaskCard({
               ? <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
               : <span className="shrink-0 text-sm font-semibold">{statusWord}</span>}
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            {!finished && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· 已处理 {elapsedWord}</span>}
             {silence !== "normal" && (
               <span className="shrink-0 rounded-full bg-warn-bg/50 px-2 py-1 text-xs font-medium text-warn-foreground">
                 {silence === "feedback" ? `卡住？${stallFeedbackText(task.stall_feedback_count)}` : `已静默 ${silentWord(silentSec)}`}
@@ -257,6 +258,7 @@ export function TaskCard({
               {task.waiting && `等待中：${task.waiting}`}
             </span>
             {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            {!finished && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· 已处理 {elapsedWord}</span>}
             <span className="shrink-0 text-xs text-muted-foreground">计划</span>
             <Button variant="ghost" size="icon-sm" onClick={toggleCollapsed} title="折叠计划" aria-label="折叠计划" aria-expanded={true} className="shrink-0 text-muted-foreground">
               <ChevronUpIcon className="size-4" />
@@ -331,8 +333,7 @@ export function TaskCard({
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-1">
             {task.instruction && (
-              <div className="my-1 rounded-r-lg border-l-2 border-primary bg-muted/50 px-3 py-2 text-sm">
-                <span className="mr-2 text-xs font-semibold text-primary">你的原话</span>
+              <div className="my-2 ml-auto w-fit max-w-md rounded-xl bg-secondary px-4 py-2 text-sm leading-relaxed">
                 {task.instruction}
               </div>
             )}
@@ -383,7 +384,6 @@ export function TaskCard({
                 case "directive":
                   return (
                     <div key={item.key} className="my-2 ml-auto w-fit max-w-md rounded-xl bg-secondary px-4 py-2 text-sm leading-relaxed">
-                      <span className="mr-2 text-xs font-semibold text-muted-foreground">你的指令</span>
                       {item.text}
                     </div>
                   );
@@ -394,8 +394,8 @@ export function TaskCard({
                     </p>
                   );
                 case "group":
-                  // Default folded one-line summary; running/error
-                  // groups open themselves inside GroupLine.
+                  // Default folded one-line summary, always: running/error
+                  // state is in the summary text, details on click.
                   return <GroupLine key={item.key} category={item.category} events={item.events} now={now} />;
               }
             })}

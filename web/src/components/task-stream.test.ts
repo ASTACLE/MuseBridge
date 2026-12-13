@@ -19,13 +19,45 @@ describe("feedback stream content", () => {
     expect(items.map((i) => i.kind)).toEqual(["narration", "group", "finish"]);
   });
 
-  it("group summary names verb and objects, with relative paths", () => {
-    const label = groupLabel("write", [
-      ev({ category: "write", tool: "write", target: "internal/gateway/router.go" }),
-      ev({ id: 2, category: "write", tool: "write", target: "web/src/pages/Tasks.tsx" }),
+  it("group summary is counts only, never raw command or paths", () => {
+    const label = groupLabel("mixed", [
+      ev({ category: "command", tool: "exec", target: "npm run build -- --secret-flag" }),
+      ev({ id: 2, category: "write", tool: "write", target: "web/src/pages/Tasks.tsx", lines_added: 3, lines_removed: 1 }),
+      ev({ id: 3, category: "read", target: "DESIGN.md" }),
     ]);
-    expect(label).toContain("已编辑 2 个文件");
-    expect(label).toContain("internal/gateway/router.go");
+    expect(label).toBe("已运行 1 条命令 · 已改 1 个文件 · 已探索 1 个文件");
+    expect(label).not.toContain("npm");
+    expect(label).not.toContain("Tasks.tsx");
+  });
+
+  it("summary dedupes files and reports running/failed honestly", () => {
+    const label = groupLabel("mixed", [
+      ev({ category: "write", tool: "write", target: "a.ts" }),
+      ev({ id: 2, category: "write", tool: "write", target: "a.ts" }),
+      ev({ id: 3, category: "command", tool: "exec", target: "npm test", status: "running" }),
+      ev({ id: 4, category: "command", tool: "exec", target: "npm run build" }),
+      ev({ id: 5, category: "read", target: "b.ts", status: "error" }),
+    ]);
+    expect(label).toBe("正在运行 1 条命令 · 已运行 1 条命令 · 已改 1 个文件 · 已探索 1 个文件 · 1 个失败");
+  });
+
+  it("user directive quoting stall phrasing is never swallowed", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "directive", category: "directive", source: "user", target: "已向 Muse 反馈这句别再刷屏了" }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["directive"]);
+  });
+
+  it("consecutive tool activity across categories folds into one group", () => {
+    const items = buildStream([
+      ev({ id: 1, category: "read", target: "a.ts" }),
+      ev({ id: 2, category: "write", tool: "write", target: "b.ts" }),
+      ev({ id: 3, category: "command", tool: "exec", target: "npm test" }),
+      ev({ id: 4, tool: "report", category: "report", target: "跑完了，继续下一步因为要验证" }),
+      ev({ id: 5, category: "read", target: "c.ts" }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["group", "narration", "group"]);
+    expect(items[0].kind === "group" && items[0].events).toHaveLength(3);
   });
 
   it("blocked line uses structured reason and next step, small inline", () => {
@@ -46,14 +78,15 @@ describe("feedback stream content", () => {
 });
 
 describe("system vs user directive separation", () => {
-  it("auto feedback folds into one system line, never a directive card", () => {
+  it("stall feedback stays out of the stream, banner counter only", () => {
     const items = buildStream([
       ev({ id: 1, tool: "directive", category: "directive", source: "stall-feedback", target: "系统已向 Muse 反馈：超过 3 分钟没动静" }),
       ev({ id: 2, tool: "directive", category: "directive", source: "stall-feedback", target: "系统已向 Muse 反馈：超过 3 分钟没动静" }),
       ev({ id: 3, tool: "directive", category: "directive", source: "user", target: "先做前端，别碰后端" }),
     ]);
-    expect(items.map((i) => i.kind)).toEqual(["system", "directive"]);
-    expect(items[0].kind === "system" && items[0].count).toBe(2);
+    // Stall feedback never enters the stream at all: it lives
+    // only in the banner counter.
+    expect(items.map((i) => i.kind)).toEqual(["directive"]);
   });
 
   it("legacy auto yellow cards fold by phrasing; real corrections stay", () => {
@@ -64,7 +97,7 @@ describe("system vs user directive separation", () => {
       ev({ id: 4, tool: "directive", category: "directive", target: "胶囊位置不对，改回右下角" }),
     ]);
     expect(items.map((i) => i.kind)).toEqual(["system", "directive"]);
-    expect(items[0].kind === "system" && items[0].count).toBe(3);
+    expect(items[0].kind === "system" && items[0].count).toBe(1);
   });
 
   it("repeated narration updates in place instead of stacking", () => {

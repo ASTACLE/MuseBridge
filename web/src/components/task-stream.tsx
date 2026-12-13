@@ -61,24 +61,40 @@ function eventLabel(e: ActivityEvent): string {
   if (e.category === "command") return `${e.status === "running" ? "正在运行" : "已运行"} ${object}`;
   if (e.category === "read") return e.tool === "list" ? `已列出目录 ${object}` : `已读取 ${object}`;
   if (e.category === "search") return `已搜索 ${object}`;
-  if (e.category === "write") return e.tool === "mkdir" ? `已建目录 ${object}` : `已编辑 ${object}`;
+  if (e.category === "write") return e.tool === "mkdir" ? `已建目录 ${object}` : `已改 ${object}`;
   return `已调用 ${TOOL_CN[e.tool] ?? e.tool}${object ? ` ${object}` : ""}`;
 }
 
-export function groupLabel(category: string, events: ActivityEvent[]): string {
-  if (events.length === 1) return eventLabel(events[0]);
-  const objects = [...new Set(events.map(shortObject))];
-  const preview = objects.slice(0, 2).join("、");
-  const more = objects.length > 2 ? "…" : "";
-  if (category === "read") return `已探索 ${events.length} 个文件 · ${preview}${more}`;
-  if (category === "search") return `已搜索 ${events.length} 次 · ${preview}${more}`;
-  if (category === "write") return `已编辑 ${events.length} 个文件 · ${preview}${more}`;
-  if (category === "command") {
-    const running = events.some((e) => e.status === "running");
-    return `${running ? "正在运行" : "已运行"} ${events.length} 条命令 · ${preview}${more}`;
-  }
-  if (category === "action") return `${preview}${more} · 等 ${events.length} 个动作`;
-  return `已调用 ${events.length} 个工具 · ${preview}${more}`;
+/* One folded summary line per run of tool activity (Codex
+ * style, Xiaowen approved 2026-12-13): counts only, never raw
+ * command text or paths in the summary — details/diff appear
+ * only after expanding. Segments in fixed order so the line
+ * reads the same every time: commands, writes, reads, searches. */
+export function groupLabel(_category: string, events: ActivityEvent[]): string {
+  const by = (c: string) => events.filter((e) => (e.category ?? "other") === c);
+  const uniq = (list: ActivityEvent[]) => new Set(list.map(shortObject)).size;
+  const segments: string[] = [];
+  const cmds = by("command");
+  const runningCmds = cmds.filter((e) => e.status === "running").length;
+  if (runningCmds) segments.push(`正在运行 ${runningCmds} 条命令`);
+  if (cmds.length - runningCmds) segments.push(`已运行 ${cmds.length - runningCmds} 条命令`);
+  const writes = by("write").filter((e) => e.tool !== "mkdir");
+  if (writes.length) segments.push(`已改 ${uniq(writes)} 个文件`);
+  const mkdirs = by("write").filter((e) => e.tool === "mkdir");
+  if (mkdirs.length) segments.push(`已建 ${mkdirs.length} 个目录`);
+  const reads = by("read").filter((e) => e.tool !== "list");
+  if (reads.length) segments.push(`已探索 ${uniq(reads)} 个文件`);
+  const lists = by("read").filter((e) => e.tool === "list");
+  if (lists.length) segments.push(`已列 ${lists.length} 个目录`);
+  const searches = by("search");
+  if (searches.length) segments.push(`已搜索 ${searches.length} 次`);
+  const actions = by("action");
+  if (actions.length) segments.push(`${actions.length} 个动作`);
+  const rest = events.length - cmds.length - by("write").length - by("read").length - searches.length - actions.length;
+  if (rest > 0) segments.push(`已调用 ${rest} 个工具`);
+  const failed = events.filter((e) => e.status === "error").length;
+  if (failed) segments.push(`${failed} 个失败`);
+  return segments.join(" · ");
 }
 
 function durationWord(ms: number): string {
@@ -126,6 +142,9 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       continue;
     }
     if (e.category === "directive" || e.tool === "directive") {
+      // Stall feedback lives only in the banner counter
+      // (2026-12-13定版）: never a stream line, not even grey.
+      if (e.source === "stall-feedback" || (!e.source && ((e.target || "").startsWith("已向 Muse 反馈") || (e.target || "").startsWith("系统已向 Muse 反馈")))) continue;
       if (directiveSource(e) === "system") {
         // Auto/system feedback never becomes a big card: merge
         // consecutive ones into one grey line with a count.
@@ -156,8 +175,12 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
     }
     const category = e.category ?? "other";
     const last = items[items.length - 1];
-    if (last?.kind === "group" && last.category === category) {
+    if (last?.kind === "group") {
+      // Consecutive tool activity folds into ONE summary line
+      // even across categories （已运行 N 条命令 · 已改 N 个文件）;
+      // narration/directive/finish break the run.
       last.events.push(e);
+      if (last.category !== category) last.category = "mixed";
     } else {
       items.push({ kind: "group", key: String(e.id), category, events: [e] });
     }
@@ -165,7 +188,7 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
   return items;
 }
 
-function EventDetail({ e, hideObject = false }: { e: ActivityEvent; hideObject?: boolean }) {
+function EventDetail({ e }: { e: ActivityEvent }) {
   return (
     <div className="py-1">
       <div className="flex items-start gap-2 text-sm">
@@ -176,11 +199,8 @@ function EventDetail({ e, hideObject = false }: { e: ActivityEvent; hideObject?:
           )}
         />
         <span className="min-w-0 flex-1 text-xs break-all text-muted-foreground" title={e.detail || e.target}>
-          {/* Single-event group: the summary line already said the
-              object; repeating it here was the duplicate row. */}
-          {!hideObject && <span className="font-medium text-foreground/80">{shortObject(e)}</span>}
-          {e.detail && e.detail !== e.target ? <span>{hideObject ? e.detail : ` · ${e.detail}`}</span> : null}
-          {hideObject && !(e.detail && e.detail !== e.target) && <span>详情</span>}
+          <span className="font-medium text-foreground/80">{eventLabel(e)}</span>
+          {e.detail && e.detail !== e.target ? <span>{` · ${e.detail}`}</span> : null}
         </span>
         {(e.lines_added || e.lines_removed) ? (
           <span className="shrink-0 text-xs tabular-nums">
@@ -204,9 +224,9 @@ function EventDetail({ e, hideObject = false }: { e: ActivityEvent; hideObject?:
 export function GroupLine({ category, events, now, defaultOpen = false }: { category: string; events: ActivityEvent[]; now?: number; defaultOpen?: boolean }) {
   const running = events.some((e) => e.status === "running");
   const hasError = events.some((e) => e.status === "error");
-  const [open, setOpen] = useState(running || hasError || defaultOpen);
-  const shown = open || running;
-  const Icon = CATEGORY_ICON[category] ?? WrenchIcon;
+  const [open, setOpen] = useState(defaultOpen);
+  const shown = open;
+  const Icon = CATEGORY_ICON[category] ?? (events.some((e) => e.category === "command") ? TerminalIcon : WrenchIcon);
   const totalBytes = events.reduce((sum, e) => sum + (e.bytes ?? 0), 0);
   const totalMs = events.reduce((sum, e) => sum + (e.duration_ms ?? 0), 0);
   const added = events.reduce((sum, e) => sum + (e.lines_added ?? 0), 0);
@@ -220,20 +240,20 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
-        <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse text-primary")} />
+        <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse text-primary", hasError && !running && "text-bad-foreground")} />
         <span className={cn("min-w-0 flex-1 break-all", running && "font-medium text-foreground")}>{groupLabel(category, events)}</span>
         {(added > 0 || removed > 0) && (
           <span className="shrink-0 text-xs tabular-nums"><span className="text-ok-foreground">+{added}</span> <span className="text-bad-foreground">-{removed}</span></span>
         )}
         {runningMs > 0 && <span className="shrink-0 text-xs tabular-nums text-primary">已运行 {durationWord(runningMs)}</span>}
-        {!running && category === "command" && totalMs > 0 && <span className="shrink-0 text-xs tabular-nums">{durationWord(totalMs)}</span>}
+        {!running && events.some((e) => e.category === "command") && totalMs > 0 && <span className="shrink-0 text-xs tabular-nums">{durationWord(totalMs)}</span>}
         {totalBytes > 0 && <span className="shrink-0 text-xs tabular-nums">{formatBytes(totalBytes)}{running ? " · 传输中" : ""}</span>}
         <ChevronRightIcon className={cn("mt-1 size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
       </button>
       {shown && (
         <div className="ml-2 border-l pl-3">
           {events.map((e) => (
-            <EventDetail key={e.id} e={e} hideObject={events.length === 1} />
+            <EventDetail key={e.id} e={e} />
           ))}
         </div>
       )}
