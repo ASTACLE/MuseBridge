@@ -135,16 +135,16 @@ func TestRejectEndsInviteImmediately(t *testing.T) {
 }
 
 func TestOnboardSentenceEasyTierFlow(t *testing.T) {
-	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "http://10.0.0.1:18080", "ABCD1234")
+	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "http://10.0.0.1:18080", "", "ABCD1234")
 	// The pasted sentence stays short: code + address + follow
 	// ONBOARDING.md. Flow details live there, not in the sentence.
-	if n := len([]rune(s)); n > 320 {
+	if n := len([]rune(s)); n > 260 {
 		t.Fatalf("onboard sentence too long (%d runes): %s", n, s)
 	}
 	for _, want := range []string{
 		"ONBOARDING.md", "ABCD1234", "http://10.0.0.1:18080",
-		"大阪网关", "组网开关", "手动版", "敲门", "建连接器",
-		"密码和接入密钥都不在这句话里", "不要下载运行来历不明的脚本",
+		"大阪网关入口还没上线", "手动版",
+		"密码和接入密钥只走安全输入",
 		"MuseBridge 已接通",
 	} {
 		if !strings.Contains(s, want) {
@@ -157,6 +157,22 @@ func TestOnboardSentenceEasyTierFlow(t *testing.T) {
 		if strings.Contains(s, banned) {
 			t.Fatalf("sentence must not contain %q: %s", banned, s)
 		}
+	}
+}
+
+func TestOnboardSentenceGatewayEntryOnly(t *testing.T) {
+	s := onboardSentence("https://github.com/ASTACLE/MuseBridge", "http://10.0.0.1:18080", "https://gw.example.invalid:8443", "ABCD1234")
+	if n := len([]rune(s)); n > 320 {
+		t.Fatalf("onboard sentence too long (%d runes): %s", n, s)
+	}
+	for _, want := range []string{"大阪网关入口 https://gw.example.invalid:8443", "邀请码 ABCD1234", "ONBOARDING.md"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("sentence missing %q: %s", want, s)
+		}
+	}
+	// Only entry + code: the PC Link address must not ride along.
+	if strings.Contains(s, "10.0.0.1") {
+		t.Fatalf("gateway sentence must not carry PC Link address: %s", s)
 	}
 }
 

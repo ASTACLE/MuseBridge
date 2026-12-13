@@ -202,7 +202,8 @@ func (s *Server) createPairing(w http.ResponseWriter, r *http.Request, req token
 	s.pair.byID[id] = pr
 	s.pair.mu.Unlock()
 	gw := s.gatewayURL()
-	copyText := onboardSentence(s.act.Settings().RepoURL, gw, code)
+	st := s.act.Settings()
+	copyText := onboardSentence(st.RepoURL, gw, st.OsakaGatewayURL, code)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id": id, "name": req.Name, "expires_at": pr.ExpiresAt, "copy_text": copyText,
 	})
@@ -337,7 +338,8 @@ func (s *Server) localPairingCopyHandler(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusGone, "这个邀请已经失效了，重新添加一次")
 		return
 	}
-	copyText := onboardSentence(s.act.Settings().RepoURL, s.gatewayURL(), code)
+	st := s.act.Settings()
+	copyText := onboardSentence(st.RepoURL, s.gatewayURL(), st.OsakaGatewayURL, code)
 	writeJSON(w, http.StatusOK, map[string]any{"copy_text": copyText})
 }
 
@@ -452,19 +454,23 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// onboardSentence is what the user pastes to a new Muse. It stays
-// short on purpose: invite code + PC Link address + "follow
-// ONBOARDING.md". The flow details (Osaka gateway identity check
-// and automatic Link config issuance, the manual EasyTier
-// fallback, the knock, building the connector) live in
-// ONBOARDING.md and in what the gateway returns, not in the
-// pasted sentence. No secret rides in the sentence: the Link
-// password and the access key only ever go through a secure
-// input, never the chat.
-func onboardSentence(repoURL, gateway, code string) string {
+// onboardSentence is what the user pastes to a new Muse. Short on
+// purpose. When the Osaka gateway entry is configured, the
+// sentence carries ONLY that entry + the invite code (plus "follow
+// ONBOARDING.md"): the gateway verifies identity and issues the
+// Link config per the account networking switch, so the PC Link
+// address never rides in chat. Until the gateway is actually
+// exposed (entry empty), fall back to invite code + PC Link
+// address + manual EasyTier route -- never invent a gateway entry
+// that does not answer. No secret rides in the sentence either
+// way: Link password and access key only go through secure input.
+func onboardSentence(repoURL, gateway, osakaEntry, code string) string {
 	readFirst := "照仓库里的 ONBOARDING.md 做完接入"
 	if strings.TrimSpace(repoURL) != "" {
 		readFirst = fmt.Sprintf("先读 %s 仓库里的 ONBOARDING.md，照它做完接入", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
 	}
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我（只有要密码、要我点允许时才停）。邀请码 %s，我电脑在内网 Link 里的地址是 %s。%s：先经大阪网关验身份、按组网开关自动拿配置进 Link（网关入口我另外给你，没给或用不了就照文档手动版做，不要走尾网），再敲门等我点允许，最后建连接器。密码和接入密钥都不在这句话里，只走安全输入；不要下载运行来历不明的脚本。接通后告诉我「MuseBridge 已接通」。", code, gateway, readFirst)
+	if entry := strings.TrimSuffix(strings.TrimSpace(osakaEntry), "/"); entry != "" {
+		return fmt.Sprintf("把你接入我电脑上的 MuseBridge：大阪网关入口 %s，邀请码 %s，%s，一次性做完不要停下来问我（只有要我点允许时才停），密码和接入密钥只走安全输入，接通后告诉我「MuseBridge 已接通」。", entry, code, readFirst)
+	}
+	return fmt.Sprintf("把你接入我电脑上的 MuseBridge：邀请码 %s，我电脑内网地址 %s（大阪网关入口还没上线，照文档手动版组网，不要走尾网），%s，一次性做完不要停下来问我（只有要密码、要我点允许时才停），密码和接入密钥只走安全输入，接通后告诉我「MuseBridge 已接通」。", code, gateway, readFirst)
 }
