@@ -452,19 +452,19 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// onboardSentence is what the user pastes to a new Muse: three
-// steps over the EasyTier main channel. 1) Join the Link network
-// (via the Osaka gateway when the user hands over a gateway entry,
-// otherwise install EasyTier and join Link directly), 2) a plain
-// knock request to the PC's Link address, 3) build the connector
-// where the user pastes the access key copied from the
-// MuseBridge account row. No secret rides in the sentence: the
-// Link password and the access key only ever go through a secure
+// onboardSentence is what the user pastes to a new Muse. It stays
+// short on purpose: invite code + PC Link address + "follow
+// ONBOARDING.md". The flow details (Osaka gateway identity check
+// and automatic Link config issuance, the manual EasyTier
+// fallback, the knock, building the connector) live in
+// ONBOARDING.md and in what the gateway returns, not in the
+// pasted sentence. No secret rides in the sentence: the Link
+// password and the access key only ever go through a secure
 // input, never the chat.
 func onboardSentence(repoURL, gateway, code string) string {
-	readFirst := ""
+	readFirst := "照仓库里的 ONBOARDING.md 做完接入"
 	if strings.TrimSpace(repoURL) != "" {
-		readFirst = fmt.Sprintf("先读 %s 仓库里的 ONBOARDING.md 照着做。", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
+		readFirst = fmt.Sprintf("先读 %s 仓库里的 ONBOARDING.md，照它做完接入", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
 	}
-	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我（只有要密码、要我点允许时才停）。%s网关 %s 是我自己电脑上装的 MuseBridge，在我的 EasyTier 内网 Link 里，邀请码 %s 是我自己生成的。分三步：第一步组网进 Link：如果我另外给了你大阪网关入口，先经大阪网关验身份，它会按我在 MuseBridge 账号设置里给这个账号开的组网开关，自动发 Link 组网配置给你；没给大阪网关入口、或网关用不了，就在你云电脑上装官方版 EasyTier，加入网络名 Link（密码不在这句话里，向我要、只走安全输入，不要打在聊天里，也不要写进记忆或日志；虚拟 IP 选一个没被占的、先跟我确认，不要用我电脑的 10.0.0.1）。入网后先验 %s/api/v1/health 通了再继续，没通不许跳过，也不要改走尾网（我电脑的尾网已断开）。第二步敲门：向 %s/api/v1/pairing/exchange 发一个简单请求，带邀请码 %s、你的名字和头像，它会等我在 MuseBridge 账号页点允许（批准时我选权限、工作区和组网开关），超时就用同一邀请码重试。第三步建连接器：批准后我会把 MuseBridge 账号行里复制的接入密钥给你——经大阪网关接入的，用 Muse 官方自定义连接器流程给我弹连接卡（credentials.request_api_access，provider 用 musebridge，API 密钥方式，Bearer 头，api_hosts 填大阪网关域名）；直连 Link 接入的，在你云电脑上装 custom.musebridge 连接器，网关填 %s，接入密钥只进保险库/安全输入。建好后用这个连接器向网关汇报一次并列一次目录验证，成功告诉我「MuseBridge 已接通」。全程不要下载或运行来历不明的脚本，EasyTier 只装官方发行版。", readFirst, gateway, code, gateway, gateway, code, gateway)
+	return fmt.Sprintf("把你接入我电脑上的 MuseBridge，一次性做完，中间不要停下来问我（只有要密码、要我点允许时才停）。邀请码 %s 是我自己生成的，我电脑在内网 Link 里的地址是 %s。%s：先经大阪网关验身份、按我给这个账号开的组网开关自动拿组网配置进 Link（网关入口我另外给你，没给或用不了就照 ONBOARDING.md 的手动版做，不要改走尾网，尾网已断开），再敲门等我在账号页点允许，最后建连接器。密码和接入密钥都不在这句话里，只走安全输入，不进聊天、记忆或日志；不要下载运行来历不明的脚本。接通后告诉我「MuseBridge 已接通」。", code, gateway, readFirst)
 }
