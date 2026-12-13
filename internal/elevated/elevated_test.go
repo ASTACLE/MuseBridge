@@ -19,6 +19,19 @@ func TestArgsRoundTrip(t *testing.T) {
 	if got.Action != want.Action || got.Name != want.Name || got.Port != want.Port || got.Protocol != want.Protocol {
 		t.Fatalf("round trip changed request: %+v", got)
 	}
+	// Service actions have no protocol; Args must not emit an
+	// empty string (PowerShell drops those) and ParseArgs must
+	// restore it.
+	svc := Request{Action: "service-start", Name: "Spooler", Purpose: "p"}
+	for _, a := range Args(svc) {
+		if a == "" {
+			t.Fatal("Args emitted empty string")
+		}
+	}
+	gotSvc, err := ParseArgs(Args(svc))
+	if err != nil || gotSvc.Protocol != "" || gotSvc.Name != "Spooler" {
+		t.Fatalf("service round trip: %+v %v", gotSvc, err)
+	}
 	// Hand-crafted command lines get no more than the whitelist.
 	for _, args := range [][]string{
 		{"shell", "x", "0", ""},

@@ -63,7 +63,13 @@ func validate(r Request, needPurpose bool) error {
 // approved. Arguments are fixed at process creation and cannot
 // be swapped while UAC waits.
 func Args(r Request) []string {
-	return []string{r.Action, r.Name, strconv.Itoa(r.Port), r.Protocol}
+	// PowerShell drops empty-string arguments to native exes, so
+	// an empty protocol (service actions) travels as "-".
+	protocol := r.Protocol
+	if protocol == "" {
+		protocol = "-"
+	}
+	return []string{r.Action, r.Name, strconv.Itoa(r.Port), protocol}
 }
 
 // ParseArgs is the helper side of Args; it re-validates every
@@ -77,7 +83,11 @@ func ParseArgs(args []string) (Request, error) {
 	if err != nil {
 		return Request{}, fmt.Errorf("invalid port")
 	}
-	r := Request{Action: args[0], Name: args[1], Port: port, Protocol: args[3]}
+	protocol := args[3]
+	if protocol == "-" {
+		protocol = ""
+	}
+	r := Request{Action: args[0], Name: args[1], Port: port, Protocol: protocol}
 	if err := validate(r, false); err != nil {
 		return Request{}, err
 	}
