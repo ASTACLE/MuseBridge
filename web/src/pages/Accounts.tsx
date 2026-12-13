@@ -273,10 +273,37 @@ export default function Accounts() {
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await post(`/local/v1/accounts/${a.id}/update`, { name: edit.name.trim(), roots: rootsList(edit.roots), network_enabled: edit.network });
+      await post(`/local/v1/accounts/${a.id}/update`, {
+        name: edit.name.trim(), ...edit.scopes,
+        roots: rootsList(edit.roots), network_enabled: edit.network,
+      });
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
     } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
+  };
+
+  const toggleDisabled = async (a: Account) => {
+    const disabling = a.state !== "disabled";
+    try {
+      await post(`/local/v1/accounts/${a.id}/${disabling ? "disable" : "enable"}`);
+      toast.success(disabling
+        ? `已停用「${a.name}」，它立刻不能再操作这台电脑，点启用可恢复`
+        : `已启用「${a.name}」`);
+      load();
+    } catch (e) { toast.error(`操作失败：${(e as Error).message}`); load(); }
+  };
+
+  const removeAccount = async (a: Account) => {
+    if (!(await confirm({
+      key: "remove-account", title: `移除「${a.name}」？`,
+      description: "移除后它的接入密钥立刻失效，账号记录一并删掉，不能恢复。只是暂时不让它用，点停用就行。",
+      confirmLabel: "移除", destructive: true,
+    }))) return;
+    try {
+      await post(`/local/v1/accounts/${a.id}/remove`);
+      toast.success(`已移除「${a.name}」`);
+      setOpenId(null); load();
+    } catch (e) { toast.error(`移除失败：${(e as Error).message}`); load(); }
   };
 
   const copyAccessKey = async (a: Account, reset = false) => {
@@ -436,6 +463,9 @@ export default function Accounts() {
                       {ago(a.last_activity)}
                       {a.current_task ? ` · 正在做：${a.current_task}` : " · 暂无进行中任务"}
                     </div>
+                    <div className="text-sm text-muted-foreground">
+                      {permText(a.scopes, a.roots, workspace)}
+                    </div>
                   </div>
                   {a.has_access_key && (
                     <Button size="sm" onClick={(e) => { e.stopPropagation(); copyAccessKey(a); }}>
@@ -450,12 +480,32 @@ export default function Accounts() {
                       <Input value={edit.name} className="w-52"
                         onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
                     </div>
+                    <div className="flex flex-col gap-2">
+                      <label className="text-sm font-medium">权限</label>
+                      <ScopePicker scopes={edit.scopes}
+                        setScopes={(s) => setEdit({ ...edit, scopes: s })} />
+                    </div>
                     <NetworkPicker enabled={edit.network}
                       setEnabled={(v) => setEdit({ ...edit, network: v })} />
                     <WorkspacePicker roots={edit.roots} setRoots={(r) => setEdit({ ...edit, roots: r })} />
-                    <div className="flex gap-2">
+                    <div className="text-sm text-muted-foreground">
+                      保存后：{permText(edit.scopes,
+                        rootsList(edit.roots).length ? rootsList(edit.roots) : [workspace], workspace)}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
                       <Button size="sm" onClick={() => saveEdit(a)}>保存，立刻生效</Button>
                       <Button size="sm" variant="ghost" onClick={() => setOpenId(null)}>取消</Button>
+                    </div>
+                    <div className="flex flex-wrap gap-2 border-t pt-3">
+                      <Button size="sm" variant="outline" onClick={() => toggleDisabled(a)}>
+                        {a.state === "disabled" ? "启用这个账号" : "停用这个账号"}
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => copyAccessKey(a, true)}>
+                        重置接入密钥
+                      </Button>
+                      <Button size="sm" variant="destructive" onClick={() => removeAccount(a)}>
+                        移除这个账号
+                      </Button>
                     </div>
                   </div>
                 )}
