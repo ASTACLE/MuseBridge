@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.80
+
+- MuseMesh 独立复验返工：本地 API 监听强制回环（config 写 0.0.0.0 直接拒绝启动，复验实测能绑全网卡且无鉴权）；修 daemon 与 network 两把锁 AB-BA 死锁顺序（身份改原子变量、状态查询不持锁调网络层，加并发回归测试 -race 过）；easytier-core 内嵌释放钩子落地（go:embed + musemesh_embed 构建标签，官方 core 不进 git、发布构建校验后塞入，运行时释放到状态目录 bin/ 并校验哈希，开发构建走 core_path/PATH）。
+
 ## v0.4.79
 
 - MuseMesh 第一期地基（docs/cloud-agent-design.md 矩阵定版、docs/musemesh.md、docs/musemesh-research.md）：新增节点工具 cmd/musemesh + internal/musemesh——参数化配置、AES-GCM 加密身份（密钥文件 0600，set-key 走 stdin 不进 argv/聊天）、敲门对接现有邀请/批准接口（批准不返回凭据，接入密钥走安全输入）、本地回环 API（/status /report /watch /knock）、哨兵真改动/心跳/汇报转发、EasyTier no-tun 托管（密钥走环境变量、转发只钉 MB 一个目标、断线自愈重启）。MB 侧新增节点注册表：POST /api/v1/node/status（Bearer 鉴权）+ GET /local/v1/nodes（账号与节点状态合并，3 分钟无上报判离线，不造假在线）。探路结论写回设计：保险库密钥拿不到的形状修正、自启两层落法（systemd 系统服务+Muse 定时任务兜底）、跨账号执行第一期默认下发任务描述。文件互传/远程文件夹/跨账号执行/自动更新未落地。

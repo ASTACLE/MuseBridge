@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,8 +28,11 @@ type Daemon struct {
 	net   *NetworkManager
 	log   *log.Logger
 
-	mu         sync.Mutex
-	identity   Identity
+	mu sync.Mutex
+	// identity is atomic, not mu-guarded: the MB/network secret
+	// callbacks run under other locks, and locking mu there created
+	// an AB-BA order with NetworkManager.mu (independent review).
+	identity   atomic.Pointer[Identity]
 	mbOK       bool
 	mbChecked  time.Time
 	mbErr      string
@@ -48,51 +52,41 @@ func NewDaemon(home string, cfg Config, logger *log.Logger) (*Daemon, error) {
 		watchDir: cfg.WatchDir, taskID: cfg.TaskID,
 	}
 	if id, err := d.store.Load(); err == nil {
-		d.identity = id
+		d.identity.Store(&id)
+	} else {
+		d.identity.Store(&Identity{})
 	}
-	d.mb = NewMBClient(cfg.MBURL, func() string {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		return d.identity.AccessKey
-	})
-	d.net = NewNetworkManager(cfg.Network, func() string {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		return d.identity.LinkSecret
-	})
+	d.mb = NewMBClient(cfg.MBURL, func() string { return d.identity.Load().AccessKey })
+	d.net = NewNetworkManager(cfg.Network, func() string { return d.identity.Load().LinkSecret })
+	d.net.Home = home
 	return d, nil
 }
 
 // Identity returns a copy of the loaded identity (callers must not log it).
-func (d *Daemon) Identity() Identity {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.identity
-}
+func (d *Daemon) Identity() Identity { return *d.identity.Load() }
 
 // SaveIdentity persists new credential material and swaps it in.
 func (d *Daemon) SaveIdentity(id Identity) error {
 	if err := d.store.Save(id); err != nil {
 		return err
 	}
-	d.mu.Lock()
-	d.identity = id
-	d.mu.Unlock()
+	d.identity.Store(&id)
 	return nil
 }
 
 // Status is the /status payload.
 func (d *Daemon) Status() map[string]any {
+	netStatus := d.net.Status() // before d.mu: lock order is net -> daemon nowhere
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return map[string]any{
 		"node":         d.cfg.NodeName,
-		"onboarded":    d.identity.Ready(),
+		"onboarded":    d.identity.Load().Ready(),
 		"mb_url":       d.cfg.MBURL,
 		"mb_reachable": d.mbOK,
 		"mb_checked":   d.mbChecked,
 		"mb_error":     d.mbErr,
-		"network":      d.net.Status(),
+		"network":      netStatus,
 		"watch_dir":    d.watchDir,
 		"task_id":      d.taskID,
 		"last_change":  d.lastChange,
@@ -293,7 +287,7 @@ func (d *Daemon) heartbeatLoop(ctx context.Context) {
 		}
 		d.mu.Lock()
 		taskID := d.taskID
-		onboarded := d.identity.Ready()
+		onboarded := d.identity.Load().Ready()
 		watchDir, lastChange, changes := d.watchDir, d.lastChange, d.changes
 		d.mu.Unlock()
 		if onboarded {

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,6 +123,15 @@ func SaveConfig(home string, cfg Config) error {
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.MBURL) == "" {
 		return errors.New("mb_url is empty")
+	}
+	// The local API carries report/knock power; it must never bind
+	// beyond loopback, whatever the config file says.
+	host, _, err := net.SplitHostPort(c.Listen)
+	if err != nil {
+		return fmt.Errorf("listen %q: %w", c.Listen, err)
+	}
+	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("listen %q must be a loopback address", c.Listen)
 	}
 	if c.HeartbeatSec < 5 {
 		return fmt.Errorf("heartbeat_sec %d too small (min 5)", c.HeartbeatSec)

@@ -29,6 +29,7 @@ import (
 type NetworkManager struct {
 	cfg    NetworkConfig
 	secret func() string
+	Home   string // node state dir; embedded core extracts under Home/bin
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
@@ -56,6 +57,9 @@ func (m *NetworkManager) ResolveCorePath() (string, error) {
 	}
 	if p, err := exec.LookPath("easytier-core"); err == nil {
 		return p, nil
+	}
+	if data := EmbeddedCore(); len(data) > 0 && m.Home != "" {
+		return extractCore(data, filepath.Join(m.Home, "bin", "easytier-core"))
 	}
 	return "", fmt.Errorf("easytier-core not found (set network.core_path)")
 }

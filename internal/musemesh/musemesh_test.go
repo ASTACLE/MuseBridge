@@ -292,3 +292,71 @@ func TestDaemonLocalAPI(t *testing.T) {
 		t.Fatalf("daemon should adopt task_id, status=%v", d.Status())
 	}
 }
+
+func TestListenMustBeLoopback(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Listen = "0.0.0.0:18081"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("non-loopback listen must not validate")
+	}
+	cfg.Listen = "127.0.0.1:18081"
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExtractCore(t *testing.T) {
+	dest := filepath.Join(t.TempDir(), "bin", "easytier-core")
+	if _, err := extractCore(nil, dest); err == nil {
+		t.Fatal("empty embedded core must error")
+	}
+	got, err := extractCore([]byte("fake-core-v1"), dest)
+	if err != nil || got != dest {
+		t.Fatalf("extract: %s %v", got, err)
+	}
+	info, _ := os.Stat(dest)
+	if info.Mode().Perm() != 0o755 {
+		t.Fatalf("core perm %o want 755", info.Mode().Perm())
+	}
+	if _, err := extractCore([]byte("fake-core-v2"), dest); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(dest)
+	if string(data) != "fake-core-v2" {
+		t.Fatalf("core not refreshed: %s", data)
+	}
+}
+
+// Regression: independent review found AB-BA lock order between
+// Daemon.mu and NetworkManager.mu (secret callback locked Daemon.mu
+// under NetworkManager.mu; Status did the reverse). Identity is now
+// atomic and Status queries network before locking. Hammer both
+// paths concurrently under -race with a watchdog.
+func TestDaemonNoLockInversion(t *testing.T) {
+	home := t.TempDir()
+	cfg := DefaultConfig()
+	cfg.Listen = "127.0.0.1:18198"
+	cfg.Network.Enabled = true
+	cfg.Network.NetworkName = "Link"
+	cfg.Network.Peers = []string{"tcp://example.invalid:443"}
+	cfg.Network.MBVirtualIP = "10.0.0.1"
+	d, err := NewDaemon(home, cfg, log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			_ = d.Status()
+			_ = d.SaveIdentity(Identity{AccessKey: "k", LinkSecret: "s"})
+			_ = d.net.Status()
+			_ = d.Identity()
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("deadlock: concurrent Status/SaveIdentity did not finish")
+	}
+}
