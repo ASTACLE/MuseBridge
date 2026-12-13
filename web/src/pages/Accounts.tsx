@@ -10,9 +10,11 @@ import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { StatusDot } from "@/components/status-dot";
 
-/* 账号页 = 连接列表。管的是「哪些 Muse 连着这台电脑」：
+/* 账号页 = 矩阵节点总控页（docs/accounts-page-design.md 第一步）：
+ * 页首真实汇总，待处理区（有才显示）+ 已接入账号区（在线优先排序），
  * 一行一个连接（头像/名字/状态点/最后活动/当前任务/权限人话），
  * 点行展开改权限和工作区，停用/移除按钮直接可见。
+ * 虚拟 IP/心跳/矩阵开关等 MuseMesh 真数据通了再点亮，不造假占位。
  * 添加 = 发邀请：点一下就生成接入提示词并自动复制，不填名字不选目录；
  * 对方敲门自报名字头像设备后，这一行变成待批准（只出现一次），
  * 批准时才选权限（默认只读、执行不勾）与工作区。 */
@@ -115,19 +117,19 @@ function ScopePicker({ scopes, setScopes }: { scopes: Scopes; setScopes: (s: Sco
   );
 }
 
-/* 组网开关：开 = 大阪网关可以给这个账号自动发 Link 组网配置；
- * 关 = 它自己装 EasyTier 进 Link。默认关。大阪网关未上线前，
- * 开关只记录选择，不会自动发配置。 */
+/* 组网开关：开 = 允许 MuseMesh 节点工具自动组网进 Link；
+ * 关 = 它自己装 EasyTier 进 Link。默认关。MuseMesh 还没上线，
+ * 开关现在只记录选择，不会自动组网（字段 network_enabled 不变）。 */
 function NetworkPicker({ enabled, setEnabled }: { enabled: boolean; setEnabled: (v: boolean) => void }) {
   return (
     <div className="flex flex-col gap-1">
       <label className="flex cursor-pointer items-center gap-2 text-sm">
         <Checkbox checked={enabled}
           onCheckedChange={(z) => setEnabled(z === true)} />
-        允许经大阪网关自动组网进 Link
+        允许 MuseMesh 节点工具自动组网进 Link
       </label>
       <div className="text-sm text-muted-foreground">
-        默认关。关着时它自己装 EasyTier 进 Link 敲门；开着时大阪网关验完身份自动发组网配置（网关未上线前只记录这个选择）。
+        默认关。MuseMesh 节点工具还没上线，开着也只记录这个选择、不会自动组网；关着时它自己装 EasyTier 进 Link 敲门。
       </div>
     </div>
   );
@@ -203,6 +205,16 @@ export default function Accounts() {
   const pending = [...(accountsLoad.data?.pending ?? [])].sort(
     (a, b) => STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage]);
   const workspace = accountsLoad.data?.workspace ?? "";
+  /* 已接入排序：在线 > 离线 > 已停用，同组按最后活动倒序
+   * （没活动过的排同组最后）。汇总数字全部实时计数，不写死。 */
+  const STATE_ORDER = { online: 0, offline: 1, disabled: 2 } as const;
+  const activityAt = (a: Account) =>
+    (a.last_activity ? Date.parse(a.last_activity) : 0) || 0;
+  const sortedAccounts = [...(accounts ?? [])].sort((a, b) =>
+    STATE_ORDER[a.state] - STATE_ORDER[b.state] ||
+    activityAt(b) - activityAt(a));
+  const countOf = (state: Account["state"]) =>
+    (accounts ?? []).filter((a) => a.state === state).length;
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // 展开中的行：账号 id（改权限和工作区）或待批准 id（选权限和工作区后允许）
@@ -345,9 +357,14 @@ export default function Accounts() {
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         {!empty && accounts !== null && (
-          <Button disabled={busy} onClick={() => invite()}>
-            {busy ? "发邀请中…" : "添加账号"}
-          </Button>
+          <>
+            <Button disabled={busy} onClick={() => invite()}>
+              {busy ? "发邀请中…" : "添加账号"}
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              {accounts.length} 个账号 · {countOf("online")} 在线 · {countOf("offline")} 离线 · {countOf("disabled")} 已停用
+            </span>
+          </>
         )}
       </div>
 
@@ -368,7 +385,11 @@ export default function Accounts() {
           </Button>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border">
+        <>
+        {pending.length > 0 && (
+        <section aria-label="待处理" className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">待处理（{pending.length}）</h2>
+          <div className="overflow-hidden rounded-xl border">
           {pending.map((p) => {
             const displayName = p.reported_name || p.name;
             if (p.stage === "waiting_approval") {
@@ -455,8 +476,16 @@ export default function Accounts() {
               </div>
             );
           })}
-
-          {accounts.map((a) => {
+          </div>
+        </section>
+        )}
+        <section aria-label="已接入账号" className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">已接入账号（{sortedAccounts.length}）</h2>
+          <div className="overflow-hidden rounded-xl border">
+          {sortedAccounts.length === 0 && (
+            <div className="px-4 py-3 text-sm text-muted-foreground">还没有已接入的账号</div>
+          )}
+          {sortedAccounts.map((a) => {
             const open = openId === a.id;
             const dotTone = a.state === "online" ? "ok" as const
               : a.state === "disabled" ? "bad" as const : "muted" as const;
@@ -489,6 +518,14 @@ export default function Accounts() {
                     <div title={permText(a.scopes, a.roots, workspace)} className="line-clamp-2 text-sm break-words text-muted-foreground">
                       {ago(a.last_activity)} · {permText(a.scopes, a.roots, workspace)}
                     </div>
+                    {(a.current_task || a.device) && (
+                      <div className="flex min-w-0 items-baseline gap-2 text-sm text-muted-foreground">
+                        {a.current_task && (
+                          <span title={a.current_task} className="min-w-0 truncate">正在做：{a.current_task}</span>
+                        )}
+                        {a.device && <span className="shrink-0 text-xs">设备 {a.device}</span>}
+                      </div>
+                    )}
                   </div>
                   </button>
                   {a.has_access_key && (
@@ -502,7 +539,6 @@ export default function Accounts() {
                 </div>
                 {open && edit && (
                   <div className="flex flex-col gap-3 border-t bg-muted/40 px-4 py-3">
-                    {a.device && <div className="text-sm text-muted-foreground">设备 {a.device}{a.current_task ? ` · 正在做：${a.current_task}` : ""}</div>}
                     <div className="flex flex-col gap-2">
                       <label className="text-sm font-medium">名字</label>
                       <Input value={edit.name} className="w-52"
@@ -540,7 +576,9 @@ export default function Accounts() {
               </div>
             );
           })}
-        </div>
+          </div>
+        </section>
+        </>
       )}
     </div>
   );
