@@ -104,8 +104,19 @@ func InstallOrUpdate(dataDir, workspace string, update bool) error {
 		return setInstallerError(dataDir, "没找到自带安装器文件夹")
 	}
 	runtime := RuntimeDir(dataDir)
-	if !update && RuntimeReady(runtime) {
-		return nil
+	if !update {
+		// A downloaded update left in runtime-next (old runtime was
+		// busy) must take effect on next start, not sit forever.
+		if next := runtime + "-next"; RuntimeReady(next) {
+			prev := runtime + "-prev"
+			_ = os.RemoveAll(prev)
+			if _, err := os.Stat(runtime); err != nil || os.Rename(runtime, prev) == nil {
+				_ = os.Rename(next, runtime)
+			}
+		}
+		if RuntimeReady(runtime) {
+			return nil
+		}
 	}
 	st := LoadInstallerState(dataDir)
 	st.Managed = true
@@ -126,17 +137,26 @@ func InstallOrUpdate(dataDir, workspace string, update bool) error {
 	pkg := map[string]any{"name": "musebridge-managed-1mcp", "version": "1.0.0", "private": true}
 	data, _ := json.Marshal(pkg)
 	_ = os.WriteFile(filepath.Join(staging, "package.json"), data, 0o600)
-	npm := filepath.Join(installer, "npm.cmd")
 	args := append([]string{"install", "--omit=dev", "--no-audit", "--no-fund"}, NodePackages...)
 	var cmd *exec.Cmd
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	if _, err := os.Stat(npm); err == nil {
-		cmd = exec.CommandContext(ctx, "cmd.exe", append([]string{"/c", npm}, args...)...)
-	} else if p, err := exec.LookPath("npm.cmd"); err == nil {
-		cmd = exec.CommandContext(ctx, "cmd.exe", append([]string{"/c", p}, args...)...)
-	} else {
-		return setInstallerError(dataDir, "安装器里没有 npm，拉不了最新工具")
+	// Shipped installer carries npm itself (npm/package/bin/npm-cli.js)
+	// run by the portable node.exe; there is no npm.cmd shim. A clean
+	// PC without system Node must still initialize (v0.4.43/44 bug).
+	node := filepath.Join(installer, "node.exe")
+	npmCli := filepath.Join(installer, "npm", "package", "bin", "npm-cli.js")
+	if _, err := os.Stat(node); err == nil {
+		if _, err := os.Stat(npmCli); err == nil {
+			cmd = exec.CommandContext(ctx, node, append([]string{npmCli}, args...)...)
+		}
+	}
+	if cmd == nil {
+		if p, err := exec.LookPath("npm.cmd"); err == nil {
+			cmd = exec.CommandContext(ctx, "cmd.exe", append([]string{"/c", p}, args...)...)
+		} else {
+			return setInstallerError(dataDir, "安装器里没有 npm，拉不了最新工具")
+		}
 	}
 	cmd.Dir = staging
 	procwin.Hide(cmd)
