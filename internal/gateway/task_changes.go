@@ -132,10 +132,15 @@ func (s *Server) localTaskUndoHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "没有存档点，无法撤销。"})
 		return
 	}
-	if err := checkpoint.Undo(r.Context(), info); err != nil {
+	backup, err := checkpoint.Undo(r.Context(), info)
+	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "撤销失败：" + err.Error()})
 		return
 	}
 	s.act.Record(activity.Event{Tool: "report", TaskID: id, Target: "已撤销到任务开始前", Status: "ok", Category: "report"})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":     true,
+		"backup": backup,
+		"note":   "已退回任务开始前。撤销前的状态备份在 " + backup + "，退错了能从那里找回。",
+	})
 }

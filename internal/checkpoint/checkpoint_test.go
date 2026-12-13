@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -48,7 +49,7 @@ func TestCheckpointCleanSummaryAndUndo(t *testing.T) {
 	if len(changes) != 2 {
 		t.Fatalf("want 2 changes, got %+v", changes)
 	}
-	if err := Undo(ctx, info); err != nil {
+	if _, err := Undo(ctx, info); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(dir, "a.txt"))
@@ -78,7 +79,7 @@ func TestCheckpointDirtyPreservesUserChanges(t *testing.T) {
 	// Task overwrites and adds files; undo returns to user state.
 	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("task edit\n"), 0o644)
 	_ = os.WriteFile(filepath.Join(dir, "task.txt"), []byte("task\n"), 0o644)
-	if err := Undo(ctx, info); err != nil {
+	if _, err := Undo(ctx, info); err != nil {
 		t.Fatal(err)
 	}
 	data, _ = os.ReadFile(filepath.Join(dir, "a.txt"))
@@ -98,4 +99,123 @@ func TestCheckpointNonGitNotUndoable(t *testing.T) {
 	if info.Undoable || info.Kind != "none" || info.Note == "" {
 		t.Fatalf("non-git must be plainly not undoable: %+v", info)
 	}
+}
+
+// Undo must back up the pre-undo state instead of destroying it:
+// tracked edits land in a stash-create snapshot, task-created
+// files (untracked or staged) move into the backup directory.
+func TestUndoBacksUpPreUndoState(t *testing.T) {
+	dir := initRepo(t)
+	ctx := context.Background()
+	info := Take(ctx, dir)
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("task edit\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "new.txt"), []byte("fresh\n"), 0o644)
+	_ = os.WriteFile(filepath.Join(dir, "staged.txt"), []byte("staged\n"), 0o644)
+	gitAdd(t, dir, "staged.txt")
+
+	backup, err := Undo(ctx, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if backup == "" {
+		t.Fatal("undo must return the backup directory")
+	}
+	for _, name := range []string{"new.txt", "staged.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("undo should remove task-created %s from the worktree", name)
+		}
+		if _, err := os.Stat(filepath.Join(backup, "files", name)); err != nil {
+			t.Fatalf("undo should keep %s in the backup: %v", name, err)
+		}
+	}
+	readme, err := os.ReadFile(filepath.Join(backup, "README.txt"))
+	if err != nil || len(readme) == 0 {
+		t.Fatalf("backup README missing: %v", err)
+	}
+	// The tracked edit is recoverable from the snapshot in README.
+	var snapshot string
+	for _, line := range strings.Split(string(readme), "\n") {
+		if len(line) > 40 {
+			for _, field := range strings.FieldsFunc(line, func(r rune) bool { return r == ' ' || r == '\t' || r == '：' }) {
+				if len(field) == 40 {
+					snapshot = field
+				}
+			}
+		}
+	}
+	if snapshot == "" {
+		t.Fatalf("no snapshot ref in backup README:\n%s", readme)
+	}
+	out, err := exec.Command("git", "-C", dir, "show", snapshot+":a.txt").Output()
+	if err != nil || string(out) != "task edit\n" {
+		t.Fatalf("snapshot does not hold pre-undo edit: %q %v", out, err)
+	}
+	if status := gitStatus(t, dir); status != "" {
+		t.Fatalf("worktree should be clean after undo, got %q", status)
+	}
+}
+
+// A tracked file deleted and recreated during the task: plain
+// checkout would silently overwrite the recreation. Undo must
+// move the recreation to the backup first.
+func TestUndoPreservesRecreatedFile(t *testing.T) {
+	dir := initRepo(t)
+	ctx := context.Background()
+	info := Take(ctx, dir)
+	if err := os.Remove(filepath.Join(dir, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	gitAdd(t, dir, "-A")
+	_ = os.WriteFile(filepath.Join(dir, "a.txt"), []byte("recreated\n"), 0o644)
+
+	backup, err := Undo(ctx, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "a.txt"))
+	if string(data) != "one\n" {
+		t.Fatalf("undo did not restore original: %q", data)
+	}
+	data, err = os.ReadFile(filepath.Join(backup, "files", "a.txt"))
+	if err != nil || string(data) != "recreated\n" {
+		t.Fatalf("recreated file not preserved in backup: %q %v", data, err)
+	}
+}
+
+// A pre-existing untracked file staged during the task is only
+// unstaged by undo, never moved or deleted.
+func TestUndoOnlyUnstagesPreexistingFile(t *testing.T) {
+	dir := initRepo(t)
+	ctx := context.Background()
+	_ = os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine\n"), 0o644)
+	info := Take(ctx, dir)
+	gitAdd(t, dir, "mine.txt")
+
+	if _, err := Undo(ctx, info); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "mine.txt"))
+	if err != nil || string(data) != "mine\n" {
+		t.Fatalf("pre-existing file lost: %q %v", data, err)
+	}
+	if status := gitStatus(t, dir); status != "?? mine.txt" {
+		t.Fatalf("mine.txt should be back to untracked, status %q", status)
+	}
+}
+
+func gitAdd(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir, "add"}, args...)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git add %v: %v %s", args, err, out)
+	}
+}
+
+func gitStatus(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "status", "--porcelain").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
 }

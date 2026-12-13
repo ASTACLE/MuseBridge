@@ -202,8 +202,10 @@ export async function getTaskChanges(id: string): Promise<{
   };
 }
 
-export async function undoTask(id: string): Promise<void> {
-  await localJson(`/local/v1/tasks/${id}/undo`, { method: "POST" });
+export async function undoTask(id: string): Promise<{ note?: string }> {
+  return (await localJson(`/local/v1/tasks/${id}/undo`, { method: "POST" })) as {
+    note?: string;
+  };
 }
 
 export async function deleteTask(id: string): Promise<void> {

@@ -246,26 +246,185 @@ func Diff(ctx context.Context, info Info) (string, error) {
 }
 
 // Undo restores tracked files under the pathspec to the checkpoint
-// and removes untracked files created during the task. Files that
-// existed before the task (tracked or untracked) are preserved.
-func Undo(ctx context.Context, info Info) error {
+// and removes files created during the task (untracked or staged).
+// Files that existed before the task are preserved; a pre-existing
+// untracked file staged during the task is only unstaged.
+//
+// Undo never destroys the pre-undo state: before touching anything
+// it snapshots tracked changes with `git stash create` (objects
+// only) and moves task-created files into
+// .git/musebridge-undo/<time>-<checkpoint>/files/ instead of
+// deleting them, so a mistaken undo (or a file another task or the
+// user created in the same window) is recoverable. This also
+// covers a tracked file deleted and recreated during the task:
+// plain `git checkout <ref> -- .` silently overwrites the
+// recreation, so it is moved to the backup first. If the backup
+// cannot be made, undo refuses rather than proceeding unbacked.
+// Returns the backup directory.
+func Undo(ctx context.Context, info Info) (string, error) {
 	if !info.Undoable {
-		return fmt.Errorf("%s", info.Note)
+		return "", fmt.Errorf("%s", info.Note)
 	}
-	if _, err := git(ctx, info.RepoRoot, "checkout", info.Ref, "--", info.Pathspec); err != nil {
-		return err
+	backupDir, err := makeUndoBackupDir(ctx, info)
+	if err != nil {
+		return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
 	}
+	// Snapshot tracked changes before checkout overwrites them.
+	snapshot, err := git(ctx, info.RepoRoot, "stash", "create", "musebridge undo backup")
+	if err != nil {
+		return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
+	}
+	head, _ := git(ctx, info.RepoRoot, "rev-parse", "HEAD")
+
 	before := map[string]bool{}
 	for _, u := range info.Untracked {
 		before[u] = true
 	}
-	for _, u := range untracked(ctx, info.RepoRoot, info.Pathspec) {
-		if before[u] {
-			continue
-		}
-		if err := os.Remove(filepath.Join(info.RepoRoot, u)); err != nil && !os.IsNotExist(err) {
-			return err
+	stagedAdded, err := stagedAddedFiles(ctx, info)
+	if err != nil {
+		return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
+	}
+
+	var moved []string
+	rollback := func() {
+		for _, rel := range moved {
+			dst := filepath.Join(info.RepoRoot, filepath.FromSlash(rel))
+			_ = os.MkdirAll(filepath.Dir(dst), 0o755)
+			_ = os.Rename(filepath.Join(backupDir, "files", filepath.FromSlash(rel)), dst)
 		}
 	}
-	return nil
+	moveToBackup := func(rel string) error {
+		src := filepath.Join(info.RepoRoot, filepath.FromSlash(rel))
+		dst := filepath.Join(backupDir, "files", filepath.FromSlash(rel))
+		if err := moveFile(src, dst); err != nil {
+			return err
+		}
+		moved = append(moved, rel)
+		pruneEmptyParents(info.RepoRoot, filepath.Dir(src))
+		return nil
+	}
+
+	// Staged new files survive `git checkout <ref> -- .`, so handle
+	// them explicitly: pre-existing ones are only unstaged, the
+	// rest move to the backup and are unstaged.
+	for _, rel := range stagedAdded {
+		if !before[rel] {
+			if err := moveToBackup(rel); err != nil {
+				rollback()
+				return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
+			}
+		}
+		if _, err := git(ctx, info.RepoRoot, "rm", "--cached", "-q", "--ignore-unmatch", "--", rel); err != nil {
+			rollback()
+			return "", err
+		}
+	}
+	for _, rel := range untracked(ctx, info.RepoRoot, info.Pathspec) {
+		if before[rel] {
+			continue
+		}
+		if err := moveToBackup(rel); err != nil {
+			rollback()
+			return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
+		}
+	}
+	if _, err := git(ctx, info.RepoRoot, "checkout", info.Ref, "--", info.Pathspec); err != nil {
+		rollback()
+		return "", fmt.Errorf("撤销失败（备份在 %s）：%w", backupDir, err)
+	}
+	writeUndoBackupReadme(backupDir, info, snapshot, head, moved)
+	return backupDir, nil
+}
+
+func makeUndoBackupDir(ctx context.Context, info Info) (string, error) {
+	gitDir, err := git(ctx, info.RepoRoot, "rev-parse", "--git-dir")
+	if err != nil {
+		return "", err
+	}
+	if !filepath.IsAbs(gitDir) {
+		gitDir = filepath.Join(info.RepoRoot, gitDir)
+	}
+	base := filepath.Join(gitDir, "musebridge-undo",
+		time.Now().Format("20060102-150405")+"-"+short(info.Ref))
+	dir := base
+	for i := 2; ; i++ {
+		if err := os.MkdirAll(filepath.Join(dir, "files"), 0o755); err == nil {
+			if _, err := os.Stat(filepath.Join(dir, "README.txt")); os.IsNotExist(err) {
+				return dir, nil
+			}
+		} else {
+			return "", err
+		}
+		dir = fmt.Sprintf("%s-%d", base, i)
+	}
+}
+
+// stagedAddedFiles lists files in the index that the checkpoint
+// does not have (created and staged during the task).
+func stagedAddedFiles(ctx context.Context, info Info) ([]string, error) {
+	out, err := git(ctx, info.RepoRoot, "diff", "--cached", "--diff-filter=A", "--name-only", info.Ref, "--", info.Pathspec)
+	if err != nil || out == "" {
+		return nil, err
+	}
+	return strings.Split(out, "\n"), nil
+}
+
+func moveFile(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	// Cross-device fallback: copy, then remove the original.
+	st, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(src)
+		if err != nil {
+			return err
+		}
+		if err := os.Symlink(target, dst); err != nil {
+			return err
+		}
+		return os.Remove(src)
+	}
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, data, st.Mode().Perm()); err != nil {
+		return err
+	}
+	return os.Remove(src)
+}
+
+func pruneEmptyParents(root, dir string) {
+	for dir != root && strings.HasPrefix(dir, root) {
+		if err := os.Remove(dir); err != nil {
+			return // not empty: stop
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+func writeUndoBackupReadme(dir string, info Info, snapshot, head string, moved []string) {
+	var b strings.Builder
+	b.WriteString("MuseBridge 撤销备份\n")
+	b.WriteString("撤销到的存档点：" + info.Ref + "\n")
+	if snapshot != "" {
+		b.WriteString("撤销前已跟踪文件的改动快照：" + snapshot + "\n")
+		b.WriteString("找回已跟踪改动：在仓库里运行 git stash apply " + snapshot + "\n")
+	} else if head != "" {
+		b.WriteString("撤销前没有未提交的已跟踪改动，当时 HEAD：" + head + "\n")
+	}
+	if len(moved) > 0 {
+		b.WriteString("撤销时移走的新文件（在 files/ 下按原路径存放）：\n")
+		for _, rel := range moved {
+			b.WriteString("  " + rel + "\n")
+		}
+	}
+	_ = os.WriteFile(filepath.Join(dir, "README.txt"), []byte(b.String()), 0o644)
 }

@@ -326,7 +326,9 @@ export function Changes({ task }: { task: TaskInfo }) {
             const ok = await confirm({
               key: "undo-task",
               title: active ? "任务还在运行，确定撤销？" : "把文件退回任务开始前的状态？",
-              description: active ? "撤销会先停止这个任务，再把文件退回任务开始前。" : undefined,
+              description: active
+                ? "撤销会先停止这个任务，再把文件退回任务开始前。撤销前的状态会先备份到仓库的 .git 目录里，退错了能找回。"
+                : "撤销前的状态会先备份到仓库的 .git 目录里，退错了能找回。",
               confirmLabel: "撤销",
               destructive: true,
             });
@@ -334,8 +336,8 @@ export function Changes({ task }: { task: TaskInfo }) {
             setBusy(true);
             try {
               if (active) await controlTask(task.id, "stop");
-              await undoTask(task.id);
-              setMsg("已退回任务开始前。");
+              const res = await undoTask(task.id);
+              setMsg(res.note ?? "已退回任务开始前。");
               await load();
             } catch (err) {
               setMsg(err instanceof Error ? err.message : "撤销失败");
