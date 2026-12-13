@@ -76,16 +76,53 @@ export function TaskCard({
     : 0;
   useEffect(() => {
     if (!isNarrow || !pillOpen) return;
-    const onOutside = (e: PointerEvent) => {
+    // Collapse timing (2026-12-13 batch 2): the old pointerdown
+    // listener folded the pill the instant a finger landed
+    // anywhere else, including the start of a scroll gesture.
+    // Now: finger-down alone never folds; a tap elsewhere folds
+    // on release (pointerup with little travel); a scroll
+    // gesture folds once travel confirms it is a scroll, not a
+    // tap. Scrolling never re-expands the pill.
+    let start: { x: number; y: number } | null = null;
+    const isOutside = (e: PointerEvent) => {
       const t = e.target as HTMLElement;
       // 确认框（停止等）打开时点框内按钮不收胶囊，免得框还没答胶囊先没了
-      if (t.closest('[role="dialog"],[role="alertdialog"]')) return;
+      if (t.closest('[role="dialog"],[role="alertdialog"]')) return false;
       // 菜单遮罩虽在胶囊容器里，点它就是点别处：关菜单的同时一次收起，
       // 不用点两次
-      if (t.closest("[data-mb-pill-menu-overlay]") || !t.closest("[data-mb-control-pill]")) setPillOpen(false);
+      return Boolean(t.closest("[data-mb-pill-menu-overlay]") || !t.closest("[data-mb-control-pill]"));
     };
-    document.addEventListener("pointerdown", onOutside);
-    return () => document.removeEventListener("pointerdown", onOutside);
+    const onDown = (e: PointerEvent) => {
+      start = isOutside(e) ? { x: e.clientX, y: e.clientY } : null;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!start) return;
+      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 10) {
+        start = null;
+        setPillOpen(false); // scroll gesture confirmed
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      if (!start) return;
+      const travel = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+      start = null;
+      if (travel < 10) setPillOpen(false); // tap elsewhere, on release
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.target as HTMLElement).closest("[data-mb-control-pill]")) setPillOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown);
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
+    document.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onUp);
+      document.removeEventListener("wheel", onWheel);
+    };
   }, [isNarrow, pillOpen]);
   useEffect(() => {
     const mq = window.matchMedia("(max-width: 767px)");
@@ -317,11 +354,18 @@ export function TaskCard({
 
 
           <Changes task={task} />
-          {showJump && <Button variant="outline" size="sm" onClick={jumpBottom} className="sticky bottom-20 float-right rounded-full text-xs">回到底部 ↓</Button>}
           {/* Spacer so the last stream items can scroll clear of
-              the floating pill instead of hiding behind it. */}
-          <div className="h-20" />
+              the floating pill and the jump button instead of
+              hiding behind them: 112px >= jump top offset
+              (bottom-16 + 44px button) asserted in geometry. */}
+          <div data-mb-stream-spacer="" className="h-28" />
           </div>
+          {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
+              sticky float inside the stream it rode on top of
+              the last lines of text. Absolute over the stream's
+              bottom right, above the pill; the spacer above
+              guarantees the stream end can scroll clear of it. */}
+          {showJump && <Button variant="outline" size="sm" onClick={jumpBottom} className="absolute right-3 bottom-16 z-20 rounded-full bg-background text-xs shadow-float">回到底部 ↓</Button>}
           {finished ? null : (
             <div
               data-mb-control-pill={pillCollapsed ? "round" : "visible"}
@@ -340,7 +384,7 @@ export function TaskCard({
                   tabIndex={pillOpen ? -1 : 0}
                   onClick={(e) => { e.stopPropagation(); setPillOpen(true); }}
                   className={cn(
-                    "absolute bottom-0 left-1/2 flex size-9 -translate-x-1/2 items-center justify-center rounded-full p-0 transition-all duration-200 motion-reduce:transition-none",
+                    "mb-hit absolute bottom-0 left-1/2 flex size-9 -translate-x-1/2 items-center justify-center rounded-full p-0 transition-all duration-200 motion-reduce:transition-none",
                     pillOpen
                       ? "pointer-events-none scale-75 rotate-90 opacity-0"
                       : "scale-100 rotate-0 opacity-100  active:scale-95",

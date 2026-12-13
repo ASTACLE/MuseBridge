@@ -111,7 +111,7 @@ export default function Tasks() {
     // the full text width even while visually truncated).
     const label = pillLabelRef.current;
     if (!label) return;
-    const want = label.scrollWidth + 76;
+    const want = label.scrollWidth + 84; // dot+gap+label padding+36px delete cross
     if (Math.abs(want - pillW) > 2) setPillW(want);
   }, [pillW, current?.id, current?.status]);
   useEffect(() => {
@@ -200,16 +200,16 @@ export default function Tasks() {
           className="mb-task-list relative flex shrink-0 flex-nowrap items-center gap-2">
           {current && (
             <div style={{ maxWidth: pillCap }}
-              className="flex h-9 min-w-0 shrink items-center gap-1 rounded-full bg-secondary pr-1">
+              className="flex h-9 min-w-0 shrink items-center gap-1 rounded-full bg-secondary">
               <button onClick={() => setSelected(current.id)} aria-current="true"
                 title={`${taskLabel(current)} · ${STATUS_LABEL[current.status]}`}
-                className="flex h-full min-w-0 items-center gap-2 px-3 text-left text-sm">
+                className="mb-hit mb-hit-y4 flex h-full min-w-0 items-center gap-2 px-3 text-left text-sm">
                 <span className={cn("block size-2 shrink-0 rounded-full", STATUS_DOT[current.status])} />
                 <span ref={pillLabelRef} className="truncate font-medium">{taskLabel(current)}</span>
                 </button>
               {deletable(current) && (
                 <button aria-label={`删除历史任务 ${taskLabel(current)}`} title="删除这个历史任务"
-                  className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive" onClick={() => void del(current)}>
+                  className="mb-hit mb-hit-del flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-destructive" onClick={() => void del(current)}>
                   <XIcon className="size-3.5" />
                 </button>
               )}
@@ -219,7 +219,7 @@ export default function Tasks() {
             <button key={t.id} onClick={() => setSelected(t.id)}
               aria-label={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
               title={`${taskLabel(t)} · ${STATUS_LABEL[t.status]}`}
-              className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-secondary">
+              className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-muted transition-colors hover:bg-secondary">
               <span className={cn("block size-2.5 rounded-full", STATUS_DOT[t.status])} />
               {unread(t) && <span className="absolute top-0 right-0 size-2 rounded-full bg-primary ring-2 ring-background" />}
             </button>
@@ -229,7 +229,7 @@ export default function Tasks() {
               aria-expanded={moreOpen} aria-haspopup="true"
               aria-label={`还有 ${hiddenOthers.length} 个任务，点开看详情`}
               title={`还有 ${hiddenOthers.length} 个任务`}
-              className="relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90">
+              className="mb-hit relative flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground transition-opacity hover:opacity-90">
               +{hiddenOthers.length}
               {hiddenOthers.some(unread) && <span className="absolute top-0 right-0 size-2 rounded-full bg-warn ring-2 ring-background" />}
             </button>
@@ -238,7 +238,7 @@ export default function Tasks() {
             <Button variant="ghost" size="icon"
               aria-label={`清除历史（${finished.length}）`}
               title={`清除历史（${finished.length}）`}
-              className="ml-auto bg-muted text-muted-foreground hover:bg-secondary hover:text-destructive"
+              className="mb-hit ml-auto bg-muted text-muted-foreground hover:bg-secondary hover:text-destructive"
               onClick={async () => {
                 if (!(await confirm({ key: "clear-tasks", title: `清除 ${finished.length} 个历史任务的记录？`, description: "只删记录，不动文件。", confirmLabel: "清除", destructive: true }))) return;
                 try { await clearFinishedTasks(); } catch { toast.error("清理失败，再试一次"); return; }
@@ -262,7 +262,7 @@ export default function Tasks() {
                   </button>
                   {deletable(t) && (
                     <button aria-label={`删除历史任务 ${taskLabel(t)}`} title="删除这个历史任务"
-                      className="shrink-0 rounded-full p-1 text-muted-foreground hover:text-destructive" onClick={() => void del(t)}>
+                      className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-destructive" onClick={() => void del(t)}>
                       <XIcon className="size-3.5" />
                     </button>
                   )}

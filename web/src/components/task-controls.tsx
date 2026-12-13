@@ -50,7 +50,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       const kids = [...el.children] as HTMLElement[];
       const gap = 8; // gap-2
       const w = kids.reduce((sum, k) => sum + Math.max(k.offsetWidth, k.scrollWidth), 0)
-        + gap * Math.max(0, kids.length - 1) + 12 + 4; // pl-3 + pr-1
+        + gap * Math.max(0, kids.length - 1) + 12 + 8; // pl-3 + pr-2
       if (w !== lastW.current) {
         lastW.current = w;
         setNaturalW(w);
@@ -137,14 +137,14 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
   const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
-  const accentBtn = "inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
+  const accentBtn = "mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
   return (
     <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
       {menuOpen && (
         <>
           <div data-mb-pill-menu-overlay="" className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
-          <div className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
+          <div data-mb-pill-menu="" className="absolute bottom-full left-1/2 z-50 mb-2 w-64 -translate-x-1/2 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
             <div className="flex items-center gap-2 px-3 py-2"
               title="已授权工作区的等待确认自动放行；删除/公开/凭据类仍要人工">
               <span className={cn("flex-1 text-sm", auto && "font-medium text-primary")}>
@@ -194,14 +194,15 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
       <div
         data-mb-pill-shell=""
         style={{ width: collapsed ? 36 : Math.min(naturalW || 36, maxWidth || naturalW || 36) }}
-        className="h-9 overflow-hidden rounded-full bg-secondary shadow-float transition-all duration-200 motion-reduce:transition-none"
+        className="flex h-11 items-center overflow-hidden transition-all duration-200 motion-reduce:transition-none"
       >
         <div
+          data-mb-pill-row=""
           ref={contentRef}
           aria-hidden={collapsed || undefined}
           inert={collapsed}
           className={cn(
-            "flex h-9 w-full min-w-0 items-center gap-2 pr-1 pl-3 transition-all duration-200 motion-reduce:transition-none",
+            "flex h-9 w-full min-w-0 items-center gap-2 rounded-full bg-secondary pr-2 pl-3 shadow-float transition-all duration-200 motion-reduce:transition-none",
             collapsed ? "pointer-events-none scale-95 opacity-0" : "scale-100 opacity-100",
           )}
         >
@@ -222,7 +223,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
         ) : (
           <>
             <button type="button" disabled={busy} onClick={() => void act("pause")} title="暂停任务"
-              className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
+              className="mb-hit mb-hit-y8 inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
               <PauseIcon className="size-3.5" />暂停
             </button>
             <button type="button" disabled={busy} className={accentBtn}
@@ -236,7 +237,7 @@ export function ControlBar({ task, collapsed = false, maxWidth, onNaturalWidth }
         <Button type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
           aria-expanded={menuOpen}
           onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); }}
-          className={cn("size-7 shrink-0 rounded-full", menuOpen && "bg-muted text-foreground")}>
+          className={cn("mb-hit mb-hit-6 size-8 shrink-0 rounded-full", menuOpen && "bg-muted text-foreground")}>
           <MoreHorizontalIcon className="size-5" />
         </Button>
         </div>

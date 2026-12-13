@@ -162,7 +162,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
   const runningTasks = (activity?.tasks ?? []).filter((t) => t.status === "running");
   const mcp = connection?.mcp;
   return (
-    <footer className="flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+    <footer className="mb-statusbar flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
       <span className="flex items-center gap-2">
         <span
           className={cn(
@@ -173,7 +173,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
         {!connection ? (connectionError ? "状态读取失败" : "连接中…") : stale ? "状态可能已过期" : "已连接"}
       </span>
       <button
-        className="flex items-center gap-2 transition-colors hover:text-foreground"
+        className="mb-hit mb-hit-status flex items-center gap-2 self-stretch transition-colors hover:text-foreground"
         onClick={() => onNavigate("tools")}
       >
         <span className={cn("size-2 rounded-full", !mcp ? "bg-muted-foreground/40" : mcp.reachable ? "bg-ok" : "bg-bad")} />
@@ -182,7 +182,7 @@ function StatusBar({ onNavigate }: { onNavigate: (p: Page) => void }) {
           : mcp.reachable ? `1MCP ${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}
       </button>
       <button
-        className="hidden min-w-0 items-center gap-2 transition-colors hover:text-foreground sm:flex"
+        className="mb-hit mb-hit-status hidden min-w-0 items-center gap-2 self-stretch transition-colors hover:text-foreground sm:flex"
         onClick={() => onNavigate("tasks")}
       >
         <span className={cn("size-2 shrink-0 rounded-full", report ? "bg-primary" : "bg-muted-foreground/40")} />
@@ -223,15 +223,21 @@ function Shell() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  const [collapsed, setCollapsed] = useState(
-    () => localStorage.getItem("mb-sidebar-collapsed") !== "0",
-  );
+  // Default follows the same 767px breakpoint as the narrow
+  // shell: wide windows start expanded, narrow start folded
+  // (bottom nav). A manual toggle is stored and wins over the
+  // breakpoint on every later load.
+  const [collapsed, setCollapsed] = useState(() => {
+    const pref = localStorage.getItem("mb-sidebar-collapsed");
+    if (pref !== null) return pref === "1";
+    return window.matchMedia("(max-width: 767px)").matches;
+  });
   const toggleSidebar = () =>
     setCollapsed((v) => {
       localStorage.setItem("mb-sidebar-collapsed", v ? "0" : "1");
       return !v;
     });
-  const { connection, activity } = useStatus();
+  const { connection, activity, stale, connectionError } = useStatus();
   const waitingCount = (activity?.tasks ?? []).filter((t) => t.status === "waiting").length;
 
   return (
@@ -248,26 +254,31 @@ function Shell() {
             title={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-label={collapsed ? "展开侧栏" : "收起侧栏"}
             aria-expanded={!collapsed}
-            className="mb-drawer-btn app-no-drag flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="mb-drawer-btn mb-hit mb-hit-6 app-no-drag flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             <PanelLeftIcon className="size-4" />
           </button>
         </div>
-        {history.length>0 && <div className="flex items-center"><Button variant="ghost" size="icon-sm" onClick={goBack} title="返回" aria-label="返回" className="app-no-drag text-muted-foreground"><ArrowLeftIcon className="size-4" /></Button></div>}
+        {history.length>0 && <div className="flex items-center"><Button variant="ghost" size="icon-sm" onClick={goBack} title="返回" aria-label="返回" className="mb-hit mb-hit-6 app-no-drag text-muted-foreground"><ArrowLeftIcon className="size-4" /></Button></div>}
         <div className="app-drag flex min-w-0 flex-1 items-center gap-3 px-3">
+          {(!connection && connectionError) || (connection && stale) ? (
+            <span className="mb-narrow-alert rounded-md bg-warn-bg px-2 py-1 text-xs font-medium text-warn-foreground">
+              {!connection ? "状态读取失败" : "状态可能已过期"}
+            </span>
+          ) : null}
           {connection && !connection.mcp.reachable && (
             <span className="rounded-md bg-bad-bg px-2 py-1 text-xs font-medium text-bad-foreground">
               1MCP 未连接，文件和工具暂时不可用
             </span>
           )}
         </div>
-        <div className="app-no-drag flex items-center gap-1 px-1">
+        <div className="app-no-drag flex items-center gap-1 pr-2 pl-1">
           <div className="mb-top-actions items-center gap-1">
           {NAV_TOP.map((item) => {
             const Icon = item.icon;
             const active = page === item.id;
             return (
-              <button key={item.id} onClick={() => goPage(item.id)} title={item.label} aria-label={item.label} aria-current={active ? "page" : undefined} className={cn("flex size-8 shrink-0 items-center justify-center rounded-md transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
+              <button key={item.id} onClick={() => goPage(item.id)} title={item.label} aria-label={item.label} aria-current={active ? "page" : undefined} className={cn("mb-hit mb-hit-6 flex size-8 shrink-0 items-center justify-center rounded-md transition-colors", active ? "bg-sidebar-accent text-sidebar-accent-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
                 <Icon className="size-4" />
               </button>
             );

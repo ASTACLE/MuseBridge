@@ -233,7 +233,7 @@ export default function Tools() {
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col pb-8">
       <div className="relative">
-          <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新" className="absolute top-1/2 right-1 z-10 size-8 -translate-y-1/2"><RefreshCwIcon className="size-4"/></Button>
+          <Button variant="ghost" size="icon" onClick={() => load(true)} aria-label="刷新" className="mb-hit mb-hit-6 absolute top-1/2 right-1 z-10 size-8 -translate-y-1/2"><RefreshCwIcon className="size-4"/></Button>
         <SearchIcon className="absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
         <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-12 pl-12 text-base shadow-none focus-visible:ring-0" />
       </div>

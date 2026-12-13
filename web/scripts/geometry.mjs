@@ -262,6 +262,37 @@ const INVARIANTS = `(() => {
   }
   return out.slice(0, 12);
 })()`;
+const HITCHECK = `(() => {
+  const out = [];
+  const els = [...document.querySelectorAll("button,input,select,textarea,[role=switch],[role=checkbox]")];
+  for (const el of els) {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (!(r.width > 0 && r.height > 0) || cs.display === "none" || cs.visibility === "hidden") continue;
+    let skip = false;
+    for (let n = el; n; n = n.parentElement) {
+      const ns = getComputedStyle(n);
+      if (ns.opacity === "0" && ns.pointerEvents === "none") { skip = true; break; }
+    }
+    if (skip) continue;
+    if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
+    let clipped = false;
+    for (let n = el.parentElement; n; n = n.parentElement) {
+      const ns = getComputedStyle(n);
+      if (/(auto|scroll|hidden|clip)/.test(ns.overflowY + ns.overflowX)) {
+        const nr = n.getBoundingClientRect();
+        if (r.top < nr.top - 0.5 || r.bottom > nr.bottom + 0.5 || r.left < nr.left - 0.5 || r.right > nr.right + 0.5) { clipped = true; break; }
+      }
+    }
+    if (clipped) continue;
+    const ps = getComputedStyle(el, "::after");
+    const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); };
+    const hw = r.width + ex(ps.left) + ex(ps.right);
+    const hh = r.height + ex(ps.top) + ex(ps.bottom);
+    if (hw < 43.5 || hh < 43.5)
+      out.push("hit<44 " + (el.getAttribute("aria-label") || el.textContent.trim().slice(0, 16)) + " " + Math.round(hw) + "x" + Math.round(hh));
+  }
+  return out.slice(0, 12);
+})()`;
 for (const v of VARIANTS) {
   await page("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value: v.theme }],
@@ -281,6 +312,10 @@ for (const v of VARIANTS) {
     await new Promise((r) => setTimeout(r, 900));
     const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
     const bad = res.result.value || [];
+    if (v.width < 768) {
+      const hit = await page("Runtime.evaluate", { expression: HITCHECK, returnByValue: true });
+      bad.push(...(hit.result.value || []));
+    }
     if (bad.length) { failures++; console.log(`geometry FAIL ${name}: ${bad.join("; ")}`); }
     else console.log(`geometry OK ${name}`);
     if (process.env.MB_SHOT_DIR) {
@@ -328,6 +363,13 @@ const navState = await evalJson(`(() => {
     noSearch: !document.body.textContent.includes("搜索或跳转"),
     bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>/^[0-9]*[+]?$/.test(b.textContent.trim())); })(),
     bottomNavH: document.querySelector(".mb-bottom-nav")?.getBoundingClientRect().height || 999,
+    bottomItemH: document.querySelector(".mb-bottom-nav button")?.getBoundingClientRect().height || 0,
+    statusBarHidden: (() => { const f = document.querySelector(".mb-statusbar"); return !f || getComputedStyle(f).display === "none"; })(),
+    hitOf: (() => { const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(Math.min(r.width + ex(ps.left) + ex(ps.right), r.height + ex(ps.top) + ex(ps.bottom))); };
+      const del = [...nav.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("删除"));
+      const trash = [...nav.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("清除历史"));
+      const ball = [...nav.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("+"));
+      return { del: hit(del), trash: hit(trash), ball: hit(ball), delH: del ? Math.round(del.getBoundingClientRect().height) : 0 }; })(),
     topHasLogsSettings: (() => { const labels=[...document.querySelectorAll(".mb-top-actions button")].map((b)=>b.getAttribute("aria-label")); return labels.includes("日志") && labels.includes("设置"); })(),
     blockedCard: document.body.textContent.includes("已拦下列目录") && !document.body.textContent.includes("通知它重试"),
     trashBall: (() => { const t=[...nav.querySelectorAll("button")].find((b)=>(b.getAttribute("aria-label")||"").startsWith("清除历史")); if(!t) return null; const r=t.getBoundingClientRect(); const pill=nav.querySelector(":scope > div")?.getBoundingClientRect(); return { w: r.width, h: r.height, top: r.top, pillTop: pill?.top ?? -1, text: t.textContent.trim() }; })(),
@@ -335,8 +377,8 @@ const navState = await evalJson(`(() => {
   };
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
-    navState.scrollW > navState.clientW + 1 || navState.navH > 44 || !navState.more ||
-    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 45 || !navState.topHasLogsSettings || !navState.blockedCard ||
+    navState.scrollW > navState.clientW + 9 /* +hit expansion */ || navState.navH > 44 || !navState.more ||
+    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 54 || navState.bottomItemH < 44 || !navState.statusBarHidden || navState.hitOf.trash < 44 || navState.hitOf.ball < 44 || !navState.topHasLogsSettings || !navState.blockedCard ||
     !navState.trashBall || navState.trashBall.w !== 36 || navState.trashBall.h !== 36 || navState.trashBall.top !== navState.trashBall.pillTop || navState.trashBall.text !== "" || navState.clearTextButtons !== 0) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {
@@ -351,8 +393,12 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
   await shot("tasks-narrow-more.png");
   const picked = await evalJson(`(() => { const item=document.querySelector('#mb-task-tabs [role="menuitem"]'); if(!item) return ""; const label=item.textContent.trim(); item.click(); return label; })()`);
   await new Promise((r) => setTimeout(r, 500));
-  const after = await evalJson(`(() => { const nav=document.querySelector("#mb-task-tabs"); const cur=nav?.querySelector('[aria-current="true"]'); return { current: cur?.textContent.trim() || "", navH: nav?.clientHeight || 0, menuOpen: !!nav?.querySelector('[role="menu"]') }; })()`);
-  if (!opened || menuCount < 2 || !picked || !after.current || after.navH > 44 || after.menuOpen) {
+  const after = await evalJson(`(() => { const nav=document.querySelector("#mb-task-tabs"); const cur=nav?.querySelector('[aria-current="true"]');
+    const del=[...nav.querySelectorAll("button")].find((b)=>(b.getAttribute("aria-label")||"").startsWith("删除"));
+    const hit=(el)=>{ if(!el) return 0; const r=el.getBoundingClientRect(); const ps=getComputedStyle(el,"::after"); const ex=(v)=>{const n=parseFloat(v);return isNaN(n)?0:Math.max(0,-n);}; return Math.round(Math.min(r.width+ex(ps.left)+ex(ps.right), r.height+ex(ps.top)+ex(ps.bottom))); };
+    return { current: cur?.textContent.trim() || "", navH: nav?.clientHeight || 0, menuOpen: !!nav?.querySelector('[role="menu"]'),
+      delHit: hit(del), delH: del ? Math.round(del.getBoundingClientRect().height) : 0 }; })()`);
+  if (!opened || menuCount < 2 || !picked || !after.current || after.navH > 44 || after.menuOpen || after.delHit < 44 || after.delH !== 36) {
     failures++; console.log(`geometry FAIL tasks-more-pick: opened=${opened} menu=${menuCount} picked=${picked} after=${JSON.stringify(after)}`);
   } else console.log(`geometry OK tasks-more-pick (+N menu ${menuCount} items, current now: ${after.current})`);
   await shot("tasks-narrow-circle-picked.png");
@@ -377,6 +423,7 @@ const pillState = () => evalJson(`(() => {
   const cs = getComputedStyle(pill);
   const rect = pill.getBoundingClientRect();
   const shell = pill.querySelector("[data-mb-pill-shell]");
+  const row = pill.querySelector("[data-mb-pill-row]");
   const parent = pill.parentElement.getBoundingClientRect();
   const tab = document.querySelector("#mb-task-tabs > div");
   const tabRect = tab ? tab.getBoundingClientRect() : null;
@@ -386,15 +433,19 @@ const pillState = () => evalJson(`(() => {
     parentCenter: Math.round(parent.left + parent.width / 2),
     left: Math.round(rect.left), right: Math.round(rect.right),
     parentRight: Math.round(parent.right),
-    shadow: shell ? getComputedStyle(shell).boxShadow : "",
+    shadow: row ? getComputedStyle(row).boxShadow : "",
+    shellH: shell ? Math.round(shell.getBoundingClientRect().height) : 0,
+    rowH: row ? Math.round(row.getBoundingClientRect().height) : 0,
+    kids: [...pill.children].map((c) => c.tagName + ":" + Math.round(c.getBoundingClientRect().height)),
     bottom: Math.round(rect.bottom),
     height: Math.round(rect.height), width: Math.round(rect.width),
-    radius: shell ? getComputedStyle(shell).borderTopLeftRadius : "",
-    bg: shell ? getComputedStyle(shell).backgroundColor : "",
+    radius: row ? getComputedStyle(row).borderTopLeftRadius : "",
+    bg: row ? getComputedStyle(row).backgroundColor : "",
     tabHeight: tabRect ? Math.round(tabRect.height) : 0,
     tabRadius: tab ? getComputedStyle(tab).borderTopLeftRadius : "",
     tabBg: tab ? getComputedStyle(tab).backgroundColor : "",
     transition: shell ? getComputedStyle(shell).transitionProperty : "",
+    pauseHit: (() => { const b = [...pill.querySelectorAll("button")].find((x) => x.textContent.includes("暂停")); if (!b) return 0; const r = b.getBoundingClientRect(); const ps = getComputedStyle(b, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(r.height + ex(ps.top) + ex(ps.bottom)); })(),
     opacity: cs.opacity, pointerEvents: cs.pointerEvents,
     position: cs.position,
     text: pill.textContent.trim().slice(0, 24),
@@ -427,9 +478,20 @@ const pill2 = await pillState();
 await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 600; })()`);
 await new Promise((r) => setTimeout(r, 600));
 const pill3 = await pillState();
-await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })); })()`);
+await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 300 })); })()`);
+await new Promise((r) => setTimeout(r, 300));
+const pillDown = await pillState();
+await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 100, clientY: 300 })); })()`);
 await new Promise((r) => setTimeout(r, 600));
 const pill4 = await pillState();
+// Re-expand, then a scroll gesture (down + travel) folds it.
+await evalJson(`(() => { document.querySelector("[data-mb-control-pill]")?.click(); })()`);
+await new Promise((r) => setTimeout(r, 500));
+await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div");
+  s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 400 }));
+  s.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 100, clientY: 360 })); })()`);
+await new Promise((r) => setTimeout(r, 600));
+const pillScroll = await pillState();
 if (!pill0 || pill0.state !== "round" || pill0.opacity !== "1" ||
     !pill1 || pill1.state !== "visible" || pill1.opacity !== "1" ||
     pill1.position !== "absolute" ||
@@ -437,18 +499,21 @@ if (!pill0 || pill0.state !== "round" || pill0.opacity !== "1" ||
     Math.abs(pill1.center - pill1.parentCenter) > 1 ||
     pill0.shadow === "none" || pill0.shadow === "" ||
     pill1.shadow === "none" || pill1.shadow === "" ||
-    pill1.height !== pill1.tabHeight || pill1.radius !== pill1.tabRadius ||
+    pill1.rowH !== pill1.tabHeight || pill1.radius !== pill1.tabRadius ||
     pill1.bg !== pill1.tabBg ||
     !pill2 || pill2.state !== "visible" ||
     !pill3 || pill3.state !== "visible" ||
+    !pillDown || pillDown.state !== "visible" ||
     !pill4 || pill4.state !== "round" ||
+    !pillScroll || pillScroll.state !== "round" ||
+    pill1.pauseHit < 44 ||
     Math.abs(pill4.parentRight - pill4.right - 12) > 1 ||
     pill0.bottom !== pill1.bottom || pill0.left > pill1.right + 12 ||
-    pill0.height !== 36 || pill1.height !== 36 ||
+    pill0.shellH !== 44 || pill1.shellH !== 44 || pill1.height !== 44 || pill1.rowH !== 36 || 
     pill0.width !== 36 || pill1.width <= 36 ||
     !(pill1.transition.includes("width") || pill1.transition === "all")) {
   failures++;
-  console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pill4 })}`);
+  console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pillDown, pill4, pillScroll })}`);
 } else {
   console.log(`geometry OK tasks-pill (narrow: expanded capsule centered, folded round at bottom right overlapping expanded bottom line, shadow present, same size/shape as top task tab, click elsewhere folds; ${pill1.text})`);
 }
@@ -479,6 +544,66 @@ if (!menuText.includes("自动审批") || !menuText.includes("工作区：") ||
 } else {
   console.log("geometry OK tasks-pill-menu (auto-approve + workspace in pill overflow)");
 }
+// ---------- jump-to-bottom must not cover stream end ----------
+// Narrow, long stream scrolled up: button appears above the
+// pill, and the stream spacer lets the last item scroll clear
+// of the button top. Scrolling to the end hides it.
+await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+await page("Page.navigate", { url: `${origin}/?v=jump#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+await evalJson(`(() => {
+  const pill = document.querySelector("[data-mb-control-pill]");
+  const stream = pill.parentElement.querySelector(":scope > div");
+  const filler = document.createElement("div");
+  filler.style.height = "1600px";
+  stream.prepend(filler);
+  stream.scrollTop = 0;
+  stream.dispatchEvent(new Event("scroll"));
+})()`);
+await new Promise((r) => setTimeout(r, 600));
+const jump = await evalJson(`(() => {
+  const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.includes("回到底部"));
+  const pill = document.querySelector("[data-mb-control-pill]");
+  const spacer = document.querySelector("[data-mb-stream-spacer]");
+  if (!btn || !pill || !spacer) return null;
+  const br = btn.getBoundingClientRect(), pr = pill.getBoundingClientRect();
+  const area = pill.parentElement.getBoundingClientRect();
+  return {
+    btnH: Math.round(br.height),
+    overlapsPill: br.bottom > pr.top + 1 && br.top < pr.bottom - 1 && br.right > pr.left + 1 && br.left < pr.right - 1,
+    spacerH: spacer.getBoundingClientRect().height,
+    clearNeeded: area.bottom - br.top,
+  };
+})()`);
+await shot("tasks-narrow-jump.png");
+await evalJson(`(() => { const pill = document.querySelector("[data-mb-control-pill]"); const stream = pill.parentElement.querySelector(":scope > div"); stream.scrollTop = stream.scrollHeight; stream.dispatchEvent(new Event("scroll")); })()`);
+await new Promise((r) => setTimeout(r, 600));
+const jumpGone = await evalJson(`![...document.querySelectorAll("button")].some((b) => b.textContent.includes("回到底部"))`);
+if (!jump || jump.btnH < 44 || jump.overlapsPill || jump.spacerH < jump.clearNeeded || !jumpGone) {
+  failures++; console.log(`geometry FAIL jump-bottom: ${JSON.stringify({ jump, jumpGone })}`);
+} else console.log(`geometry OK jump-bottom (44px, clear of pill, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
+// ---------- sidebar default + status bar on wide ----------
+// No stored preference: wide starts expanded, status bar shows,
+// its buttons reach 44 via expansion. Stored preference wins.
+await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await page("Page.navigate", { url: `${origin}/?v=sidebar#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const sideWide = await evalJson(`(() => {
+  const aside = document.querySelector(".mb-sidebar");
+  const bar = document.querySelector(".mb-statusbar");
+  const btn = bar ? bar.querySelector("button") : null;
+  const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(r.height + ex(ps.top) + ex(ps.bottom)); };
+  return { asideW: aside ? Math.round(aside.getBoundingClientRect().width) : 0,
+    barShown: !!bar && getComputedStyle(bar).display !== "none", barBtnHit: hit(btn) };
+})()`);
+await evalJson(`localStorage.setItem("mb-sidebar-collapsed", "1")`);
+await page("Page.navigate", { url: `${origin}/?v=sidebar-pref#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const sidePref = await evalJson(`Math.round(document.querySelector(".mb-sidebar")?.getBoundingClientRect().width || 0)`);
+await evalJson(`localStorage.removeItem("mb-sidebar-collapsed")`);
+if (!sideWide || sideWide.asideW !== 208 || !sideWide.barShown || sideWide.barBtnHit < 44 || sidePref !== 64) {
+  failures++; console.log(`geometry FAIL sidebar-default: ${JSON.stringify({ sideWide, sidePref })}`);
+} else console.log("geometry OK sidebar-default (wide expanded 208, stored pref folds to 64, status bar shown with 44 hit)");
 ws.close();
 proc.kill();
 server.close();
