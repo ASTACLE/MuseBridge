@@ -64,7 +64,20 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go build ./...
-      - run: go test -shuffle=on ./...
+      # On failure, surface the failing test names as annotations:
+      # job logs need admin rights, annotations are API-readable,
+      # so a red full gate names its own failing tests.
+      - name: go test (windows full gate)
+        shell: bash
+        run: |
+          go test -shuffle=on ./... 2>&1 | tee test.log
+          code=${PIPESTATUS[0]}
+          if [ "$code" -ne 0 ]; then
+            grep -E '^(--- FAIL|FAIL|panic)' -A 3 test.log | head -60 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit "$code"
+          fi
 
   lint:
     name: golangci-lint

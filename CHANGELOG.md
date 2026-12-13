@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.4.87
+
+- CI full gate 可观测性：Windows go test 失败时把失败测试名输出为 GitHub 注解（日志需管理员权限、注解可经 API 读），红项自报名字。背景：v0.4.86 修掉本地可复现的 6 个 Windows 红测试后 CI 仍红，PC 干净克隆并行/串行全绿，需 CI 自报定位剩余差异。
+
 ## v0.4.86
 
 - 修 Windows full gate CI 红项根因（v0.4.82 起每个 tag 都红、Linux 全绿）：mesh 网关测试没关 audit.log 句柄，Windows 删不掉打开的文件导致 TempDir 清理失败，meshServer 加 t.Cleanup 关句柄；musemesh 两个测试在 Windows 上断言 Unix 权限位 0600/0755（Windows Stat 恒报 0666），改为仅非 Windows 断言，节点工具本就跑 Linux 云端。PC 上串行全量实测定位 6 个红测试，修后复测。
