@@ -336,8 +336,13 @@ const pillState = () => evalJson(`(() => {
   if (!pill) return null;
   const cs = getComputedStyle(pill);
   const inner = pill.querySelector(".shadow-float");
+  const rect = pill.getBoundingClientRect();
+  const shell = pill.querySelector(".shadow-float");
   return {
     state: pill.getAttribute("data-mb-control-pill"),
+    right: Math.round(rect.right), bottom: Math.round(rect.bottom),
+    height: Math.round(rect.height), width: Math.round(rect.width),
+    transition: shell ? getComputedStyle(shell).transitionProperty : "",
     opacity: cs.opacity, pointerEvents: cs.pointerEvents,
     position: cs.position,
     shadow: inner ? getComputedStyle(inner).boxShadow : "",
@@ -379,11 +384,15 @@ if (!pill0 || pill0.state !== "round" || pill0.opacity !== "1" ||
     pill1.position !== "absolute" || !pill1.shadow || pill1.shadow === "none" ||
     !pill2 || pill2.state !== "visible" ||
     !pill3 || pill3.state !== "visible" ||
-    !pill4 || pill4.state !== "round") {
+    !pill4 || pill4.state !== "round" ||
+    pill0.right !== pill1.right || pill0.bottom !== pill1.bottom ||
+    pill0.height !== 36 || pill1.height !== 36 ||
+    pill0.width !== 36 || pill1.width <= 36 ||
+    !(pill1.transition.includes("width") || pill1.transition === "all")) {
   failures++;
   console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pill4 })}`);
 } else {
-  console.log(`geometry OK tasks-pill (narrow: three-dot round button bottom-right, tap expands left, click elsewhere folds; ${pill1.text})`);
+  console.log(`geometry OK tasks-pill (narrow: round button and expanded pill share right/bottom/height, width morphs left, click elsewhere folds; ${pill1.text})`);
 }
 // Wide screens keep the pill resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

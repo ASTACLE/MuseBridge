@@ -58,6 +58,18 @@ func installerStatePath(dataDir string) string {
 }
 func RuntimeDir(dataDir string) string { return filepath.Join(dataDir, "components", "1mcp") }
 
+// EmbeddedConfigDir is the embedded 1MCP's own config/runtime
+// scope. It must not share the external instance's config dir:
+// 1MCP claims a Runtime Scope per config dir, so sharing
+// %APPDATA%\1mcp made the embedded instance refuse to start
+// while the external one owned the scope (2026-12-13).
+func EmbeddedConfigDir(dataDir string) string {
+	return filepath.Join(dataDir, "components", "1mcp-config")
+}
+func EmbeddedConfigPath(dataDir string) string {
+	return filepath.Join(EmbeddedConfigDir(dataDir), "mcp.json")
+}
+
 func LoadInstallerState(dataDir string) InstallerState {
 	st := InstallerState{AutoUpdate: true, Status: "idle", Message: "尚未初始化"}
 	data, err := os.ReadFile(installerStatePath(dataDir))

@@ -296,29 +296,36 @@ export function TaskCard({
               the floating pill instead of hiding behind it. */}
           <div className="h-20" />
           </div>
-          {finished ? null : isNarrow && !pillOpen ? (
-            <Button
-              type="button"
-              variant="ghost"
-              data-mb-control-pill="round"
-              aria-label="展开控制胶囊"
-              aria-expanded={false}
-              title="展开控制胶囊"
-              onClick={() => setPillOpen(true)}
-              className="absolute right-3 bottom-3 z-20 flex size-9 items-center justify-center rounded-full border border-border bg-card/85 p-0 shadow-float backdrop-blur-xl transition active:scale-95"
-            >
-              <MoreHorizontalIcon className="size-5" />
-              <span className={cn("absolute top-0 right-0 size-2 rounded-full ring-2 ring-background", dotCls)} />
-            </Button>
-          ) : (
+          {finished ? null : (
             <div
-              data-mb-control-pill="visible"
+              data-mb-control-pill={isNarrow && !pillOpen ? "round" : "visible"}
+              onClick={() => { if (isNarrow && !pillOpen) setPillOpen(true); }}
               className={cn(
-                "absolute bottom-3 z-20 w-max max-w-full",
+                "absolute bottom-3 z-20",
                 isNarrow ? "right-3" : "left-1/2 -translate-x-1/2",
               )}
             >
-              <ControlBar task={task} />
+              <ControlBar task={task} collapsed={isNarrow && !pillOpen} />
+              {isNarrow && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="展开控制胶囊"
+                  aria-expanded={pillOpen}
+                  title="展开控制胶囊"
+                  tabIndex={pillOpen ? -1 : 0}
+                  onClick={(e) => { e.stopPropagation(); setPillOpen(true); }}
+                  className={cn(
+                    "absolute right-0 bottom-0 flex size-9 items-center justify-center rounded-full p-0 transition-all duration-200 motion-reduce:transition-none",
+                    pillOpen
+                      ? "pointer-events-none scale-75 rotate-90 opacity-0"
+                      : "scale-100 rotate-0 opacity-100  active:scale-95",
+                  )}
+                >
+                  <MoreHorizontalIcon className="size-5" />
+                  <span className={cn("absolute top-0 right-0 size-2 rounded-full ring-2 ring-background", dotCls)} />
+                </Button>
+              )}
             </div>
           )}
         </div>

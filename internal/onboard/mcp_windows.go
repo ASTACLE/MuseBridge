@@ -160,6 +160,7 @@ func InstallOrUpdate(dataDir, workspace string, update bool) error {
 		"npm_config_cache="+filepath.Join(dataDir, "components", "npm-cache"),
 		"NO_PROXY=127.0.0.1,localhost",
 	)
+	cmd.Env = append(cmd.Env, proxyEnv()...)
 	procwin.Hide(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -230,40 +231,45 @@ func verifyNode(node string) error {
 	return nil
 }
 
-func mcpConfigPath() (string, error) {
+func legacyMCPConfigPath() string {
 	appData := os.Getenv("APPDATA")
 	if appData == "" {
-		return "", fmt.Errorf("APPDATA not set")
+		return ""
 	}
-	return filepath.Join(appData, "1mcp", "mcp.json"), nil
+	return filepath.Join(appData, "1mcp", "mcp.json")
 }
 
-// writeMCPConfig merges any existing config (old external setup)
-// into the embedded one: tools and switches are preserved,
-// commands are repointed at the managed runtime. The original
-// is backed up once as mcp.json.bak-pre-embedded.
+// writeMCPConfig merges any existing config (embedded first,
+// else the old external setup) into the embedded config: tools
+// and switches are preserved, commands are repointed at the
+// managed runtime. The source is backed up once.
 func writeMCPConfig(dataDir, workspace string) error {
-	path, err := mcpConfigPath()
-	if err != nil {
-		return err
-	}
+	path := EmbeddedConfigPath(dataDir)
 	existing := map[string]any{}
-	if data, err := os.ReadFile(path); err == nil {
+	source := path
+	data, err := os.ReadFile(path)
+	if err != nil {
+		source = legacyMCPConfigPath()
+		if source != "" {
+			data, err = os.ReadFile(source)
+		}
+	}
+	if err == nil && len(data) > 0 {
 		trimmed := strings.TrimPrefix(string(data), "\ufeff")
 		if err := json.Unmarshal([]byte(trimmed), &existing); err != nil {
 			return fmt.Errorf("现有 1MCP 配置不是合法 JSON，没敢改：%w", err)
 		}
-		backup := path + ".bak-pre-embedded"
+		backup := source + ".bak-pre-embedded"
 		if _, err := os.Stat(backup); err != nil {
 			_ = os.WriteFile(backup, data, 0o600)
 		}
 	}
 	cfg := MergeManagedConfig(existing, RuntimeDir(dataDir), InstallerDir(), workspace)
-	data, _ := json.MarshalIndent(cfg, "", "  ")
+	out, _ := json.MarshalIndent(cfg, "", "  ")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return atomicfile.Write(path, data, 0o600)
+	return atomicfile.Write(path, out, 0o600)
 }
 
 // StartInstallerUpdate is the Tools page manual update/reinstall.
@@ -279,4 +285,52 @@ func StartInstallerUpdate(dataDir, workspace string) InstallerState {
 	st.Status = "updating"
 	st.Message = "正在拉取最新版 1MCP 和工具"
 	return st
+}
+
+// proxyEnv returns HTTPS_PROXY/HTTP_PROXY from the Windows
+// Internet Settings when the process environment has none.
+// MuseBridge is launched by a scheduled task with no proxy env,
+// and direct registry access can hang for minutes on networks
+// that need the local proxy (2026-12-13 first embedded install
+// sat at "installing" with an empty staging folder).
+func proxyEnv() []string {
+	if os.Getenv("HTTPS_PROXY") != "" || os.Getenv("https_proxy") != "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	read := func(name string) string {
+		cmd := exec.CommandContext(ctx, "reg", "query",
+			`HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings`, "/v", name)
+		procwin.Hide(cmd)
+		out, err := cmd.Output()
+		if err != nil {
+			return ""
+		}
+		fields := strings.Fields(string(out))
+		if len(fields) >= 3 {
+			return fields[len(fields)-1]
+		}
+		return ""
+	}
+	if read("ProxyEnable") != "0x1" {
+		return nil
+	}
+	server := read("ProxyServer")
+	if server == "" {
+		return nil
+	}
+	if i := strings.Index(server, "="); i >= 0 {
+		// Per-protocol form: http=host:port;https=host:port
+		for _, part := range strings.Split(server, ";") {
+			if strings.HasPrefix(part, "https=") {
+				server = strings.TrimPrefix(part, "https=")
+				break
+			}
+		}
+	}
+	if !strings.Contains(server, "://") {
+		server = "http://" + server
+	}
+	return []string{"HTTPS_PROXY=" + server, "HTTP_PROXY=" + server}
 }

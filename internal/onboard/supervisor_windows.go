@@ -123,14 +123,12 @@ func runEmbeddedOnce(dataDir, workspace string) error {
 		return err
 	}
 	cli := PackageEntry(runtime, "@1mcp/agent")
-	cfgPath, err := mcpConfigPath()
-	if err != nil {
-		return err
-	}
+	cfgPath := EmbeddedConfigPath(dataDir)
 	cmd := exec.Command(node, cli, "serve",
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(config.ManagedMCPPort),
 		"--config", cfgPath,
+		"--config-dir", EmbeddedConfigDir(dataDir),
 		"--enable-config-reload",
 	)
 	cmd.Dir = runtime
@@ -138,6 +136,7 @@ func runEmbeddedOnce(dataDir, workspace string) error {
 		"PATH="+installer+";"+filepath.Join(runtime, "node_modules", ".bin")+";"+os.Getenv("PATH"),
 		"NO_PROXY=127.0.0.1,localhost",
 	)
+	cmd.Env = append(cmd.Env, proxyEnv()...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000} // CREATE_NO_WINDOW
 	logFile := openMCPLog(dataDir)
 	if logFile != nil {

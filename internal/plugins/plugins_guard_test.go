@@ -8,12 +8,11 @@ import (
 )
 
 // seedStore builds a store with one installed plugin and an
-// APPDATA dir holding the given mcp.json contents.
+// embedded config dir holding the given mcp.json contents.
 func seedStore(t *testing.T, mcpJSON string) (*Store, string) {
 	t.Helper()
-	appData := t.TempDir()
-	t.Setenv("APPDATA", appData)
-	mcpPath := filepath.Join(appData, "1mcp", "mcp.json")
+	dataDir := t.TempDir()
+	mcpPath := filepath.Join(dataDir, "components", "1mcp-config", "mcp.json")
 	if mcpJSON != "" {
 		if err := os.MkdirAll(filepath.Dir(mcpPath), 0o755); err != nil {
 			t.Fatal(err)
@@ -22,7 +21,7 @@ func seedStore(t *testing.T, mcpJSON string) (*Store, string) {
 			t.Fatal(err)
 		}
 	}
-	s := NewStore(t.TempDir())
+	s := NewStore(dataDir)
 	s.list = []Plugin{{ID: "myplug", Name: "My Plug", Command: "myplug.exe", Installed: true, Enabled: true}}
 	return s, mcpPath
 }

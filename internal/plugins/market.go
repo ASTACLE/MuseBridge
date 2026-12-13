@@ -3,6 +3,7 @@ package plugins
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/ASTACLE/MuseBridge/internal/onboard"
 	"os"
 	"path/filepath"
 	"strings"
@@ -194,11 +195,7 @@ func (m Market) Inventory(group string) []InvTool {
 // route, not just gateway-internal calls. Other config entries
 // are preserved; a .bak backup is kept; no BOM is written.
 func (m Market) Sync1MCP() error {
-	appData := os.Getenv("APPDATA")
-	if appData == "" {
-		return nil
-	}
-	path := filepath.Join(appData, "1mcp", "mcp.json")
+	path := onboard.EmbeddedConfigPath(m.Dir)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("读不到 1MCP 配置：%w", err)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckIcon, ChevronDownIcon, FolderIcon, MoreHorizontalIcon,
   PauseIcon, PlayIcon, PlusIcon, SquareIcon,
@@ -25,7 +25,22 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
   return `${h > 0 ? h + ":" : ""}${mm}:${String(ss).padStart(2, "0")}`;
 }
 
-export function ControlBar({ task }: { task: TaskInfo }) {
+export function ControlBar({ task, collapsed = false }: { task: TaskInfo; collapsed?: boolean }) {
+  // Morph measurement: the pill row animates its width between
+  // the 36px round button and its natural width, anchored at
+  // the right edge, so folding/unfolding is one continuous
+  // shape growing leftward from the same spot (2026-12-13).
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [naturalW, setNaturalW] = useState(0);
+  useEffect(() => {
+    const el = contentRef.current;
+    if (!el) return;
+    const measure = () => setNaturalW(el.offsetWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const confirm = useConfirm();
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
@@ -92,10 +107,10 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const paused = task.status === "paused";
   const statusWord = waiting ? "等你确认" : paused ? "已暂停" : "运行中";
   const dot = waiting ? "bg-warn" : paused ? "bg-muted-foreground/50" : "bg-ok";
-  const accentBtn = "inline-flex items-center gap-2 whitespace-nowrap rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
+  const accentBtn = "inline-flex h-7 items-center gap-2 whitespace-nowrap rounded-full bg-primary px-3 text-sm font-medium text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-lg px-3 py-2 text-left font-normal";
   return (
-    <div className="relative flex shrink-0 flex-col items-center gap-1 self-center">
+    <div className="relative flex shrink-0 flex-col items-end gap-1 self-center">
       {menu && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
@@ -135,7 +150,19 @@ export function ControlBar({ task }: { task: TaskInfo }) {
           </div>
         </>
       )}
-      <div className="flex items-center gap-2 rounded-full border border-border bg-card/85 py-2 pr-2 pl-4 shadow-float backdrop-blur-xl">
+      <div
+        style={{ width: collapsed ? 36 : naturalW || undefined }}
+        className="h-9 overflow-hidden rounded-full border border-border bg-card/85 shadow-float backdrop-blur-xl transition-all duration-200 motion-reduce:transition-none"
+      >
+        <div
+          ref={contentRef}
+          aria-hidden={collapsed || undefined}
+          inert={collapsed}
+          className={cn(
+            "flex h-9 w-max items-center gap-2 pr-1 pl-3 transition-all duration-200 motion-reduce:transition-none",
+            collapsed ? "pointer-events-none translate-x-2 opacity-0" : "translate-x-0 opacity-100 ",
+          )}
+        >
         <span className={cn("size-2 shrink-0 rounded-full", dot, !paused && !waiting && "animate-pulse")} />
         <span className="text-sm font-medium whitespace-nowrap tabular-nums">
           {statusWord} {clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now)}
@@ -153,7 +180,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
         ) : (
           <>
             <button type="button" disabled={busy} onClick={() => void act("pause")} title="暂停任务"
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
+              className="inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-3 text-sm text-muted-foreground transition hover:bg-muted/60 hover:text-foreground active:scale-95 disabled:opacity-50">
               <PauseIcon className="size-3.5" />暂停
             </button>
             <button type="button" disabled={busy} className={accentBtn}
@@ -167,13 +194,14 @@ export function ControlBar({ task }: { task: TaskInfo }) {
         <Button type="button" variant="ghost" size="icon-sm" aria-label="自动审批和工作区" title="自动审批 / 工作区"
           aria-expanded={menu}
           onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); }}
-          className={cn("rounded-full", menu && "bg-muted text-foreground")}>
+          className={cn("size-7 rounded-full", menu && "bg-muted text-foreground")}>
           <MoreHorizontalIcon className="size-5" />
         </Button>
+        </div>
       </div>
-      {!menu && msg && <p className="text-xs text-muted-foreground">{msg}</p>}
+      {!menu && msg && <p className="absolute right-0 bottom-full mb-1 w-max max-w-xs text-right text-xs text-muted-foreground">{msg}</p>}
       {(task.directives?.length ?? 0) > 0 && (
-        <p className="text-xs text-warn">
+        <p className="absolute right-0 bottom-full mb-1 w-max max-w-xs text-right text-xs text-warn">
           有 {task.directives!.length} 条纠偏待送达——等它下次汇报或调用工具时强制送达，它现在还没看到
         </p>
       )}

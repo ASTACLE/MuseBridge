@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/ASTACLE/MuseBridge/internal/onboard"
 	"os"
 	"path/filepath"
 	"sort"
@@ -116,17 +117,13 @@ func (s *Store) Remove(id string) error {
 		s.list = old // roll back: nothing was mirrored
 		return err
 	}
-	return removeFromMCPConfig(id)
+	return removeFromMCPConfig(s.mcpConfigPath(), id)
 }
 
-// mcpConfigPath is 1MCP's config file ("" when APPDATA is unset,
-// e.g. tests on a non-Windows box).
-func mcpConfigPath() string {
-	appData := os.Getenv("APPDATA")
-	if appData == "" {
-		return ""
-	}
-	return filepath.Join(appData, "1mcp", "mcp.json")
+// mcpConfigPath is the embedded 1MCP's config file, derived
+// from this store's data dir (plugins.json lives beside it).
+func (s *Store) mcpConfigPath() string {
+	return onboard.EmbeddedConfigPath(filepath.Dir(s.path))
 }
 
 // readMCPConfig parses mcp.json. A missing file is an empty
@@ -156,9 +153,9 @@ func readMCPConfig(path string) (cfg map[string]any, data []byte, err error) {
 }
 
 // syncLocked saves state and mirrors enabled plugins into
-// %APPDATA%\1mcp\mcp.json mcpServers, preserving other entries.
+// embedded mcp.json mcpServers, preserving other entries.
 func (s *Store) syncLocked() error {
-	path := mcpConfigPath()
+	path := s.mcpConfigPath()
 	if path == "" {
 		return s.saveLocked()
 	}
@@ -205,8 +202,7 @@ func (s *Store) syncLocked() error {
 // removeFromMCPConfig deletes one server entry on uninstall.
 // Only called for ids Remove verified as installed here. A
 // corrupt mcp.json is reported, never overwritten.
-func removeFromMCPConfig(id string) error {
-	path := mcpConfigPath()
+func removeFromMCPConfig(path, id string) error {
 	if path == "" {
 		return nil
 	}

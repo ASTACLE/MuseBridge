@@ -31,9 +31,8 @@ func TestMarketSwitches(t *testing.T) {
 }
 
 func TestSync1MCPDisablesGroupAndTool(t *testing.T) {
-	appData := t.TempDir()
-	t.Setenv("APPDATA", appData)
-	dir := filepath.Join(appData, "1mcp")
+	dataDir := t.TempDir()
+	dir := filepath.Join(dataDir, "components", "1mcp-config")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +40,7 @@ func TestSync1MCPDisablesGroupAndTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "mcp.json"), []byte(cfg), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m := Market{Dir: t.TempDir()}
+	m := Market{Dir: dataDir}
 	m.SetGroup("git", false)
 	m.SetTool("files_1mcp_write_file", false)
 	if err := m.Sync1MCP(); err != nil {
