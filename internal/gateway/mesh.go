@@ -475,7 +475,14 @@ func (s *Server) meshFailJob(id, reason string) {
 // must be running (claimed) and the file-transfer switches are
 // re-checked at download time: turning a switch off after upload or
 // claim must stop the bytes, not just new submissions. Terminal jobs
-// (done/failed/rejected) never serve bytes again.
+// (done/failed/rejected) never serve bytes again. The check also
+// holds for the whole transfer, not just its first byte: the copy
+// runs in chunks and re-verifies job status and switches before
+// each chunk is written, so revoking permission (or the job ending)
+// mid-download truncates the transfer at the next chunk. No lock is
+// held across the copy — each re-check takes the store/token locks
+// only briefly, so claim/result/perms changes never block behind a
+// paced download.
 func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 	job, ok := s.meshGet(r.PathValue("id"))
 	if !ok || job.Kind != meshKindFile {
@@ -513,7 +520,36 @@ func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok
 	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Mesh-SHA256", job.SHA256)
-	_, _ = io.Copy(w, newPacedReader(f, store.limits.rateBytesPerSec))
+	if info, err := f.Stat(); err == nil {
+		// Declaring the full length makes a truncated transfer a
+		// protocol-visible short body, not a silently short file.
+		w.Header().Set("Content-Length", fmt.Sprintf("%d", info.Size()))
+	}
+	src := newPacedReader(f, store.limits.rateBytesPerSec)
+	buf := make([]byte, 32<<10)
+	var sent int64
+	for {
+		n, rerr := src.Read(buf)
+		if n > 0 {
+			cur, ok := s.meshGet(job.ID)
+			if !ok || cur.Status != meshRunning || !s.meshJobStillAllowed(cur) {
+				status := "gone"
+				if ok {
+					status = cur.Status
+				}
+				s.auditLog(tok.ID, audit.OpMeshFile, "download "+job.ID,
+					fmt.Sprintf("interrupted: permission revoked or job no longer running (%s) after %d bytes", status, sent))
+				return
+			}
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return // client went away; nothing to audit as refusal
+			}
+			sent += int64(n)
+		}
+		if rerr != nil {
+			return // EOF (normal completion) or spool read error
+		}
+	}
 }
 
 type meshSubmitReq struct {
