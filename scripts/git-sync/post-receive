@@ -1,0 +1,15 @@
+#!/bin/sh
+# MuseBridge git-sync: enqueue a GitHub mirror job and return
+# immediately. The push itself runs in the interactive-session
+# scheduled-task worker (wincredman credentials are unreadable
+# from this SSH/network logon context). Marker + 5-min worker
+# reconciliation make delivery reliable even if the immediate
+# task trigger below is refused from this session.
+repo=$(pwd)
+name=$(basename "$repo" .git)
+queue="$(dirname "$repo")/.mb-sync-queue"
+mkdir -p "$queue"
+tmp="$queue/.$name.pending.tmp.$$"
+date '+%Y-%m-%dT%H:%M:%S' > "$tmp" && mv -f "$tmp" "$queue/$name.pending"
+schtasks.exe /Run /TN "MuseBridge-GitMirror-Retry" >/dev/null 2>&1 || true
+echo "mirror queued for $name (worker syncs main+tags to GitHub)"

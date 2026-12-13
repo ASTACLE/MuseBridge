@@ -1,48 +1,82 @@
-# pc-mirror.ps1 — runs on Xiaowen's PC from the bare repo's
-# post-receive hook: desensitize-scan, then mirror to GitHub with
-# Xiaowen's own credentials. Failure queues into .mb-sync-queue
-# and is retried on the next push (or by a scheduled task calling
-# this script with -RetryQueue). Never blocks VM<->PC sync: the
-# hook runs after the push already landed.
+# pc-mirror.ps1 - mirror one bare repo to GitHub (main + tags).
+# Runs ONLY in the interactive user session (scheduled-task worker
+# or manual MB exec): Git Credential Manager's wincredman store
+# does not work in SSH/network logon sessions, so the post-receive
+# hook never pushes directly - it only drops a queue marker and
+# this script does the push where credentials are readable.
+# Failure keeps the pending marker; the worker retries every
+# 5 minutes and also reconciles state, so a missed hook or a
+# network outage self-heals. Never pops a credential window.
 param(
   [Parameter(Mandatory = $true)][string]$BareRepo,
   [switch]$Public,
   [switch]$RetryQueue
 )
 $ErrorActionPreference = "Continue"
+$name = [IO.Path]::GetFileNameWithoutExtension($BareRepo.TrimEnd('\'))
 $queueDir = Join-Path (Split-Path $BareRepo -Parent) ".mb-sync-queue"
 New-Item -ItemType Directory -Force $queueDir | Out-Null
 $log = Join-Path $queueDir "mirror.log"
-function Log($msg) { "$(Get-Date -Format s) $msg" | Add-Content $log }
-
-# Serialize mirror runs (two pushes close together).
-$lock = Join-Path $queueDir "mirror.lock"
-if (Test-Path $lock) { Log "mirror already running, queued"; exit 0 }
+function Log($msg) {
+  if ((Test-Path $log) -and (Get-Item $log).Length -gt 1MB) {
+    Get-Content $log -Tail 500 | Set-Content "$log.tmp"; Move-Item "$log.tmp" $log -Force
+  }
+  "$(Get-Date -Format s) [$name] $msg" | Add-Content $log
+}
+function Fingerprint {
+  $main = git -C $BareRepo rev-parse refs/heads/main 2>$null
+  $tags = git -C $BareRepo for-each-ref --format='%(refname)=%(objectname)' refs/tags 2>$null
+  return "$main|$(@($tags) -join ',')"
+}
+$pending = Join-Path $queueDir "$name.pending"
+$blocked = Join-Path $queueDir "$name.blocked"
+$stateFile = Join-Path $queueDir "$name.mirrored"
+$lock = Join-Path $queueDir "$name.lock"
+if (Test-Path $lock) {
+  $age = (Get-Date) - (Get-Item $lock).LastWriteTime
+  if ($age.TotalMinutes -lt 15) { Log "mirror already running, queued"; exit 0 }
+  Log "breaking stale lock ($([int]$age.TotalMinutes) min old)"
+  Remove-Item $lock -Force -ErrorAction SilentlyContinue
+}
 New-Item -ItemType File $lock | Out-Null
 try {
   if ($Public) {
-    # Scan HEAD tree; a hit blocks the mirror, loudly.
     $scan = Join-Path $PSScriptRoot "desensitize-scan.ps1"
-    & powershell -NoProfile -File $scan -BareRepo $BareRepo
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $scan -BareRepo $BareRepo | ForEach-Object { Log $_ }
     if ($LASTEXITCODE -ne 0) {
       Log "BLOCKED by desensitize scan; fix and push again"
-      "blocked $(Get-Date -Format s)" | Set-Content (Join-Path $queueDir "BLOCKED.txt")
+      "blocked $(Get-Date -Format s)" | Set-Content $blocked
       exit 1
     }
   }
-  # Silent failure: never pop a credential window from automation.
-  # Only the user clicking install in MB may trigger web login.
   $env:GIT_TERMINAL_PROMPT = "0"
   $env:GCM_INTERACTIVE = "never"
-  git -C $BareRepo push --force github main:main "refs/tags/*:refs/tags/*" 2>&1 | ForEach-Object { Log $_ }
-  if ($LASTEXITCODE -ne 0) {
-    Log "github push failed, queued for retry"
-    Get-Date -Format s | Set-Content (Join-Path $queueDir "pending.txt")
+  # Prefer the local FlClash proxy when it is listening (direct
+  # github.com:443 is unreliable on this network); fall back to a
+  # direct attempt if the proxied push fails.
+  $proxyUp = $null -ne (Get-NetTCPConnection -LocalPort 7890 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1)
+  $attempts = @()
+  if ($proxyUp) { $attempts += "proxy" }
+  $attempts += "direct"
+  $ok = $false
+  foreach ($mode in $attempts) {
+    if ($mode -eq "proxy") {
+      $env:HTTPS_PROXY = "http://127.0.0.1:7890"; $env:HTTP_PROXY = "http://127.0.0.1:7890"
+      git -C $BareRepo push --force github main:main "refs/tags/*:refs/tags/*" 2>&1 | ForEach-Object { Log $_ }
+    } else {
+      Remove-Item Env:HTTPS_PROXY, Env:HTTP_PROXY -ErrorAction SilentlyContinue
+      git -c http.proxy= -c https.proxy= -C $BareRepo push --force github main:main "refs/tags/*:refs/tags/*" 2>&1 | ForEach-Object { Log $_ }
+    }
+    if ($LASTEXITCODE -eq 0) { $ok = $true; Log "mirrored to github ok via $mode"; break }
+    Log "github push failed via $mode"
+  }
+  if (-not $ok) {
+    Log "queued for retry"
+    Get-Date -Format s | Set-Content $pending
     exit 1
   }
-  Remove-Item (Join-Path $queueDir "pending.txt") -ErrorAction SilentlyContinue
-  Remove-Item (Join-Path $queueDir "BLOCKED.txt") -ErrorAction SilentlyContinue
-  Log "mirrored to github ok"
+  Fingerprint | Set-Content $stateFile
+  Remove-Item $pending, $blocked -ErrorAction SilentlyContinue
 } finally {
   Remove-Item $lock -ErrorAction SilentlyContinue
 }
