@@ -59,7 +59,7 @@ export default function Settings() {
     ? settingsLoad.data.approval_mode
     : settingsLoad.data?.auto_continue ? "auto" : "ask";
   const sandboxOn = settingsLoad.data?.sandbox_enabled ?? true;
-  const statsLoad = useLoad<SecurityStats>(() => getJson<SecurityStats>("/local/v1/security-stats"));
+  const statsLoad = useLoad<SecurityStats>(() => getJson<SecurityStats>("/local/v1/security-stats"), { pollMs: 5000 });
   const autostart = autostartLoad.data?.autostart ?? false;
   const settingsReady = settingsLoad.ready;
   const saveRepo = async () => {
@@ -346,8 +346,8 @@ export default function Settings() {
             没人审查就等你，不无审查放行；连续拒绝 3 次自动暂停。沙箱与审批档位分开，改档位不动沙箱。
             {statsLoad.data && typeof statsLoad.data.reviewer_online === "boolean" ? (
               statsLoad.data.reviewer_online
-                ? ` 审查者在线（最近 60 秒内有轮询），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条。`
-                : ` 审查者未接入（最近 60 秒内没人轮询审查队列），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条；灰区会等你批准，不会自动批。`
+                ? ` 审查者在线（最近 5 分钟内有轮询），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条。`
+                : ` 审查者未接入（最近 5 分钟内没人轮询审查队列），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条；灰区会等你批准，不会自动批。`
             ) : statsLoad.data ? " 审查者状态未知（接口没返回）。" : " 审查者状态加载中…"}
           </p>
         </CardContent>

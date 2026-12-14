@@ -469,8 +469,11 @@ func (m *Manager) MarkReviewQueued(id string) {
 }
 
 // ReviewerOnlineWindow is how recent a review-queue poll must be
+// (consumer polls between cards; one card may take its 120s
+// timeout, so the window must exceed that or a busy reviewer
+// reads as offline)
 // for the reviewer to count as online/attached.
-const ReviewerOnlineWindow = 60 * time.Second
+const ReviewerOnlineWindow = 300 * time.Second
 
 // ReviewerStatus is the reviewer-visibility snapshot exposed to
 // the local UI: current grey queue depth plus whether any

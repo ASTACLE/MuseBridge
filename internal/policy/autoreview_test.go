@@ -163,7 +163,7 @@ func TestReviewerSeenAndQueueDepth(t *testing.T) {
 	if !st.Online || st.LastSeen == nil || !st.LastSeen.Equal(now) {
 		t.Fatalf("after poll = %+v, want online at %v", st, now)
 	}
-	// Past the 60s window the reviewer reads offline again, but
+	// Past the online window the reviewer reads offline again, but
 	// last-seen is retained; a fresher poll from another token
 	// brings it back online with the latest time.
 	now = now.Add(ReviewerOnlineWindow + time.Second)

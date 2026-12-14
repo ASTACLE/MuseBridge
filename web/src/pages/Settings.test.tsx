@@ -157,6 +157,6 @@ describe("Settings unknown state", () => {
       return { ok: true, json: async () => ({ autostart: true }) };
     }));
     render(<Settings />);
-    expect(await screen.findByText(/审查者在线（最近 60 秒内有轮询），待审查队列 1 条/)).toBeInTheDocument();
+    expect(await screen.findByText(/审查者在线（最近 5 分钟内有轮询），待审查队列 1 条/)).toBeInTheDocument();
   });
 });
