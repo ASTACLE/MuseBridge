@@ -369,10 +369,10 @@
    * composer capsule above it, two independent capsules with a
    * restrained gap — never bare icons on a hairline bar. Selected
    * item gets the light-grey pill fill inside the container. */
-  .mb-bottom-nav{display:flex;position:sticky;bottom:0;z-index:40;box-sizing:border-box;justify-content:center;gap:0;width:fit-content;max-width:calc(100% - 32px);margin:0 auto calc(8px + env(safe-area-inset-bottom));padding:3px;border-radius:999px;background:color-mix(in oklch,var(--card) 92%,transparent);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 2px 6px rgba(30,35,45,.04),0 12px 32px -12px rgba(30,35,45,.14)}
-  .mb-bottom-item{flex:0 0 auto;width:46px;min-width:46px;height:40px;min-height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--muted-foreground);transition:color 150ms var(--ease-standard),transform 120ms cubic-bezier(.23,1,.32,1);-webkit-tap-highlight-color:transparent}
+  .mb-bottom-nav{display:flex;position:sticky;bottom:0;z-index:40;box-sizing:border-box;justify-content:center;gap:0;width:calc(100% - 48px);margin:0 24px calc(8px + env(safe-area-inset-bottom));padding:3px;border-radius:999px;background:color-mix(in oklch,var(--card) 92%,transparent);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 2px 6px rgba(30,35,45,.04),0 12px 32px -12px rgba(30,35,45,.14)}
+  .mb-bottom-item{flex:1 1 0;width:auto;min-width:0;height:40px;min-height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--muted-foreground);transition:color 150ms var(--ease-standard),transform 120ms cubic-bezier(.23,1,.32,1);-webkit-tap-highlight-color:transparent}
   .mb-bottom-item:active{transform:scale(.97)}
-  .mb-bottom-pill{display:flex;align-items:center;justify-content:center;width:42px;height:36px;border-radius:999px;transition:background-color 150ms var(--ease-standard)}
+  .mb-bottom-pill{display:flex;align-items:center;justify-content:center;width:min(64px,calc(100% - 8px));height:36px;border-radius:999px;transition:background-color 150ms var(--ease-standard)}
   /* Shared selected pill (2026-12-14 Xiaowen scheme 2): ONE
    * indicator slides between items (Motion layoutId, spring
    * 420/34) instead of each item fading its own fill. Icon is
@@ -394,7 +394,12 @@
 @media (max-width:560px){
   .mb-conn-label{display:none}
   .mb-titlebar .mb-conn-btn{padding:0 2px;gap:0;min-width:32px;justify-content:center;--hit-l:6px;--hit-r:6px}
-  .mb-top-actions{display:none}
+  /* Logs/settings stay visible at narrowest (2026-12-14 Xiaowen:
+     they vanished under 560px); compact 28px buttons + dots-only
+     conn indicators keep the close button unoccluded. */
+  .mb-top-actions{display:flex;gap:0}
+  .mb-titlebar .mb-top-actions button{width:28px;min-width:28px;height:32px;min-height:32px;--hit-l:8px;--hit-r:8px}
+  .mb-titlebar .mb-conn-btn{min-width:24px;--hit-l:10px;--hit-r:10px}
 }
 
 /* Accessibility: ONE focus ring everywhere （批5) — 2px ring

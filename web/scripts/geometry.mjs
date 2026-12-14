@@ -720,6 +720,10 @@ const narrowChrome = await evalJson(`(() => {
     idleStroke: parseFloat(getComputedStyle(nav.querySelector("button:not(.mb-bottom-active) svg")).strokeWidth),
     groupCentered: (() => { const r=items.map((b)=>b.getBoundingClientRect()); const mid=(r[0].left+r[r.length-1].right)/2; return Math.abs(mid-innerWidth/2)<=2; })(),
     itemW: Math.round(items[0]?.getBoundingClientRect().width || 0),
+    itemWs: items.map((b)=>Math.round(b.getBoundingClientRect().width)),
+    navW: Math.round(nav.getBoundingClientRect().width),
+    topActions: [...header.querySelectorAll('.mb-top-actions button')].map((b)=>{const r=b.getBoundingClientRect();return {label:b.getAttribute('aria-label'),visible:r.width>0&&r.left>=0&&r.right<=innerWidth+1};}),
+    capsuleAlign: (()=>{const bar=document.querySelector('[data-mb-capsule-bar]'); if(!bar) return null; const nr=nav.getBoundingClientRect(),br=bar.getBoundingClientRect(); return {leftDiff:Math.round(Math.abs(nr.left-br.left)),rightDiff:Math.round(Math.abs(nr.right-br.right))};})(),
     navCapsule: (() => { const r=nav.getBoundingClientRect(); const cs=getComputedStyle(nav);
       return { radius: parseFloat(cs.borderTopLeftRadius), left: Math.round(r.left),
         rightGap: Math.round(innerWidth - r.right), bottomGap: Math.round(innerHeight - r.bottom),
@@ -730,14 +734,14 @@ const narrowChrome = await evalJson(`(() => {
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 0 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    (narrowChrome.iconW < 22 || narrowChrome.iconW > 24) || !narrowChrome.groupCentered || narrowChrome.itemW !== 46 ||
+    (narrowChrome.iconW < 22 || narrowChrome.iconW > 24) || !narrowChrome.groupCentered || Math.max(...narrowChrome.itemWs)-Math.min(...narrowChrome.itemWs) > 2 || narrowChrome.navW !== 390-48 || !narrowChrome.capsuleAlign || narrowChrome.capsuleAlign.leftDiff > 1 || narrowChrome.capsuleAlign.rightDiff > 1 || narrowChrome.topActions.length !== 2 || !narrowChrome.topActions.every((a)=>a.visible) ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
     narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
     narrowChrome.navCapsule.bottomGap < 6 || narrowChrome.navCapsule.borderTop !== 0 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
     narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside || narrowChrome.indicatorCount !== 1 || !narrowChrome.indicatorCentered || narrowChrome.activeFill !== "none" || narrowChrome.activeStroke !== 2.2 || narrowChrome.idleStroke !== 1.9) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule container inset from edges, ONE shared sliding indicator centered on active, icon unfilled stroke 2.2/1.9, icon-only 22px)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule full-width same edges as correction capsule icons evenly split, top logs/settings visible, ONE shared sliding indicator centered on active, icon unfilled stroke 2.2/1.9, icon-only 22px)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.
