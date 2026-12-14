@@ -232,13 +232,27 @@ if ($task) {
     # at this release before starting.
     $wantExe = Join-Path $ReleaseDir 'musebridge.exe'
     $curExe = $task.Actions[0].Execute
+    $repointed = $true
     if ($curExe -ne $wantExe) {
-        $action = New-ScheduledTaskAction -Execute $wantExe -WorkingDirectory $ReleaseDir
-        Set-ScheduledTask -TaskName $TaskName -Action $action | Out-Null
-        Write-Host "repointed scheduled task $TaskName : $curExe -> $wantExe"
+        try {
+            $action = New-ScheduledTaskAction -Execute $wantExe -WorkingDirectory $ReleaseDir
+            Set-ScheduledTask -TaskName $TaskName -Action $action -ErrorAction Stop | Out-Null
+            Write-Host "repointed scheduled task $TaskName : $curExe -> $wantExe"
+        } catch {
+            # Task owned by admin: normal-user deploy cannot repoint.
+            # Start the new exe directly instead of reviving the old
+            # release via the stale task (v0.5.2 deploy root cause).
+            $repointed = $false
+            Write-Host "scheduled task repoint denied ($($_.Exception.Message)); starting new exe directly"
+        }
     }
-    Start-ScheduledTask -TaskName $TaskName
-    Write-Host "started scheduled task $TaskName"
+    if ($repointed) {
+        Start-ScheduledTask -TaskName $TaskName
+        Write-Host "started scheduled task $TaskName"
+    } else {
+        Start-Process -FilePath $wantExe -WorkingDirectory $ReleaseDir
+        Write-Host "started $wantExe directly (task still points at $curExe; repoint needs admin)"
+    }
 } else {
     $exe = Join-Path $ReleaseDir 'musebridge.exe'
     Start-Process -FilePath $exe -WorkingDirectory $ReleaseDir
