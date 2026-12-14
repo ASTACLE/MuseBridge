@@ -390,8 +390,16 @@
 /* Accessibility: ONE focus ring everywhere （批5) — 2px ring
  * outline, offset 2. Components must not stack their own
  * ring-[3px] on top (check:design bans it); native buttons and
- * ui primitives share this exact indicator. */
+ * ui primitives share this exact indicator.
+ * Sole exception: the correction capsule input (2026-12-14
+ * Xiaowen screenshot). Its square blue outline broke the Muse
+ * composer form; focus is shown on the whole capsule instead
+ * (slightly deeper float shadow below), so keyboard focus
+ * stays visible without an inner rectangle. Buttons inside
+ * the capsule keep the normal ring. */
 :focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+[data-mb-capsule-bar] input:focus-visible{outline:none}
+[data-mb-capsule-bar]:focus-within{box-shadow:0 2px 6px rgba(30,35,45,.08),0 16px 36px -8px rgba(30,35,45,.22),0 6px 16px rgba(30,35,45,.10)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation-duration:0.01ms !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}
 }

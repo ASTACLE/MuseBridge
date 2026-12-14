@@ -530,6 +530,12 @@ const capsuleState = () => evalJson(`(() => {
     hasStop: !!byLabel("停止"), hasPause: !!byLabel("暂停"),
     hasAuto: !!byLabel("审批档位和工作区"), hasWs: !!byLabel("工作区"),
     hasSend: !!pill.querySelector('[aria-label^="发送纠偏"]'),
+    // Focused capsule input: no square blue outline (Muse form);
+    // focus shows as a deeper shadow on the whole capsule.
+    inputOutline: byLabel("纠偏输入") ? getComputedStyle(byLabel("纠偏输入")).outlineStyle : "",
+    inputOutlineW: byLabel("纠偏输入") ? parseFloat(getComputedStyle(byLabel("纠偏输入")).outlineWidth) : 99,
+    inputFocused: document.activeElement === byLabel("纠偏输入"),
+    barShadow: bar ? getComputedStyle(bar).boxShadow : "",
     approval: (() => {
       const cards = document.querySelectorAll("[data-mb-approval-card]");
       const card = cards[0];
@@ -564,6 +570,12 @@ const capsuleState = () => evalJson(`(() => {
 })()`);
 const cap0 = await capsuleState();
 await shot("tasks-narrow-capsule.png");
+// Focus the correction input like typing does: the inner square
+// blue outline must be gone and the capsule shadow must deepen.
+await evalJson(`(() => { document.querySelector('[aria-label="纠偏输入"]')?.focus(); })()`);
+await new Promise((r) => setTimeout(r, 300));
+const capFocus = await capsuleState();
+await shot("tasks-narrow-capsule-focus.png");
 // Typing swaps to send only.
 await evalJson(`(() => { const i = document.querySelector('[aria-label="纠偏输入"]'); const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set; s.call(i, "先停一下"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 await new Promise((r) => setTimeout(r, 400));
@@ -579,13 +591,15 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
     cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || cap0.connLabelsVisible !== 0 || cap0.closeOccluded || !cap0.sameEdges ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
+    !capFocus?.inputFocused || capFocus.inputOutline !== "none" ||
+    !capFocus.barShadow || capFocus.barShadow === cap0.barShadow ||
     !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
     cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
     !capBack?.bar) {
   failures++;
-  console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capBack })}`);
+  console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capFocus, capTyping, capBack })}`);
 } else {
-  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, no bare chevron, resident)");
+  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, no bare chevron, resident, focused input borderless with capsule shadow)");
 }
 // Bubble stream visual: hide the floating approval/capsule
 // stack and scroll to stream top so narration+tools+finish+
