@@ -607,7 +607,7 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !cap0.noToggle || !capBack?.noToggle || cap0.barW < cap0.parentW - 16 ||
     cap0.stopBg !== cap0.primaryBg ||
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
-    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || cap0.connLabelsVisible !== 0 || cap0.closeOccluded || !cap0.sameEdges ||
+    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar !== 33 /* card->current-action line->capsule: 8+17+8 */ || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || cap0.connLabelsVisible !== 0 || cap0.closeOccluded || !cap0.sameEdges ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
     !capFocus?.inputFocused || capFocus.inputOutline !== "none" ||
     !capFocus.barShadow || capFocus.barShadow === cap0.barShadow ||
@@ -965,6 +965,7 @@ if (!accentState || accentState.attr !== "violet" || !accentState.primary.includ
   await new Promise((r) => setTimeout(r, 500));
   const roseTyping = await evalJson(READ_HUES);
   // Stored rose under dark (system theme follows emulated media).
+  await evalJson(`Object.keys(localStorage).filter(k=>k.startsWith("mb-draft-")).forEach(k=>localStorage.removeItem(k))`);
   await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await page("Page.navigate", { url: `${origin}/?v=accent-click-dark#tasks` });
   await new Promise((r) => setTimeout(r, 1200));

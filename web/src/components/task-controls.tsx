@@ -11,6 +11,7 @@ import { elapsedMs, useNow } from "@/components/task-stream";
 import { TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { Button } from "@/components/ui/button";
+import { draftKey } from "@/lib/interaction";
 
 /* Bottom control capsule, Muse form (2026-12-14 user final):
  * full-width filled input bar like Muse's composer — elapsed
@@ -35,7 +36,7 @@ function clockElapsed(task: TaskInfo, toMs: number): string {
   return `${h > 0 ? h + ":" : ""}${mm}:${String(ss).padStart(2, "0")}`;
 }
 
-export function ControlBar({ task }: { task: TaskInfo }) {
+export function ControlBar({ task, onSent }: { task: TaskInfo; onSent?: () => void }) {
   const confirm = useConfirm();
   const now = useNow(1000);
   const [busy, setBusy] = useState(false);
@@ -47,7 +48,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const [folders, setFolders] = useState<string[] | null>(null);
   const [workspaceBase, setWorkspaceBase] = useState("");
   const [loadError, setLoadError] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => { try { return localStorage.getItem(draftKey(task.id)) ?? ""; } catch { return ""; } }); // 草稿保存切页不丢
   const longPress = useRef<number | null>(null);
   const longFired = useRef(false);
   /* A pointer press is handled on pointerup (or by the long-press
@@ -95,18 +96,18 @@ export function ControlBar({ task }: { task: TaskInfo }) {
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const act = async (action: "pause" | "resume" | "stop" | "approve-waiting") => {
-    setBusy(true); setMsg("");
+    setBusy(true); setMsg(action === "pause" ? "正在暂停，进度保留…" : action === "stop" ? "正在停止，已改文件保留…" : action === "resume" ? "正在恢复…" : "");
     try { await controlTask(task.id, action, ""); }
     catch (err) { flash(errorText(err, "操作失败")); }
-    finally { setBusy(false); }
+    finally { setBusy(false); setTimeout(() => setMsg(""), 2500); }
   };
   const send = async (immediate: boolean) => {
     const t = text.trim();
-    if (!t || busy) return;
+    if (!t || busy || (finished && task.status !== "done")) return;
     setBusy(true);
     try {
       await controlTask(task.id, immediate ? "directive-immediate" : "directive", t);
-      setText("");
+      setText((cur) => { if (cur.trim() === t) { try { localStorage.removeItem(draftKey(task.id)); } catch { /* ignore */ } return ""; } return cur; }); onSent?.();
       flash(finished ? "后续指令已排队，Muse 下次汇报时送达" : immediate ? "已立即纠偏，正在跑的命令已取消" : "纠偏已排队，Muse 下次汇报或调工具时送达");
     } catch (err) { flash(errorText(err, "发送失败")); }
     finally { setBusy(false); }
@@ -155,7 +156,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const paused = task.status === "paused";
   const statusWord = TASK_STATUS_LABEL[task.status];
   const clock = clockElapsed(task, finished && task.finished_at ? new Date(task.finished_at).getTime() : waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
-  const typing = text.trim().length > 0;
+  const typing = text.trim().length > 0 && !(finished && task.status !== "done");
   const iconBtn = "mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-full px-3 py-2 text-left font-normal";
 
@@ -179,7 +180,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
         </span>
         <input
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => { setText(e.target.value); try { localStorage.setItem(draftKey(task.id), e.target.value); } catch { /* ignore */ } }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -239,7 +240,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
               type="button" disabled={busy} aria-label="停止" title="停止"
               className="mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
               onClick={async () => {
-                if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝，正在跑的命令会被取消。任务记录保留。", confirmLabel: "停止", destructive: true })) void act("stop");
+                if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "不可逆：后续写文件/跑命令会被拒绝，正在跑的命令会被取消。保留：已改文件和任务记录不动。", confirmLabel: "停止", destructive: true })) void act("stop");
               }}
             >
               <SquareIcon className="size-3 fill-current" />

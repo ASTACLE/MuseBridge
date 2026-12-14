@@ -12,6 +12,7 @@ import { ControlBar } from "@/components/task-controls";
 import { JumpToBottomButton } from "@/components/jump-button";
 import { ApprovalsPanel } from "@/components/approvals-panel";
 import { Button } from "@/components/ui/button";
+import { nearBottom, notifyTier, planExpandKey, returnSummary, scrollKey } from "@/lib/interaction";
 
 export { useNow } from "@/components/task-stream";
 
@@ -54,16 +55,38 @@ export function TaskCard({
   const [manual, setManual] = useState<string | null>(() => {
     try { return localStorage.getItem(`mb-plan-collapsed-${task.id}`); } catch { return null; }
   });
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(() => { try { return localStorage.getItem(planExpandKey(task.id)) === "1"; } catch { return false; } });
+  const [returnNote, setReturnNote] = useState("");
+  const hiddenCount = useRef<number | null>(null);
+  const scrollSavePending = useRef(false);
   const streamRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const [unseen, setUnseen] = useState(0);
   const [approvalCount, setApprovalCount] = useState(0);
+  const [approvalOverride, setApprovalOverride] = useState<boolean | null>(null);
+  const [approvalSlot, setApprovalSlot] = useState(0);
   /* Muse-form capsule (2026-12-14): resident full-width input
    * bar, centered chevron above collapses it. No three-dot fold. */
   const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
   const prevEventCount = useRef(events.length);
+  useEffect(() => { // 任务记忆：恢复滚动位置（贴底则仍贴底）
+    const el = streamRef.current; if (!el) return;
+    try { const v = sessionStorage.getItem(scrollKey(task.id));
+      if (v && v !== "bottom") { el.scrollTop = Number(v) || 0; stickRef.current = nearBottom(el.scrollHeight, el.scrollTop, el.clientHeight); setShowJump(!stickRef.current); }
+    } catch { /* ignore */ }
+  }, [task.id]);
+  useEffect(() => { // 回来摘要：离开期间新增计数
+    const onVis = () => {
+      if (document.hidden) hiddenCount.current = events.length;
+      else if (hiddenCount.current !== null) {
+        const added = events.length - hiddenCount.current; hiddenCount.current = null;
+        if (added > 0) { setReturnNote(returnSummary(added, task.status, approvalCount > 0 || task.status === "waiting")); setTimeout(() => setReturnNote(""), 30000); }
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [events.length, task.status, approvalCount]);
   useEffect(() => {
     const el = streamRef.current;
     const added = events.length - prevEventCount.current;
@@ -82,10 +105,9 @@ export function TaskCard({
   }, [lastEventKey, events.length, task.status, task.doing]);
   const onStreamScroll = () => {
     const el = streamRef.current; if (!el) return;
-    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-    stickRef.current = nearBottom;
-    setShowJump(!nearBottom);
-    if (nearBottom) setUnseen(0);
+    const nb = nearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
+    stickRef.current = nb; setShowJump(!nb); if (nb) setUnseen(0);
+    if (!scrollSavePending.current) { scrollSavePending.current = true; requestAnimationFrame(() => { scrollSavePending.current = false; try { sessionStorage.setItem(scrollKey(task.id), stickRef.current ? "bottom" : String(streamRef.current?.scrollTop ?? 0)); } catch { /* ignore */ } }); }
   };
   const jumpBottom = () => {
     const el = streamRef.current; if (!el) return;
@@ -101,8 +123,9 @@ export function TaskCard({
     }
     prevFinished.current = finished;
   }, [finished, task.id]);
-  const collapsed = manual !== null ? manual === "1" : finished;
+  const collapsed = approvalCount > 0 && approvalOverride === null ? true : approvalOverride !== null ? approvalOverride : manual !== null ? manual === "1" : finished; // 审批自动折叠，手动展开临时覆盖不写偏好
   const toggleCollapsed = () => {
+    if (approvalCount > 0) { setApprovalOverride(!collapsed); return; }
     const next = collapsed ? "0" : "1";
     setManual(next);
     try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, next); } catch { /* ignore */ }
@@ -127,7 +150,7 @@ export function TaskCard({
   return (
     <section className={cn("flex flex-col gap-3 px-1 pt-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
-        <div role="alert" className="shrink-0 rounded-xl bg-warn-bg/50 px-4 py-3 text-xs leading-relaxed text-warn-foreground">
+        <div role={notifyTier("waiting") === "card" ? "alert" : "status"} className="shrink-0 rounded-xl bg-warn-bg/50 px-4 py-3 text-xs leading-relaxed text-warn-foreground">
           <div className="font-semibold">
             {autoInSec !== null ? `等你确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
             <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
@@ -234,7 +257,7 @@ export function TaskCard({
               {shownIdx.map((i) => stepRow(task.plan[i], i))}
               {hidden > 0 && (
                 <li>
-                  <Button variant="ghost" size="sm" onClick={() => setShowDone(!showDone)} className="justify-start px-2 font-normal text-muted-foreground" aria-expanded={showDone}>
+                  <Button variant="ghost" size="sm" onClick={() => { const n = !showDone; setShowDone(n); try { localStorage.setItem(planExpandKey(task.id), n ? "1" : "0"); } catch { /* ignore */ } }} className="justify-start px-2 font-normal text-muted-foreground" aria-expanded={showDone}>
                     {showDone ? "收起计划" : `展开全部 ${task.plan.length} 步（还有 ${hidden} 步没显示）`}
                     <ChevronRightIcon className={cn("size-3.5 transition-transform", showDone && "rotate-90")} />
                   </Button>
@@ -246,6 +269,8 @@ export function TaskCard({
         </div>
       )}
 
+      {returnNote && <Button variant="ghost" size="sm" onClick={() => setReturnNote("")} className="shrink-0 justify-start rounded-full bg-muted px-3 text-xs font-normal text-muted-foreground" title="点掉">{returnNote}</Button>}
+      <span aria-live="polite" className="sr-only truncate">{`${projectName}：${task.status === "waiting" ? "等你确认" : finished ? "任务已结束" : approvalCount > 0 ? `有 ${approvalCount} 张待批准` : ""}`}</span>
       {task.warning && <p className="shrink-0 rounded-xl bg-warn-bg/40 px-4 py-3 text-xs leading-relaxed text-warn-foreground">{task.warning}</p>}
 
       {compact ? (
@@ -257,7 +282,7 @@ export function TaskCard({
         </p>
       ) : (
         <div className="relative min-h-0 flex-1">
-          <div ref={streamRef} onScroll={onStreamScroll}
+          <div ref={streamRef} data-mb-stream-scroll="" onScroll={onStreamScroll}
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-3 px-1 pt-2">
             {task.instruction && (
@@ -323,7 +348,7 @@ export function TaskCard({
               (jump pill + approval + capsule + gaps) + breathing
               room, asserted in geometry. Exactly-112 left the
               last line touching the buttons (user screenshot). */}
-          <div data-mb-stream-spacer="" className={approvalCount > 0 ? "h-[36rem]" : "h-40"} />
+          <div data-mb-stream-spacer="" className={approvalSlot > 0 ? "h-[36rem]" : "h-40"} />
           </div>
           {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
               sticky float inside the stream it rode on top of
@@ -346,8 +371,9 @@ export function TaskCard({
                 <JumpToBottomButton unseen={unseen} onClick={jumpBottom} />
               </div>
             )}
-            <ApprovalsPanel taskId={task.id} onCountChange={setApprovalCount} />
-            <ControlBar task={task} />
+                        <ApprovalsPanel taskId={task.id} onCountChange={setApprovalSlot} onApprovalCountChange={setApprovalCount} />
+            {!finished && <p className={cn("pointer-events-none truncate px-2 text-xs", silence === "normal" ? "text-muted-foreground" : "text-warn-foreground")} title={task.doing || lastAction}>正在：{task.doing || lastAction} · 已处理 {elapsedWord}{silence !== "normal" ? ` · 已静默 ${silentWord(silentSec)}` : ""}</p>}
+            <ControlBar task={task} onSent={jumpBottom} />
           </div>
         </div>
       )}

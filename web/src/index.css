@@ -577,3 +577,6 @@
  * pushed offscreen (desktop min width is 420; phone browsers
  * have no window controls at all). */
 @media (max-width:400px){.mb-window-btn{display:none}}
+
+/* 长流锚定：overflow-anchor 保持展开明细时视口锚定（不用 content-visibility，估高会毁滚动记忆） */
+[data-mb-stream-scroll]{overflow-anchor:auto}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +6,7 @@ import { getJson, postJson, type OkResponse } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, StaleBanner } from "@/components/async-state";
 import { toast } from "@/lib/toast";
+import { sameKindCount } from "@/lib/interaction";
 
 /* Approvals panel, Muse approval-card form + position
  * (2026-12-14, user: 批准卡不应该在顶部，完全学 Muse 显示在
@@ -89,10 +90,12 @@ function expiryText(expiresAt: string): string {
 export function ApprovalsPanel({
   taskId,
   onCountChange,
+  onApprovalCountChange,
 }: {
   /** Only this task's approvals (plus task-less ones) show here. */
   taskId?: string;
   onCountChange?: (n: number) => void;
+  onApprovalCountChange?: (n: number) => void;
 } = {}) {
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [moreOpen, setMoreOpen] = useState<Record<string, boolean>>({});
@@ -121,8 +124,19 @@ export function ApprovalsPanel({
     : status === "error" || status === "stale" ? 1 : 0;
   useEffect(() => {
     onCountChange?.(slotCount);
-  }, [slotCount, onCountChange]);
+    onApprovalCountChange?.(mine.length);
+  }, [slotCount, mine.length, onCountChange, onApprovalCountChange]);
 
+  const cardRef = useRef<HTMLDivElement>(null);
+  const prevFocus = useRef<Element | null>(null);
+  const headId = mine[0]?.id;
+  useEffect(() => { // 审批焦点：用户不在输入中才移焦，防打字被打断
+    if (!headId) return;
+    const ae = document.activeElement;
+    const typing = ae instanceof HTMLInputElement || ae instanceof HTMLTextAreaElement;
+    if (!typing) { if (!prevFocus.current) prevFocus.current = ae; cardRef.current?.focus({ preventScroll: true }); }
+    return () => { if (prevFocus.current instanceof HTMLElement && document.contains(prevFocus.current)) prevFocus.current.focus({ preventScroll: true }); prevFocus.current = null; };
+  }, [headId]);
   const decide = async (a: Approval, approve: boolean, grantScope = "") => {
     try {
       await postJson<OkResponse>(`/local/v1/approvals/${a.id}/${approve ? "approve" : "reject"}`, {
@@ -186,7 +200,7 @@ export function ApprovalsPanel({
         />
       )}
     <div
-      data-mb-approval-card=""
+      data-mb-approval-card="" ref={cardRef} tabIndex={-1}
       role="alertdialog"
       aria-label={approvalTitle(a)}
       className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl bg-card p-5 shadow-panel"
@@ -207,7 +221,7 @@ export function ApprovalsPanel({
           {a.full_text}
         </pre>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          {mine.length > 1 && `1/${mine.length} · 排队 ${mine.length - 1}。`}
+          {mine.length > 1 && `1/${mine.length} · 排队 ${mine.length - 1}${sameKindCount(mine, a) > 1 ? `（同类 ${sameKindCount(mine, a)} 张，更多选项授权只覆盖后续同类，排队卡仍逐张批）` : ""}。`}
           {LEVEL_LABEL[a.decision.level] ?? a.decision.level}动作
           {a.decision.reasons.length > 0 && `，${a.decision.reasons.join("；")}`}，
           {a.decision.reversible ? "能撤销" : "不能撤销"}，{expiryText(a.expires_at)}；
