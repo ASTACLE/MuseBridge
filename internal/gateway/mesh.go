@@ -290,9 +290,9 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		return
 	}
 	q := r.URL.Query()
-	to, err := s.tokens.Get(q.Get("to"))
-	if err != nil {
-		writeAPIError(w, http.StatusNotFound, "target account not found")
+	to, status, msg := s.resolveMeshTarget(q.Get("to"))
+	if msg != "" {
+		writeAPIError(w, status, msg)
 		return
 	}
 	name := filepath.Base(strings.TrimSpace(q.Get("name")))
@@ -300,9 +300,17 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 		writeAPIError(w, http.StatusBadRequest, "bad file name")
 		return
 	}
+	// A disabled target resolved by account_id gets the honest
+	// reason, not the switch-off wording: the fix differs (re-enable
+	// the account vs flip a mesh switch).
+	if to.Status != token.StatusActive {
+		s.auditLog(tok.ID, audit.OpMeshFile, "upload -> "+to.Name, "refused: target account disabled")
+		writeAPIError(w, http.StatusForbidden, "目标账号已停用（target account is disabled），不能接收文件；请先在 MB 账号页启用该账号")
+		return
+	}
 	// Permission precheck BEFORE spooling a single byte: a
 	// switched-off node must not be able to fill the disk.
-	if !tok.Mesh.FileTransfer || !to.Mesh.FileTransfer || to.Status != token.StatusActive || tok.ID == to.ID {
+	if !tok.Mesh.FileTransfer || !to.Mesh.FileTransfer || tok.ID == to.ID {
 		s.auditLog(tok.ID, audit.OpMeshFile, "upload -> "+to.Name, "refused: file transfer switch off or self")
 		writeAPIError(w, http.StatusForbidden, "file transfer switch is off for sender or receiver")
 		return
@@ -552,6 +560,215 @@ func (s *Server) meshDownloadHandler(w http.ResponseWriter, r *http.Request, tok
 	}
 }
 
+// resolveMeshTarget turns the caller-supplied target into an
+// account. Nodes address peers by the names humans use, so all
+// three spellings resolve: exact account_id first (the canonical,
+// unambiguous form; a disabled account still resolves by id so the
+// caller gets the honest "disabled" refusal downstream), then
+// account name and node-reported name (nodeStatusHandler's name
+// field, kept in the node registry) among active accounts. A name
+// matching several distinct accounts is never guessed: 409 lists
+// the candidates （账号名/节点名 + id suffix) so the caller can
+// retry with the account_id from GET /api/v1/mesh/peers. No match
+// is a 404 listing the available active target names (account and
+// node spellings). Error text never carries hashes or secrets.
+func (s *Server) resolveMeshTarget(to string) (*token.Token, int, string) {
+	to = strings.TrimSpace(to)
+	list, err := s.tokens.List()
+	if err != nil {
+		return nil, http.StatusInternalServerError, "读取账号名单失败：" + err.Error()
+	}
+	byID := make(map[string]token.Public, len(list))
+	for _, p := range list {
+		byID[p.ID] = p
+	}
+	if p, ok := byID[to]; ok && to != "" {
+		tok, err := s.tokens.Get(p.ID)
+		if err != nil {
+			return nil, http.StatusInternalServerError, "读取目标账号失败：" + err.Error()
+		}
+		return tok, http.StatusOK, ""
+	}
+	// Node names as reported to nodeStatusHandler (registry Name);
+	// snapshot once so matching, the 404 available list and the 409
+	// candidate labels all see the same names.
+	s.ensureNodes()
+	s.nodes.mu.Lock()
+	nodeNames := make(map[string]string, len(s.nodes.nodes))
+	for id, n := range s.nodes.nodes {
+		nodeNames[id] = n.Name
+	}
+	s.nodes.mu.Unlock()
+
+	matched := map[string]token.Public{}
+	for _, p := range list {
+		if p.Status != token.StatusActive {
+			continue
+		}
+		if to != "" && (p.Name == to || nodeNames[p.ID] == to) {
+			matched[p.ID] = p
+		}
+	}
+	switch len(matched) {
+	case 1:
+		for id := range matched {
+			tok, err := s.tokens.Get(id)
+			if err != nil {
+				return nil, http.StatusInternalServerError, "读取目标账号失败：" + err.Error()
+			}
+			return tok, http.StatusOK, ""
+		}
+	case 0:
+		return nil, http.StatusNotFound, meshTargetNotFoundMsg(to, list, nodeNames)
+	default:
+		cands := make([]token.Public, 0, len(matched))
+		for _, p := range matched {
+			cands = append(cands, p)
+		}
+		sort.Slice(cands, func(i, k int) bool {
+			if cands[i].Name != cands[k].Name {
+				return cands[i].Name < cands[k].Name
+			}
+			return cands[i].ID < cands[k].ID
+		})
+		parts := make([]string, 0, len(cands))
+		for _, p := range cands {
+			parts = append(parts, meshCandidateLabel(p, nodeNames[p.ID]))
+		}
+		return nil, http.StatusConflict, fmt.Sprintf(
+			"目标「%s」对应多个账号，不能猜你要发给谁：%s。请改用 account_id（GET /api/v1/mesh/peers 可查每个账号的 account_id）",
+			to, strings.Join(parts, "、"))
+	}
+	return nil, http.StatusInternalServerError, "目标解析失败"
+}
+
+func meshIDSuffix(id string) string {
+	if len(id) > 6 {
+		return id[len(id)-6:]
+	}
+	return id
+}
+
+// meshCandidateLabel labels one 409 candidate with both spellings
+// when they differ, so the caller can tell whether the collision
+// is on the account name, the node name, or one of each.
+func meshCandidateLabel(p token.Public, nodeName string) string {
+	if nodeName != "" && nodeName != p.Name {
+		return "账号名 " + p.Name + " / 节点名 " + nodeName + "（…" + meshIDSuffix(p.ID) + "）"
+	}
+	return "账号名 " + p.Name + "（…" + meshIDSuffix(p.ID) + "）"
+}
+
+// meshTargetNotFoundMsg names the available (active) targets so a
+// node that guessed a name can correct itself without a round trip
+// to the user. Both spellings are listed — account name, plus the
+// node-reported name when it differs — since both resolve. A
+// spelling shared by several accounts carries an id suffix,
+// mirroring the 409 candidate format.
+func meshTargetNotFoundMsg(to string, list []token.Public, nodeNames map[string]string) string {
+	spellings := func(p token.Public) []string {
+		out := []string{p.Name}
+		if nn := nodeNames[p.ID]; nn != "" && nn != p.Name {
+			out = append(out, nn)
+		}
+		return out
+	}
+	counts := map[string]int{}
+	for _, p := range list {
+		if p.Status == token.StatusActive {
+			for _, name := range spellings(p) {
+				counts[name]++
+			}
+		}
+	}
+	names := []string{}
+	for _, p := range list {
+		if p.Status != token.StatusActive {
+			continue
+		}
+		for _, name := range spellings(p) {
+			if counts[name] > 1 {
+				name += "（…" + meshIDSuffix(p.ID) + "）"
+			}
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	if len(names) == 0 {
+		return fmt.Sprintf("找不到目标「%s」，现在没有可用的活跃账号", to)
+	}
+	return fmt.Sprintf("找不到目标「%s」。可用目标：%s（也可以用 GET /api/v1/mesh/peers 查 account_id 再发）",
+		to, strings.Join(names, "、"))
+}
+
+// meshPeer is one row of GET /api/v1/mesh/peers: every account
+// merged with its node registry status. No hash, no secret — only
+// what a node needs to pick a target and address it unambiguously.
+type meshPeer struct {
+	AccountID string `json:"account_id"`
+	Name      string `json:"name"`
+	NodeName  string `json:"node_name,omitempty"`
+	Status    string `json:"status"`
+	Online    bool   `json:"online"`
+	VirtualIP string `json:"virtual_ip,omitempty"`
+	NetworkUp bool   `json:"network_up"`
+	Version   string `json:"version,omitempty"`
+	Self      bool   `json:"self"`
+}
+
+// meshPeersHandler lists the mesh directory for an authenticated
+// node: account_id/name/online/virtual_ip/network_up/version per
+// account, self marked. Accounts whose node tool never reported
+// appear offline with no node fields — honest absence. A stale
+// report never claims network_up.
+func (s *Server) meshPeersHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	now := time.Now()
+	s.ensureNodes()
+	s.nodes.mu.Lock()
+	reported := make(map[string]nodeStatus, len(s.nodes.nodes))
+	for id, n := range s.nodes.nodes {
+		reported[id] = *n
+	}
+	s.nodes.mu.Unlock()
+
+	list, err := s.tokens.List()
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	peers := make([]meshPeer, 0, len(list))
+	for _, p := range list {
+		peer := meshPeer{
+			AccountID: p.ID, Name: p.Name, Status: p.Status,
+			VirtualIP: p.VirtualIP, Self: p.ID == tok.ID,
+		}
+		if n, ok := reported[p.ID]; ok {
+			// Node-reported name (account name when the node
+			// reported none) — the spelling resolveMeshTarget
+			// accepts alongside the account name.
+			peer.NodeName = n.Name
+			peer.Online = now.Sub(n.LastSeen) <= nodeStaleAfter
+			peer.NetworkUp = peer.Online && n.NetworkUp
+			peer.Version = n.Version
+			if n.VirtualIP != "" {
+				peer.VirtualIP = n.VirtualIP
+			}
+		}
+		peers = append(peers, peer)
+	}
+	sort.Slice(peers, func(i, k int) bool {
+		if peers[i].Name != peers[k].Name {
+			return peers[i].Name < peers[k].Name
+		}
+		return peers[i].AccountID < peers[k].AccountID
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"peers": peers})
+}
+
 type meshSubmitReq struct {
 	To      string `json:"to"`
 	Kind    string `json:"kind"`
@@ -564,9 +781,9 @@ type meshSubmitReq struct {
 }
 
 func (s *Server) meshSubmit(from *token.Token, req meshSubmitReq) (*meshJob, int, string) {
-	to, err := s.tokens.Get(req.To)
-	if err != nil {
-		return nil, http.StatusNotFound, "target account not found"
+	to, status, msg := s.resolveMeshTarget(req.To)
+	if msg != "" {
+		return nil, status, msg
 	}
 	if len(req.Command) > 4096 || len(req.Body) > 65536 || len(req.Content) > 1<<20 || len(req.Path) > 1024 {
 		return nil, http.StatusBadRequest, "mesh job field too large"

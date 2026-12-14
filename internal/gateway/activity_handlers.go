@@ -130,6 +130,13 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	if strings.TrimSpace(req.Doing) == "" {
 		req.Doing = req.Narrative
 	}
+	// A starting report without project/title (node tools report
+	// doing first) must not land on the task page as 未命名: fall
+	// back to 账号名：doing. Validation above already ran, so this
+	// only names the task — it never relaxes the v2 gate.
+	if strings.TrimSpace(req.Project) == "" && req.TaskID == "" {
+		req.Project = fallbackTaskName(tok.Name, req.Doing)
+	}
 	rep := s.act.SetReport(activity.Report{
 		TokenID: tok.ID, Project: req.Project, Progress: req.Progress,
 		Doing: req.Doing, Purpose: req.Purpose,
@@ -240,6 +247,24 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	}
 	s.auditLog(tok.ID, audit.OpReport, req.Project+" "+req.Doing, "ok")
 	writeJSON(w, http.StatusOK, out)
+}
+
+// fallbackTaskName names a task whose report carried no
+// project/title: 账号名：doing (doing trimmed to a readable
+// length), or 账号名的任务 when even doing is empty.
+func fallbackTaskName(accountName, doing string) string {
+	name := strings.TrimSpace(accountName)
+	if name == "" {
+		name = "未命名账号"
+	}
+	doing = strings.TrimSpace(doing)
+	if doing == "" {
+		return name + "的任务"
+	}
+	if r := []rune(doing); len(r) > 40 {
+		doing = string(r[:40]) + "…"
+	}
+	return name + "：" + doing
 }
 
 // localActivityHandler answers GET /local/v1/activity: reports,

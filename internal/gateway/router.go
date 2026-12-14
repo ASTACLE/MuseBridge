@@ -31,6 +31,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/heartbeat", s.requireAuth(s.heartbeatHandler))
 	mux.HandleFunc("/api/v1/node/status", s.requireAuth(s.nodeStatusHandler))
 	mux.HandleFunc("/local/v1/nodes", s.localNodesHandler)
+	mux.HandleFunc("/api/v1/mesh/peers", s.requireAuth(s.meshPeersHandler))
 	mux.HandleFunc("/api/v1/mesh/send-file", s.requireAuth(s.meshSendFileHandler))
 	mux.HandleFunc("/api/v1/mesh/files/{id}", s.requireAuth(s.meshDownloadHandler))
 	mux.HandleFunc("/api/v1/mesh/submit", s.requireAuth(s.meshNodeSubmitHandler))

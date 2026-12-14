@@ -3,8 +3,10 @@ package gateway
 import (
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
@@ -56,6 +58,12 @@ func (s *Server) nodeStatusHandler(w http.ResponseWriter, r *http.Request, tok *
 		return
 	}
 	var req struct {
+		// Name is the node tool's own name (e.g. node-b), which may
+		// differ from the MB account name. It is what peers address
+		// this node by (resolveMeshTarget, mesh peers node_name), so
+		// it must come from the node's report — hard-coding the
+		// account name here made node-name addressing dead code.
+		Name       string    `json:"name"`
 		Version    string    `json:"version"`
 		VirtualIP  string    `json:"virtual_ip"`
 		NetworkUp  bool      `json:"network_up"`
@@ -67,15 +75,22 @@ func (s *Server) nodeStatusHandler(w http.ResponseWriter, r *http.Request, tok *
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if req.Changes < 0 || len(req.Version) > 64 || len(req.VirtualIP) > 64 ||
+	name := strings.TrimSpace(req.Name)
+	if req.Changes < 0 || utf8.RuneCountInString(name) > 64 ||
+		len(req.Version) > 64 || len(req.VirtualIP) > 64 ||
 		len(req.WatchDir) > 512 || len(req.TaskID) > 128 {
 		writeAPIError(w, http.StatusBadRequest, "node status fields out of range")
 		return
 	}
+	if name == "" {
+		// Older node tools report no name: fall back to the account
+		// name so the registry entry is never nameless.
+		name = tok.Name
+	}
 	s.ensureNodes()
 	s.nodes.mu.Lock()
 	s.nodes.nodes[tok.ID] = &nodeStatus{
-		TokenID: tok.ID, Name: tok.Name, Version: req.Version,
+		TokenID: tok.ID, Name: name, Version: req.Version,
 		VirtualIP: req.VirtualIP, NetworkUp: req.NetworkUp,
 		WatchDir: req.WatchDir, TaskID: req.TaskID,
 		LastChange: req.LastChange, Changes: req.Changes,
@@ -117,6 +132,7 @@ func (s *Server) localNodesHandler(w http.ResponseWriter, r *http.Request) {
 			"network_enabled": tok.NetworkEnabled, "online": false, "mesh": tok.Mesh,
 		}
 		if n, ok := reported[tok.ID]; ok {
+			entry["node_name"] = n.Name
 			entry["online"] = n.Online
 			entry["version"] = n.Version
 			entry["virtual_ip"] = n.VirtualIP

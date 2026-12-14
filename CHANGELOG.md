@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.4.96
+
+- 修文件互传/派任务按名字找不到人：send-file 与 mesh/submit
+  此前只按 account_id 查目标，节点传名字（muse-vm/主号/
+  htch-runtime）全部 404。目标解析统一为 account_id、账号名、
+  节点注册名三种都认；重名对应多个账号时回 409 列候选
+  （名+id 后缀）不猜；找不到回 404 人话并列可用目标名。
+- 新增节点名单接口 `GET /api/v1/mesh/peers`（需认证）：
+  每账号 account_id/name/node_name/status/online/virtual_ip/
+  network_up/version，标记 self，不含 hash/密钥。
+- 报计划没带 project 时任务名兜底为「账号名：doing」，
+  任务页不再显示未命名（v2 校验不放松）。
+- 目标解析与 peers 说明见 `docs/mesh-targets.md`。
+- 复验返工（节点名此前是死代码）：节点状态上报
+  `POST /api/v1/node/status` 新增 `name` 字段（去空白、
+  ≤64 字，空则回退账号名），注册表存节点上报名，peers 的
+  `node_name` 与按节点名解析才真能对上；404 可用名单同时
+  列与账号名不同的节点名，409 候选标注账号名/节点名；
+  send-file 发给停用账号（按 id）明说账号已停用，与开关
+  关闭文案区分。回归测试改经真 nodeStatusHandler 上报
+  node-b 后按名 send-file/submit，不再手工塞注册表假绿。
+
 ## v0.4.95
 
 - 远程文件夹错误人话化：节点英文错误（如 share_dir not
