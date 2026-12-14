@@ -225,7 +225,15 @@ func (s *Server) reportHandler(w http.ResponseWriter, r *http.Request, tok *toke
 	}
 	if strings.TrimSpace(req.Instruction) != "" {
 		if tid, _ := out["task_id"].(string); tid != "" {
-			s.act.SetTaskInstruction(tid, strings.TrimSpace(req.Instruction))
+			inst := strings.TrimSpace(req.Instruction)
+			s.act.SetTaskInstruction(tid, inst)
+			// Follow-up instruction in the same task: bubble it
+			// into the stream (plan revision rides req.Plan,
+			// mergePlan keeps done ticks).
+			if req.TaskID != "" && s.act.AppendFollowUpInstruction(tid, inst) {
+				s.act.Record(activity.Event{TokenID: tok.ID, TaskID: tid, Tool: "directive", Target: inst, Status: "ok", Category: "directive", Source: "user"})
+				out["follow_up_bubbled"] = true
+			}
 		}
 	}
 	if req.upgradeHint != "" {

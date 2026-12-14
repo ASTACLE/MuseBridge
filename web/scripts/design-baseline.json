@@ -116,8 +116,8 @@
    "reason": "stream group/changes expand rows"
   },
   "components/task-controls.tsx": {
-   "count": 4,
-   "reason": "pill menu items, switch row, pill controls"
+   "count": 8,
+   "reason": "Muse-form capsule icon buttons (chevron/send/stop/pause/auto/workspace) need bare round shapes Button variants do not carry"
   },
   "components/ui/list-row.tsx": {
    "count": 2,

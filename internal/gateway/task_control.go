@@ -29,10 +29,17 @@ func (s *Server) localTaskControlHandler(w http.ResponseWriter, r *http.Request)
 	var task activity.Task
 	var ok bool
 	switch req.Action {
-	case "directive":
+	case "directive", "directive-immediate":
 		task, ok = s.act.AddDirective(id, req.Text)
 		if ok {
 			s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: strings.TrimSpace(req.Text), Status: "ok", Category: "directive", Source: "user"})
+			if req.Action == "directive-immediate" {
+				// Long-press send: interrupt now instead of queueing
+				// for the next report/tool call.
+				if n := s.cancelTaskJobs(id); n > 0 {
+					s.act.Record(activity.Event{TokenID: task.TokenID, TaskID: id, Tool: "directive", Target: "立即纠偏：正在跑的命令已取消", Status: "ok", Category: "directive", Source: "system"})
+				}
+			}
 		}
 	case "approve-waiting":
 		task, ok = s.act.ApproveWaiting(id)

@@ -275,7 +275,7 @@ export async function retryCheckpoint(id: string): Promise<{ ok: boolean; note?:
 
 export async function controlTask(
   id: string,
-  action: "directive" | "pause" | "resume" | "stop" | "approve-waiting",
+  action: "directive" | "directive-immediate" | "pause" | "resume" | "stop" | "approve-waiting",
   text = "",
 ): Promise<void> {
   await localJson(`/local/v1/tasks/${id}/control`, {

@@ -372,6 +372,28 @@ func (s *Store) SetTaskInstruction(id, text string) {
 	}
 }
 
+// AppendFollowUpInstruction records a later user instruction in
+// the same task (2026-12-14): returns true when it is new and
+// should enter the stream as a user bubble. The original
+// instruction and exact repeats are not re-bubbled.
+func (s *Store) AppendFollowUpInstruction(id, text string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t, ok := s.tasks[id]
+	if !ok || text == "" || text == t.Instruction {
+		return false
+	}
+	for _, f := range t.FollowUps {
+		if f == text {
+			return false
+		}
+	}
+	t.FollowUps = append(t.FollowUps, text)
+	s.bumpLocked()
+	s.persistLocked()
+	return true
+}
+
 // ValidateTask is ValidateTaskCoded without the reason code.
 func (s *Store) ValidateTask(id, tokenID string) (Task, string) {
 	t, why, _, _ := s.ValidateTaskCoded(id, tokenID)

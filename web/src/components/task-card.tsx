@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDownIcon, CheckIcon, ChevronDownIcon,
   ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon } from "lucide-react";
 import type { ActivityEvent, TaskInfo } from "@/lib/api";
@@ -49,88 +49,8 @@ export function TaskCard({
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const [unseen, setUnseen] = useState(0);
-  /* Floating control pill: resident (2026-12-13 Xiaowen: no
-   * scroll-down-to-reveal). The three-dot anchor is pinned to
-   * the panel bottom-right corner (12px margins); on narrow
-   * screens it folds to that 44px round button, tapping grows
-   * the capsule leftward from the anchor (right edge fixed,
-   * never centered — centering floated the folded dot
-   * right-of-center and was rejected on device). The three
-   * dots never move between states; interacting anywhere else
-   * folds it back. Wide screens always show the full pill. */
-  const [isNarrow, setIsNarrow] = useState(
-    () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches,
-  );
-  const [pillOpen, setPillOpen] = useState(false);
-  const pillAreaRef = useRef<HTMLDivElement>(null);
-  const [areaW, setAreaW] = useState(0);
-  useLayoutEffect(() => {
-    const el = pillAreaRef.current;
-    if (!el) return;
-    const measure = () => setAreaW(el.clientWidth);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [compact]);
-  const pillCollapsed = isNarrow && !pillOpen;
-  useEffect(() => {
-    if (!isNarrow || !pillOpen) return;
-    // Collapse timing (2026-12-13 batch 2): the old pointerdown
-    // listener folded the pill the instant a finger landed
-    // anywhere else, including the start of a scroll gesture.
-    // Now: finger-down alone never folds; a tap elsewhere folds
-    // on release (pointerup with little travel); a scroll
-    // gesture folds once travel confirms it is a scroll, not a
-    // tap. Scrolling never re-expands the pill.
-    let start: { x: number; y: number } | null = null;
-    const isOutside = (e: PointerEvent) => {
-      const t = e.target as HTMLElement;
-      // 确认框（停止等）打开时点框内按钮不收胶囊，免得框还没答胶囊先没了
-      if (t.closest('[role="dialog"],[role="alertdialog"]')) return false;
-      // 菜单遮罩虽在胶囊容器里，点它就是点别处：关菜单的同时一次收起，
-      // 不用点两次
-      return Boolean(t.closest("[data-mb-pill-menu-overlay]") ||
-        !t.closest("[data-mb-pill-shell],[data-mb-pill-anchor],[data-mb-pill-menu]"));
-    };
-    const onDown = (e: PointerEvent) => {
-      start = isOutside(e) ? { x: e.clientX, y: e.clientY } : null;
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!start) return;
-      if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 10) {
-        start = null;
-        setPillOpen(false); // scroll gesture confirmed
-      }
-    };
-    const onUp = (e: PointerEvent) => {
-      if (!start) return;
-      const travel = Math.hypot(e.clientX - start.x, e.clientY - start.y);
-      start = null;
-      if (travel < 10) setPillOpen(false); // tap elsewhere, on release
-    };
-    const onWheel = (e: WheelEvent) => {
-      if (!(e.target as HTMLElement).closest("[data-mb-control-pill]")) setPillOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    document.addEventListener("pointermove", onMove);
-    document.addEventListener("pointerup", onUp);
-    document.addEventListener("pointercancel", onUp);
-    document.addEventListener("wheel", onWheel, { passive: true });
-    return () => {
-      document.removeEventListener("pointerdown", onDown);
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerup", onUp);
-      document.removeEventListener("pointercancel", onUp);
-      document.removeEventListener("wheel", onWheel);
-    };
-  }, [isNarrow, pillOpen]);
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 767px)");
-    const onChange = () => { setIsNarrow(mq.matches); setPillOpen(false); };
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  /* Muse-form capsule (2026-12-14): resident full-width input
+   * bar, centered chevron above collapses it. No three-dot fold. */
   const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
   const prevEventCount = useRef(events.length);
   useEffect(() => {
@@ -328,7 +248,7 @@ export function TaskCard({
           )}
         </p>
       ) : (
-        <div ref={pillAreaRef} className="relative min-h-0 flex-1">
+        <div className="relative min-h-0 flex-1">
           <div ref={streamRef} onScroll={onStreamScroll}
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-3 px-1">
@@ -389,7 +309,7 @@ export function TaskCard({
               (68px bottom + 44px button = 112) + 16px breathing
               room, asserted in geometry. Exactly-112 left the
               last line touching the buttons (user screenshot). */}
-          <div data-mb-stream-spacer="" className="h-32" />
+          <div data-mb-stream-spacer="" className="h-40" />
           </div>
           {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
               sticky float inside the stream it rode on top of
@@ -400,17 +320,17 @@ export function TaskCard({
             <Button type="button" variant="ghost" data-mb-jump-bottom="" onClick={jumpBottom}
               aria-label={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
               title={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
-              className={`${FLOAT_ROUND_BTN} absolute right-3 bottom-17 z-20 p-0`}>
+              className={`${FLOAT_ROUND_BTN} absolute right-3 bottom-24 z-20 p-0`}>
               <ArrowDownIcon className="size-5" />
               {unseen > 0 && <span data-mb-jump-dot="" className="absolute top-0 right-0 size-2.5 rounded-full bg-ok ring-2 ring-card" />}
             </Button>
           )}
           {finished ? null : (
             <div
-              data-mb-control-pill={pillCollapsed ? "round" : "visible"}
-              className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 h-11"
+              data-mb-control-pill="visible"
+              className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 px-1"
             >
-              <ControlBar task={task} collapsed={pillCollapsed} areaW={areaW} onExpand={() => setPillOpen(true)} />
+              <ControlBar task={task} />
             </div>
           )}
         </div>

@@ -441,158 +441,86 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
   if (!banner) { failures++; console.log("geometry FAIL stall-banner: 已向 Muse 反馈 2 次 not shown"); }
   else console.log("geometry OK stall-banner (已向 Muse 反馈 2 次)");
 }
-// ---------- floating control pill resident / round ----------
-// Wide: full pill resident. Narrow: shrinks to a 44px round
-// button at the bottom right (same size as jump-to-bottom);
-// tapping expands the full pill, collapse returns.
+// ---------- Muse-form capsule (2026-12-14 final) ----------
+// Full-width input bar: clock left, correction input middle,
+// stop/pause/auto/workspace right; centered chevron above
+// collapses. Typing swaps right side to send only.
 await page("Page.navigate", { url: `${origin}/?v=pill#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
-const pillState = () => evalJson(`(() => {
+const capsuleState = () => evalJson(`(() => {
+  const bar = document.querySelector("[data-mb-capsule-bar]");
+  const toggle = document.querySelector("[data-mb-capsule-toggle]");
   const pill = document.querySelector("[data-mb-control-pill]");
-  if (!pill) return null;
-  const shell = pill.querySelector("[data-mb-pill-shell]");
-  const row = pill.querySelector("[data-mb-pill-row]");
-  const anchor = pill.querySelector("[data-mb-pill-anchor]");
-  const parent = pill.parentElement.getBoundingClientRect();
-  const tab = document.querySelector("#mb-task-tabs > div");
-  const tabRect = tab ? tab.getBoundingClientRect() : null;
-  const sr = shell.getBoundingClientRect(), ar = anchor.getBoundingClientRect();
-  const rr = row.getBoundingClientRect();
-  const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); };
-    return Math.round(Math.min(r.width + ex(ps.left) + ex(ps.right), r.height + ex(ps.top) + ex(ps.bottom))); };
-  const byLabel = (label) => pill.querySelector('[aria-label="' + label + '"]');
-  const stop = byLabel("停止");
+  if (!pill || !toggle) return null;
+  const pr = pill.parentElement.getBoundingClientRect();
+  const tr = toggle.getBoundingClientRect();
+  const byLabel = (l) => pill.querySelector('[aria-label="' + l + '"]');
   return {
-    state: pill.getAttribute("data-mb-control-pill"),
-    shellCenter: Math.round(sr.left + sr.width / 2),
-    parentCenter: Math.round(parent.left + parent.width / 2),
-    parentRight: Math.round(parent.right), parentBottom: Math.round(parent.bottom),
-    shellLeft: Math.round(sr.left), shellRight: Math.round(sr.right),
-    shellWidth: Math.round(sr.width), shellH: Math.round(sr.height),
-    shellBottom: Math.round(sr.bottom), rowBottom: Math.round(rr.bottom),
-    rowH: Math.round(rr.height),
-    anchorCenterX: Math.round(ar.left + ar.width / 2),
-    anchorCenterY: Math.round(ar.top + ar.height / 2),
-    anchorBottom: Math.round(ar.bottom), anchorW: Math.round(ar.width), anchorH: Math.round(ar.height),
-    anchorHit: hit(anchor), pauseHit: hit(byLabel("暂停")), stopHit: hit(stop),
-    stopBg: stop ? getComputedStyle(stop).backgroundColor : "",
+    bar: !!bar,
+    barW: bar ? Math.round(bar.getBoundingClientRect().width) : 0,
+    parentW: Math.round(pr.width),
+    toggleCentered: Math.abs((tr.left + tr.width / 2) - (pr.left + pr.width / 2)) <= 2,
+    toggleAboveBar: bar ? tr.bottom <= bar.getBoundingClientRect().top + 1 : false,
+    hasInput: !!byLabel("纠偏输入"),
+    hasStop: !!byLabel("停止"), hasPause: !!byLabel("暂停"),
+    hasAuto: !!byLabel("自动审批和工作区"), hasWs: !!byLabel("工作区"),
+    hasSend: !!pill.querySelector('[aria-label^="发送纠偏"]'),
+    stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
     primaryBg: (() => { const d = document.createElement("div"); d.style.background = "var(--primary)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
-    shadow: getComputedStyle(shell).filter,
-    radius: getComputedStyle(row).borderTopLeftRadius,
-    bg: getComputedStyle(row).backgroundColor,
-    tabHeight: tabRect ? Math.round(tabRect.height) : 0,
-    tabRadius: tab ? getComputedStyle(tab).borderTopLeftRadius : "",
-    tabBg: tab ? getComputedStyle(tab).backgroundColor : "",
-    transition: getComputedStyle(shell).transitionProperty,
-    text: pill.textContent.trim().slice(0, 24),
   };
 })()`);
-const pill0 = await pillState();
-await shot("tasks-narrow-pill-round.png");
-await evalJson(`(() => { document.querySelector("[data-mb-pill-anchor]")?.click(); })()`);
-await new Promise((r) => setTimeout(r, 500));
-// Make the stream scrollable, then scroll down -> pill out.
-await evalJson(`(() => {
-  const pill = document.querySelector("[data-mb-control-pill]");
-  const stream = pill.parentElement.querySelector(":scope > div");
-  const filler = document.createElement("div");
-  filler.style.height = "1600px"; filler.id = "mb-pill-filler";
-  stream.prepend(filler);
-  stream.scrollTop = 0;
-  return stream.scrollHeight;
-})()`);
-await new Promise((r) => setTimeout(r, 1300));
-const scrollDebug = await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); const before = { top: s.scrollTop, h: s.scrollHeight, ch: s.clientHeight, cls: s.className }; s.scrollTop = 500; return { before, after: s.scrollTop }; })()`);
-await new Promise((r) => setTimeout(r, 600));
-const pill1 = { ...(await pillState()), scrollDebug };
-await shot("tasks-narrow-pill-visible.png");
-// Scroll up to browse -> pill stays resident.
-await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 100; })()`);
-await new Promise((r) => setTimeout(r, 600));
-const pill2 = await pillState();
-// Scroll down again, then click elsewhere -> folds to round.
-await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.scrollTop = 600; })()`);
-await new Promise((r) => setTimeout(r, 600));
-const pill3 = await pillState();
-await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 300 })); })()`);
+const cap0 = await capsuleState();
+await shot("tasks-narrow-capsule.png");
+// Typing swaps to send only.
+await evalJson(`(() => { const i = document.querySelector('[aria-label="纠偏输入"]'); const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set; s.call(i, "先停一下"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+await new Promise((r) => setTimeout(r, 400));
+const capTyping = await capsuleState();
+await shot("tasks-narrow-capsule-typing.png");
+// Clear, then collapse via chevron and re-expand.
+await evalJson(`(() => { const i = document.querySelector('[aria-label="纠偏输入"]'); const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set; s.call(i, ""); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 await new Promise((r) => setTimeout(r, 300));
-const pillDown = await pillState();
-await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div"); s.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 100, clientY: 300 })); })()`);
-await new Promise((r) => setTimeout(r, 600));
-const pill4 = await pillState();
-// Re-expand, then a scroll gesture (down + travel) folds it.
-await evalJson(`(() => { document.querySelector("[data-mb-pill-anchor]")?.click(); })()`);
-await new Promise((r) => setTimeout(r, 500));
-await evalJson(`(() => { const s = document.querySelector("[data-mb-control-pill]").parentElement.querySelector(":scope > div");
-  s.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 400 }));
-  s.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 100, clientY: 360 })); })()`);
-await new Promise((r) => setTimeout(r, 600));
-const pillScroll = await pillState();
-if (!pill0 || pill0.state !== "round" ||
-    !pill1 || pill1.state !== "visible" ||
-    // Corner anchor (2026-12-13 device feedback): three-dot
-    // pinned to the panel bottom-right (right edge = parent
-    // right - 12) folded AND expanded, center identical,
-    // bottom edges on one line. Centered-capsule geometry made
-    // the folded dot float right-of-center; do not regress.
-    pill0.anchorCenterX !== pill1.anchorCenterX ||
-    pill0.anchorCenterY !== pill1.anchorCenterY ||
-    pill0.shellRight !== pill0.parentRight - 12 ||
-    pill1.shellRight !== pill1.parentRight - 12 ||
-    pill0.anchorBottom !== pill1.anchorBottom ||
-    pill0.rowBottom !== pill1.rowBottom ||
-    pill1.anchorBottom !== pill1.rowBottom ||
-    pill0.shellRight !== pill1.shellRight ||
-    pill0.anchorHit < 44 || pill1.anchorHit < 44 ||
-    pill1.pauseHit < 44 || pill1.stopHit < 44 ||
-    pill0.shadow === "none" || pill0.shadow === "" ||
-    pill1.shadow === "none" || pill1.shadow === "" ||
-    pill1.rowH !== 44 ||
-    pill1.radius !== pill1.tabRadius || pill1.bg !== pill1.tabBg ||
-    pill1.stopBg !== pill1.primaryBg ||
-    /暂停|停止|运行中/.test(pill1.text) ||
-    !pill2 || pill2.state !== "visible" ||
-    !pill3 || pill3.state !== "visible" ||
-    !pillDown || pillDown.state !== "visible" ||
-    !pill4 || pill4.state !== "round" ||
-    pill4.anchorCenterX !== pill1.anchorCenterX ||
-    !pillScroll || pillScroll.state !== "round" ||
-    pillScroll.anchorCenterX !== pill1.anchorCenterX ||
-    pill0.shellH !== 44 || pill1.shellH !== 44 ||
-    pill0.shellWidth !== 44 || pill1.shellWidth <= 44 ||
-    pill0.anchorW !== 44 || pill0.anchorH !== 44 || pill1.anchorW !== 44 || pill1.anchorH !== 44 ||
-    !(pill1.transition.includes("width") || pill1.transition === "all")) {
+await evalJson(`(() => { document.querySelector("[data-mb-capsule-toggle]")?.click(); })()`);
+await new Promise((r) => setTimeout(r, 400));
+const capFolded = await capsuleState();
+await evalJson(`(() => { document.querySelector("[data-mb-capsule-toggle]")?.click(); })()`);
+await new Promise((r) => setTimeout(r, 400));
+const capBack = await capsuleState();
+if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.hasAuto || !cap0.hasWs || cap0.hasSend ||
+    !cap0.toggleCentered || !cap0.toggleAboveBar || cap0.barW < cap0.parentW - 16 ||
+    cap0.stopBg !== cap0.primaryBg ||
+    !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
+    capFolded?.bar || !capBack?.bar) {
   failures++;
-  console.log(`geometry FAIL tasks-pill: ${JSON.stringify({ pill0, pill1, pill2, pill3, pillDown, pill4, pillScroll })}`);
+  console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capFolded, capBack })}`);
 } else {
-  console.log(`geometry OK tasks-pill (corner anchor: three-dot center fixed at ${pill1.anchorCenterX},${pill1.anchorCenterY} folded=expanded, right edge parent-12, bottoms aligned, hit>=44, icon-only ${pill1.text})`);
+  console.log("geometry OK tasks-capsule (Muse bar full width, chevron centered above, typing swaps to send, collapse/expand)");
 }
-// Wide screens keep the pill resident.
+// Wide screens keep the capsule resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
 await page("Page.navigate", { url: `${origin}/?v=pill-wide#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
-const pillWide = await pillState();
-await shot("tasks-wide-pill-visible.png");
-if (!pillWide || pillWide.state !== "visible" || pillWide.shellRight !== pillWide.parentRight - 12) {
+const capWide = await capsuleState();
+await shot("tasks-wide-capsule.png");
+if (!capWide?.bar || !capWide.hasInput) {
   failures++;
-  console.log(`geometry FAIL tasks-pill-wide: ${JSON.stringify(pillWide)}`);
+  console.log(`geometry FAIL tasks-capsule-wide: ${JSON.stringify(capWide)}`);
 } else {
-  console.log("geometry OK tasks-pill-wide (resident on wide screens)");
+  console.log("geometry OK tasks-capsule-wide (resident on wide screens)");
 }
-// Pill overflow menu manages auto-approve + workspace (restored).
+// Auto/workspace menu from capsule buttons.
 await evalJson(`(() => { document.querySelector('[aria-label="自动审批和工作区"]')?.click(); })()`);
 await new Promise((r) => setTimeout(r, 800));
 const menuText = await evalJson(`(() => document.querySelector("[data-mb-control-pill]")?.textContent ?? "")()`);
 await evalJson(`(() => { [...document.querySelectorAll("[data-mb-control-pill] button")].find((b) => b.textContent.includes("工作区："))?.click(); })()`);
 await new Promise((r) => setTimeout(r, 500));
 const menuText2 = await evalJson(`(() => document.querySelector("[data-mb-control-pill]")?.textContent ?? "")()`);
-await shot("tasks-wide-pill-menu.png");
+await shot("tasks-wide-capsule-menu.png");
 if (!menuText.includes("自动审批") || !menuText.includes("工作区：") ||
     !menuText2.includes("全部项目") || !menuText2.includes("添加工作区")) {
   failures++;
-  console.log(`geometry FAIL tasks-pill-menu: ${JSON.stringify({ menuText, menuText2 })}`);
+  console.log(`geometry FAIL tasks-capsule-menu: ${JSON.stringify({ menuText, menuText2 })}`);
 } else {
-  console.log("geometry OK tasks-pill-menu (auto-approve + workspace in pill overflow)");
+  console.log("geometry OK tasks-capsule-menu (auto-approve + workspace)");
 }
 // ---------- jump-to-bottom must not cover stream end ----------
 // Narrow, long stream scrolled up: button appears above the
@@ -618,13 +546,12 @@ const jump = await evalJson(`(() => {
   if (!btn || !pill || !spacer) return null;
   const br = btn.getBoundingClientRect(), pr = pill.getBoundingClientRect();
   const area = pill.parentElement.getBoundingClientRect();
-  const anchor = document.querySelector("[data-mb-pill-anchor]");
-  const ar = anchor ? anchor.getBoundingClientRect() : null;
+  const bar = document.querySelector("[data-mb-capsule-bar]");
+  const ar = bar ? bar.getBoundingClientRect() : null;
   return {
     btnH: Math.round(br.height), btnW: Math.round(br.width),
     btnText: btn.textContent.trim(),
-    anchorW: ar ? Math.round(ar.width) : 0, anchorH: ar ? Math.round(ar.height) : 0,
-    gapAboveAnchor: ar ? Math.round(ar.top - br.bottom) : -1,
+    gapAboveBar: ar ? Math.round(ar.top - br.bottom) : -1,
     overlapsPill: br.bottom > pr.top + 1 && br.top < pr.bottom - 1 && br.right > pr.left + 1 && br.left < pr.right - 1,
     spacerH: spacer.getBoundingClientRect().height,
     clearNeeded: area.bottom - br.top,
@@ -634,9 +561,9 @@ await shot("tasks-narrow-jump.png");
 await evalJson(`(() => { const pill = document.querySelector("[data-mb-control-pill]"); const stream = pill.parentElement.querySelector(":scope > div"); stream.scrollTop = stream.scrollHeight; stream.dispatchEvent(new Event("scroll")); })()`);
 await new Promise((r) => setTimeout(r, 600));
 const jumpGone = await evalJson(`!document.querySelector("[data-mb-jump-bottom]")`);
-if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.anchorW !== 44 || jump.anchorH !== 44 || jump.gapAboveAnchor !== 12 || jump.overlapsPill || jump.spacerH < jump.clearNeeded + 16 || !jumpGone) {
+if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.gapAboveBar < 8 || jump.overlapsPill || jump.spacerH < jump.clearNeeded + 16 || !jumpGone) {
   failures++; console.log(`geometry FAIL jump-bottom: ${JSON.stringify({ jump, jumpGone })}`);
-} else console.log(`geometry OK jump-bottom (44px arrow circle = anchor size, 12px gap, no text, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
+} else console.log(`geometry OK jump-bottom (44px arrow circle above capsule, no text, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
 // ---------- top conn indicators + icon-only bottom nav, no status bar ----------
 await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 await page("Page.navigate", { url: `${origin}/?v=topconn#tasks` });
