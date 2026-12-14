@@ -90,15 +90,17 @@ func (s *Server) checkPolicy(w http.ResponseWriter, tok *token.Token, req policy
 		// wait for the user.
 		if s.act.ApprovalMode() == activity.ApprovalFull &&
 			dec.Rule != "ask.protected-read" && dec.Rule != "ask.out-of-scope" && dec.Rule != "ask.cross-node" {
-			// Full access: never ask. Deny verdicts never reach
-			// here (handled above), protected paths are deny, and
-			// the sandbox switch is a separate control.
+			// Full access: most ask-tier actions release unasked.
+			// The three ask classes excluded above (protected-read,
+			// out-of-scope, cross-node) still card; deny verdicts
+			// never reach here (handled above, hard refusal); the
+			// sandbox switch is a separate control.
 			mgr.RecordFull(req, dec)
 			auditEv(audit.OpApproval, "full_access_approved", false)
 			s.act.Record(activity.Event{
 				TokenID: tok.ID, TaskID: req.TaskID, Tool: "auto-review", Category: "auto-review",
 				Target: "完全允许已放行：" + req.FullText(), Status: "ok", Policy: polTag,
-				Detail: "完全允许档位：不问直接放行，deny 硬线仍生效", ReasonCode: "full_access_approved",
+				Detail: "完全允许档位：多数动作不问直接放行；读受保护路径、越界、跨节点仍弹卡，deny 硬线直接拒绝，沙箱开关独立", ReasonCode: "full_access_approved",
 			})
 			return true
 		}
@@ -180,12 +182,16 @@ func firstNonEmpty(a, b string) string {
 // --- local approval UI API ---
 
 func (s *Server) localApprovalsHandler(w http.ResponseWriter, r *http.Request) {
+	rs := s.policyMgr().ReviewerStatus()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"pending":      s.policyMgr().Pending(),
-		"grants":       s.policyMgr().Grants(),
-		"stats":        s.policyMgr().Stats(),
-		"auto_records": s.policyMgr().AutoReviewRecords(),
-		"auto_paused":  s.policyMgr().AutoPaused(),
+		"pending":            s.policyMgr().Pending(),
+		"grants":             s.policyMgr().Grants(),
+		"stats":              s.policyMgr().Stats(),
+		"auto_records":       s.policyMgr().AutoReviewRecords(),
+		"auto_paused":        s.policyMgr().AutoPaused(),
+		"review_queue_depth": rs.QueueDepth,
+		"reviewer_online":    rs.Online,
+		"reviewer_last_seen": rs.LastSeen,
 	})
 }
 
@@ -285,12 +291,16 @@ func (s *Server) localSecurityStatsHandler(w http.ResponseWriter, r *http.Reques
 	if stall.Episodes > 0 {
 		falseRate = float64(stall.FalseAlarms) / float64(stall.Episodes)
 	}
+	rs := s.policyMgr().ReviewerStatus()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"policy": st, "approval_pass_rate": approveRate,
 		"stall": stall, "stall_false_alarm_rate": falseRate,
 		"sandbox_on": s.act.SandboxOn(), "net_allowlist": s.act.NetAllowlist(),
-		"auto_records": s.policyMgr().AutoReviewRecords(),
-		"auto_paused":  s.policyMgr().AutoPaused(),
+		"auto_records":       s.policyMgr().AutoReviewRecords(),
+		"auto_paused":        s.policyMgr().AutoPaused(),
+		"review_queue_depth": rs.QueueDepth,
+		"reviewer_online":    rs.Online,
+		"reviewer_last_seen": rs.LastSeen,
 	})
 }
 
@@ -305,6 +315,16 @@ func (s *Server) localSecurityStatsHandler(w http.ResponseWriter, r *http.Reques
 // reviews, the card waits for the user (no unreviewed release).
 
 func (s *Server) reviewQueueHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	// Polling is the reviewer's heartbeat: without a consumer the
+	// grey queue silently waits for the user, so record who polled
+	// and when for the local visibility fields. Only polls that
+	// declare reviewer intent (?reviewer=1, sent by the musemesh
+	// review consumer) count: a worker token merely reading the
+	// queue must not light up "reviewer online" (false positive
+	// found in independent review).
+	if r.URL.Query().Get("reviewer") == "1" {
+		s.policyMgr().RecordReviewerSeen(tok.ID)
+	}
 	type item struct {
 		ApprovalID  string   `json:"approval_id"`
 		Instruction string   `json:"instruction"`

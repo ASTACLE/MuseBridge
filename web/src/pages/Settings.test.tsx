@@ -116,4 +116,47 @@ describe("Settings unknown state", () => {
       },
     ]);
   });
+
+  it("完全允许文案写清三类例外，审查者未接入时明说灰区等你", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/local/v1/settings")
+        return { ok: true, json: async () => ({ auto_continue: false, approval_mode: "full" }) };
+      if (url === "/local/v1/security-stats")
+        return {
+          ok: true,
+          json: async () => ({
+            policy: { allowed: 0, asked: 0, denied: 0, granted: 0, approved: 0, rejected: 0, replayed: 0 },
+            approval_pass_rate: 0, stall_false_alarm_rate: 0, stall: { episodes: 0, false_alarms: 0 },
+            review_queue_depth: 2, reviewer_online: false, reviewer_last_seen: null,
+          }),
+        };
+      return { ok: true, json: async () => ({ autostart: true }) };
+    }));
+    render(<Settings />);
+    // Full access still cards three ask classes; the copy must
+    // say so and must not claim out-of-scope is unasked.
+    expect(await screen.findByText(/仍弹卡：读受保护路径、越界、跨节点；deny 硬线直接拒绝/)).toBeInTheDocument();
+    expect(screen.getByText(/完全允许正在生效：多数动作不问直接放行；仍弹卡问你：读受保护路径、越界、跨节点/)).toBeInTheDocument();
+    expect(screen.queryByText(/越界动作不再问你/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/审查者未接入.*待审查队列 2 条；灰区会等你批准，不会自动批/)).toBeInTheDocument();
+  });
+
+  it("审查者在线时显示在线与队列深度", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/local/v1/settings")
+        return { ok: true, json: async () => ({ auto_continue: true, approval_mode: "auto" }) };
+      if (url === "/local/v1/security-stats")
+        return {
+          ok: true,
+          json: async () => ({
+            policy: { allowed: 0, asked: 0, denied: 0, granted: 0, approved: 0, rejected: 0, replayed: 0 },
+            approval_pass_rate: 0, stall_false_alarm_rate: 0, stall: { episodes: 0, false_alarms: 0 },
+            review_queue_depth: 1, reviewer_online: true, reviewer_last_seen: "2026-12-15T00:00:00Z",
+          }),
+        };
+      return { ok: true, json: async () => ({ autostart: true }) };
+    }));
+    render(<Settings />);
+    expect(await screen.findByText(/审查者在线（最近 60 秒内有轮询），待审查队列 1 条/)).toBeInTheDocument();
+  });
 });

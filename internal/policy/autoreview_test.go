@@ -1,6 +1,9 @@
 package policy
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestClassifyAuto(t *testing.T) {
 	cases := []struct {
@@ -125,5 +128,61 @@ func TestReviewVerdictNoSelfReviewAndBreaker(t *testing.T) {
 	}
 	if len(m.AutoReviewRecords()) != 4 {
 		t.Fatalf("records = %d, want 4", len(m.AutoReviewRecords()))
+	}
+}
+
+func TestReviewerSeenAndQueueDepth(t *testing.T) {
+	m := NewManager()
+	now := time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	mk := func(cmd string, queue bool) *Approval {
+		req := Request{Tool: "exec", Command: cmd, TokenID: "tok-worker", TaskID: "t-1"}
+		a := m.RequestApproval(req, Evaluate(req))
+		if queue {
+			m.MarkReviewQueued(a.ID)
+		}
+		return a
+	}
+	mk("curl https://unknown.example/a", true)
+	expired := mk("curl https://unknown.example/b", true)
+	mk("curl https://unknown.example/c", false) // pending, never queued
+	m.approvals[expired.ID].ExpiresAt = now.Add(-time.Minute)
+
+	// No poll yet: depth counts only live queued cards, reviewer
+	// is visibly not attached.
+	st := m.ReviewerStatus()
+	if st.QueueDepth != 1 || st.Online || st.LastSeen != nil {
+		t.Fatalf("initial status = %+v, want depth 1, offline, no last seen", st)
+	}
+	m.RecordReviewerSeen("")
+	if st = m.ReviewerStatus(); st.Online || st.LastSeen != nil {
+		t.Fatalf("empty token must not count as reviewer: %+v", st)
+	}
+	m.RecordReviewerSeen("tok-reviewer")
+	st = m.ReviewerStatus()
+	if !st.Online || st.LastSeen == nil || !st.LastSeen.Equal(now) {
+		t.Fatalf("after poll = %+v, want online at %v", st, now)
+	}
+	// Past the 60s window the reviewer reads offline again, but
+	// last-seen is retained; a fresher poll from another token
+	// brings it back online with the latest time.
+	now = now.Add(ReviewerOnlineWindow + time.Second)
+	st = m.ReviewerStatus()
+	if st.Online || st.LastSeen == nil {
+		t.Fatalf("stale poll = %+v, want offline with last seen kept", st)
+	}
+	m.RecordReviewerSeen("tok-reviewer-2")
+	st = m.ReviewerStatus()
+	if !st.Online || st.LastSeen == nil || !st.LastSeen.Equal(now) || st.QueueDepth != 1 {
+		t.Fatalf("fresh poll = %+v, want online, latest seen, depth 1", st)
+	}
+	// A decided/rejected-from-review card leaves the queue depth.
+	for _, a := range m.ReviewQueue("tok-reviewer") {
+		if _, _, err := m.ReviewVerdict(a.ID, "tok-reviewer", false, "拿不准"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st = m.ReviewerStatus(); st.QueueDepth != 0 {
+		t.Fatalf("depth after review reject = %d, want 0", st.QueueDepth)
 	}
 }

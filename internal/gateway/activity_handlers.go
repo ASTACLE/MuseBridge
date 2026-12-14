@@ -365,21 +365,23 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if *req.ApprovalMode == activity.ApprovalFull {
-				// Full access is conspicuous + audited; deny hard
-				// lines and protected paths still apply, and the
-				// sandbox switch is untouched (separate control).
+				// Full access is conspicuous + audited. It releases
+				// most ask-tier actions unasked, but three ask
+				// classes still card (protected-read, out-of-scope,
+				// cross-node), deny hard lines still refuse, and
+				// the sandbox switch is untouched (separate control).
 				if s.audit != nil {
 					s.audit.LogEvent(audit.Event{
 						Op: audit.OpApproval, Result: "full_access_enabled",
-						Detail:   "完全允许已开启：审批不再问，deny 硬线与受保护路径仍生效，沙箱开关独立",
+						Detail:   "完全允许已开启：多数动作不问直接放行；仍弹卡：读受保护路径、越界、跨节点；deny 硬线直接拒绝，沙箱开关独立",
 						Security: true,
 					})
 				}
 				s.act.Record(activity.Event{
 					Tool: "auto-review", Category: "auto-review", Status: "blocked",
 					Security: true, Highlight: true,
-					Target:     "完全允许已开启：越界动作不再问你（deny 硬线仍生效）",
-					Detail:     "在胶囊或设置页可切回默认审批/自动审查",
+					Target:     "完全允许已开启：多数动作不问直接放行；读受保护路径/越界/跨节点仍弹卡，deny 硬线直接拒绝",
+					Detail:     "沙箱开关独立不变；在胶囊或设置页可切回默认审批/自动审查",
 					ReasonCode: "full_access_enabled",
 				})
 			}

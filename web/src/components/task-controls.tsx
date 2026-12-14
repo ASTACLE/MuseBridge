@@ -116,13 +116,13 @@ export function ControlBar({ task }: { task: TaskInfo }) {
     if (next === "full" && !(await confirm({
       key: "full-access",
       title: "开启完全允许？",
-      description: "越界动作不再问你直接放行，包括删除和联网发数据。deny 硬线与受保护路径仍生效，沙箱开关独立不变。随时可切回。",
+      description: "多数动作不问直接放行，包括删除和联网发数据；仍弹卡问你：读受保护路径、越界、跨节点。deny 硬线直接拒绝，沙箱开关独立不变。随时可切回。",
       confirmLabel: "开启完全允许", destructive: true,
     }))) return;
     try {
       await postJson<OkResponse>("/local/v1/settings", { approval_mode: next });
       setMode(next);
-      flash(next === "full" ? "完全允许已开：不再问，deny 硬线仍生效"
+      flash(next === "full" ? "完全允许已开：多数不问；读受保护路径/越界/跨节点仍弹卡，deny 硬线直接拒绝"
         : next === "auto" ? "自动审查：明确安全直接批，灰区独立审查，敏感等你"
         : "默认审批：越界都问你");
     } catch (e) { flash(errorText(e)); }
@@ -270,7 +270,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             <button
               type="button"
               aria-label="审批档位和工作区"
-              title={mode === "full" ? "完全允许已开：不再问（deny 硬线仍生效）" : "审批档位 / 工作区"}
+              title={mode === "full" ? "完全允许已开：多数不问；读受保护路径/越界/跨节点仍弹卡，deny 硬线直接拒绝" : "审批档位 / 工作区"}
               aria-expanded={menu}
               aria-haspopup="menu"
               onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); if (!menu) load(); }}
@@ -298,7 +298,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
                 {([
                   ["ask", "默认审批", "越界问你"],
                   ["auto", "自动审查", "规则+独立 Muse 审查"],
-                  ["full", "完全允许", "从不问，deny 硬线仍生效"],
+                  ["full", "完全允许", "多数不问；读受保护路径/越界/跨节点仍弹卡，deny 硬线直接拒绝"],
                 ] as const).map(([value, label, desc]) => (
                   <Button key={value} type="button" variant="ghost" role="radio" aria-checked={mode === value}
                     className={menuItem} disabled={mode === null}
@@ -306,7 +306,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
                     <ShieldCheckIcon className={cn("size-4 shrink-0", value === "full" ? "text-warn-foreground" : "text-muted-foreground")} />
                     <span className="min-w-0 flex-1">
                       <span className={cn("block text-sm", mode === value && "font-medium", value === "full" && "text-warn-foreground")}>{label}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{desc}</span>
+                      <span className="block text-xs leading-snug text-muted-foreground">{desc}</span>
                     </span>
                     {mode === value && <CheckIcon className="size-4 shrink-0 text-primary" />}
                   </Button>

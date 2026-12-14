@@ -134,10 +134,15 @@ type Manager struct {
 	// (circuit breaker) until the user resumes it.
 	reviewRejectStreak int
 	autoPaused         bool
+	// Last review-queue poll per reviewer token. Without a
+	// consumer the grey queue just waits for the user; recording
+	// polls makes "no reviewer attached" visible instead of
+	// looking like auto-review is working.
+	reviewerSeen map[string]time.Time
 }
 
 func NewManager() *Manager {
-	return &Manager{approvals: map[string]*Approval{}, now: time.Now}
+	return &Manager{approvals: map[string]*Approval{}, reviewerSeen: map[string]time.Time{}, now: time.Now}
 }
 
 func newID(prefix string) string {
@@ -461,6 +466,57 @@ func (m *Manager) MarkReviewQueued(id string) {
 		// not to expiring unseen: queued cards live longer.
 		a.ExpiresAt = m.now().Add(30 * time.Minute)
 	}
+}
+
+// ReviewerOnlineWindow is how recent a review-queue poll must be
+// for the reviewer to count as online/attached.
+const ReviewerOnlineWindow = 60 * time.Second
+
+// ReviewerStatus is the reviewer-visibility snapshot exposed to
+// the local UI: current grey queue depth plus whether any
+// reviewer has polled recently (and when the latest poll was).
+type ReviewerStatus struct {
+	QueueDepth int        `json:"review_queue_depth"`
+	Online     bool       `json:"reviewer_online"`
+	LastSeen   *time.Time `json:"reviewer_last_seen,omitempty"`
+}
+
+// RecordReviewerSeen stamps a review-queue poll by token.
+func (m *Manager) RecordReviewerSeen(tokenID string) {
+	if tokenID == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.reviewerSeen == nil {
+		m.reviewerSeen = map[string]time.Time{}
+	}
+	m.reviewerSeen[tokenID] = m.now()
+}
+
+// ReviewerStatus reports queue depth (pending, queued, unexpired)
+// and reviewer liveness from the latest poll across tokens.
+func (m *Manager) ReviewerStatus() ReviewerStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	st := ReviewerStatus{}
+	for _, a := range m.approvals {
+		if a.Status == "pending" && now.After(a.ExpiresAt) {
+			a.Status = "expired"
+		}
+		if a.Status == "pending" && a.ReviewState == "queued" {
+			st.QueueDepth++
+		}
+	}
+	for _, seen := range m.reviewerSeen {
+		if st.LastSeen == nil || seen.After(*st.LastSeen) {
+			t := seen
+			st.LastSeen = &t
+		}
+	}
+	st.Online = st.LastSeen != nil && !st.LastSeen.Before(now.Add(-ReviewerOnlineWindow))
+	return st
 }
 
 // ReviewQueue lists grey approvals awaiting an independent

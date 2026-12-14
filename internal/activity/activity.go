@@ -123,8 +123,9 @@ type Settings struct {
 	// "ask" Ask for approval (default, out-of-scope asks user),
 	// "auto" Approve for me (rule-safe direct + independent
 	// reviewer, never-class still asks), "full" Full access
-	// (never asks; deny hard lines + protected paths still apply,
-	// sandbox switch stays separate). Empty = migrate from
+	// (most ask-tier actions release unasked; protected-read /
+	// out-of-scope / cross-node still card, deny hard lines still
+	// refuse, sandbox switch stays separate). Empty = migrate from
 	// AutoContinue (true -> auto, false -> ask).
 	ApprovalMode string `json:"approval_mode,omitempty"`
 	// Sandbox (item 4, user re-enabled 2026-12-14): restricted

@@ -25,6 +25,9 @@ type SettingsData = {
 type SecurityStats = {
   policy: { allowed: number; asked: number; denied: number; granted: number; approved: number; rejected: number; replayed: number; auto_approved?: number; review_approved?: number; review_rejected?: number };
   auto_paused?: boolean;
+  review_queue_depth?: number;
+  reviewer_online?: boolean;
+  reviewer_last_seen?: string | null;
   approval_pass_rate: number;
   stall_false_alarm_rate: number;
   stall: { episodes: number; false_alarms: number };
@@ -308,18 +311,18 @@ export default function Settings() {
             {([
               ["ask", "默认审批 Ask for approval", "越界动作问你，批准卡在胶囊上方"],
               ["auto", "自动审查 Approve for me", "规则表明确安全直接批，灰区独立 Muse 审查，敏感永不自批等你"],
-              ["full", "完全允许 Full access", "从不问直接放行；deny 硬线与受保护路径仍生效，沙箱开关独立"],
+              ["full", "完全允许 Full access", "多数动作不问直接放行；仍弹卡：读受保护路径、越界、跨节点；deny 硬线直接拒绝，沙箱开关独立"],
             ] as const).map(([value, label, desc]) => (
               <Button key={value} type="button" variant="ghost" role="radio" aria-checked={approvalMode === value}
                 disabled={!settingsReady}
                 className={"h-auto justify-start gap-3 rounded-xl px-3 py-2 text-left font-normal " + (approvalMode === value ? "bg-muted" : "hover:bg-muted/60")}
                 onClick={async () => {
                   if (!settingsReady || approvalMode === value) return;
-                  if (value === "full" && !(await confirm({ key: "full-access", title: "开启完全允许？", description: "越界动作不再问你直接放行，包括删除和联网发数据。deny 硬线与受保护路径仍生效，沙箱开关独立不变。随时可切回。", confirmLabel: "开启完全允许", destructive: true }))) return;
+                  if (value === "full" && !(await confirm({ key: "full-access", title: "开启完全允许？", description: "多数动作不问直接放行，包括删除和联网发数据；仍弹卡问你：读受保护路径、越界、跨节点。deny 硬线直接拒绝，沙箱开关独立不变。随时可切回。", confirmLabel: "开启完全允许", destructive: true }))) return;
                   try {
                     const saved = await postJson<SettingsData>("/local/v1/settings", { approval_mode: value });
                     settingsLoad.setData(saved);
-                    toast.success(value === "full" ? "完全允许已开：不再问，deny 硬线仍生效"
+                    toast.success(value === "full" ? "完全允许已开：多数不问；读受保护路径/越界/跨节点仍弹卡，deny 硬线直接拒绝"
                       : value === "auto" ? "自动审查已开" : "默认审批：越界都问你");
                   } catch { toast.error("保存失败"); }
                 }}>
@@ -335,12 +338,17 @@ export default function Settings() {
           </div>
           {approvalMode === "full" && (
             <p className="rounded-xl bg-warn-bg/50 px-4 py-3 font-medium text-warn-foreground">
-              完全允许正在生效：越界动作不再问你。deny 硬线与受保护路径仍拦截，开启已记审计；沙箱开关在下面独立控制。
+              完全允许正在生效：多数动作不问直接放行；仍弹卡问你：读受保护路径、越界、跨节点。deny 硬线直接拒绝，开启已记审计；沙箱开关在下面独立控制。
             </p>
           )}
           <p className="text-muted-foreground">
             自动审查的审查者是独立 Muse 身份，隔离上下文只看你的原指令、计划当前步和完整动作，干活的 Muse 不能审自己；
             没人审查就等你，不无审查放行；连续拒绝 3 次自动暂停。沙箱与审批档位分开，改档位不动沙箱。
+            {statsLoad.data && typeof statsLoad.data.reviewer_online === "boolean" ? (
+              statsLoad.data.reviewer_online
+                ? ` 审查者在线（最近 60 秒内有轮询），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条。`
+                : ` 审查者未接入（最近 60 秒内没人轮询审查队列），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条；灰区会等你批准，不会自动批。`
+            ) : statsLoad.data ? " 审查者状态未知（接口没返回）。" : " 审查者状态加载中…"}
           </p>
         </CardContent>
       </Card>
