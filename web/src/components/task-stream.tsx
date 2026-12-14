@@ -228,13 +228,13 @@ function durationWord(ms: number): string {
   return `${Math.floor(sec / 60)} 分 ${sec % 60} 秒`;
 }
 
+export type ToolGroup = { category: string; events: ActivityEvent[] };
 type StreamItem =
-  | { kind: "narration"; key: string; text: string; detail?: string; at: string }
+  | { kind: "narration"; key: string; text: string; detail?: string; at: string; groups: ToolGroup[] }
   | { kind: "directive"; key: string; text: string; at: string }
   | { kind: "system"; key: string; text: string; count: number; at: string }
-  | { kind: "finish"; key: string; e: ActivityEvent; at: string }
-  | { kind: "blocked"; key: string; e: ActivityEvent; count: number }
-  | { kind: "group"; key: string; category: string; events: ActivityEvent[] };
+  | { kind: "finish"; key: string; e: ActivityEvent; at: string; groups: ToolGroup[] }
+  | { kind: "blocked"; key: string; e: ActivityEvent; count: number };
 
 /* Who produced a directive event. New events carry source
  * (user/system/stall-feedback) — root fix in the backend.
@@ -268,15 +268,16 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       // the conclusion, so drop the narration that already said
       // the same thing (search back past the action group).
       const { conclusion } = finishSummary(e);
+      let carried: ToolGroup[] = [];
       for (let i = items.length - 1; i >= 0; i--) {
         const it = items[i];
-        if (it.kind === "group") continue;
         if (it.kind === "narration" && (saysSame(it.text, e.target) || saysSame(it.text, conclusion))) {
+          carried = it.groups;
           items.splice(i, 1);
         }
         break;
       }
-      items.push({ kind: "finish", key: String(e.id), e, at: e.at });
+      items.push({ kind: "finish", key: String(e.id), e, at: e.at, groups: carried });
       continue;
     }
     if (e.category === "directive" || e.tool === "directive") {
@@ -308,7 +309,7 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       if (last?.kind === "narration" && last.text === e.target) {
         last.at = e.at; last.detail = e.detail;
       } else {
-        items.push({ kind: "narration", key: String(e.id), text: e.target, detail: e.detail, at: e.at });
+        items.push({ kind: "narration", key: String(e.id), text: e.target, detail: e.detail, at: e.at, groups: [] });
       }
       continue;
     }
@@ -319,15 +320,25 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       continue;
     }
     const category = e.category ?? "other";
-    const last = items[items.length - 1];
-    if (last?.kind === "group") {
-      // Consecutive tool activity folds into ONE summary line
-      // even across categories （已运行 N 条命令 · 已改 N 个文件）;
-      // narration/directive/finish break the run.
-      last.events.push(e);
-      if (last.category !== category) last.category = "mixed";
+    // Tool activity lives INSIDE the assistant bubble (方案1,
+    // 2026-12-14): folded small line at the bubble bottom,
+    // never a bare row under the bubble. Attach to the latest
+    // assistant bubble; with none yet, open a tool-only bubble.
+    let host = items[items.length - 1];
+    if (!host || (host.kind !== "narration" && host.kind !== "finish")) {
+      host = { kind: "narration", key: `tools-${e.id}`, text: "", at: e.at, groups: [] };
+      items.push(host);
+    }
+    const lastGroup = host.groups[host.groups.length - 1];
+    // Consecutive tool activity folds into ONE summary line even
+    // across categories; a narration in between starts a new
+    // bubble, so groups within one bubble only split on
+    // system/directive/blocked items recorded between runs.
+    if (lastGroup) {
+      lastGroup.events.push(e);
+      if (lastGroup.category !== category) lastGroup.category = "mixed";
     } else {
-      items.push({ kind: "group", key: String(e.id), category, events: [e] });
+      host.groups.push({ category, events: [e] });
     }
   }
   return items;
@@ -366,7 +377,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
   );
 }
 
-export function GroupLine({ category, events, now, defaultOpen = false }: { category: string; events: ActivityEvent[]; now?: number; defaultOpen?: boolean }) {
+export function GroupLine({ category, events, now, defaultOpen = false, bare = false }: { category: string; events: ActivityEvent[]; now?: number; defaultOpen?: boolean; bare?: boolean }) {
   const running = events.some((e) => e.status === "running");
   const hasError = events.some((e) => e.status === "error");
   const [open, setOpen] = useState(defaultOpen);
@@ -379,9 +390,9 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
   const runningSince = running ? Math.min(...events.filter((e) => e.status === "running").map((e) => new Date(e.at).getTime())) : 0;
   const runningMs = running && now ? Math.max(0, now - runningSince) : 0;
   return (
-    <div>
+    <div data-mb-bubble-tools="" className={bare ? "" : "mt-2 border-t border-foreground/10 pt-2"}>
       <button
-        className="flex w-full items-start gap-2 rounded-full px-1 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:bg-muted/50"
+        className="flex w-full items-start gap-2 rounded-full px-1 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:text-foreground"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
@@ -410,11 +421,11 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
  * the narrative flow (no big card), then one grey summary line
  * （验证通过 · N 个测试 · 已部署 · 改动 N 个文件） that expands
  * to the evidence/file detail on click. */
-export function FinishLine({ e }: { e: ActivityEvent }) {
+export function FinishLine({ e, groups = [], now }: { e: ActivityEvent; groups?: ToolGroup[]; now?: number }) {
   const [open, setOpen] = useState(false);
   const { conclusion, line, details } = finishSummary(e);
   return (
-    <div data-mb-assistant-bubble="" className="mr-auto mt-2 w-fit max-w-5/6 rounded-xl mb-assistant-bubble px-4 py-3 sm:max-w-md">
+    <div data-mb-assistant-bubble="" className="mr-auto w-fit max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 sm:max-w-md">
       <p className="flex items-start gap-2 text-sm leading-relaxed">
         <CheckIcon className="mt-1 size-4 shrink-0 text-ok-foreground" />
         <span className="min-w-0 flex-1">{conclusion}</span>
@@ -438,6 +449,9 @@ export function FinishLine({ e }: { e: ActivityEvent }) {
           ))}
         </ul>
       )}
+      {groups.map((g, i) => (
+        <GroupLine key={i} category={g.category} events={g.events} now={now} />
+      ))}
     </div>
   );
 }

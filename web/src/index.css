@@ -304,6 +304,7 @@
 .mb-hit::after{content:"";position:absolute;top:calc(-1*var(--hit-t,4px));bottom:calc(-1*var(--hit-b,4px));left:calc(-1*var(--hit-l,4px));right:calc(-1*var(--hit-r,4px))}
 .mb-hit-6{--hit-t:6px;--hit-b:6px;--hit-l:6px;--hit-r:6px}
 .mb-hit-y8{--hit-t:8px;--hit-b:8px;--hit-l:2px;--hit-r:2px}
+.mb-hit-y14{--hit-t:14px;--hit-b:14px;--hit-l:2px;--hit-r:2px}
 .mb-hit-y4{--hit-t:4px;--hit-b:4px;--hit-l:0px;--hit-r:0px}
 .mb-hit-switch{--hit-t:12px;--hit-b:12px;--hit-l:4px;--hit-r:4px}
 .mb-hit-check{--hit-t:14px;--hit-b:14px;--hit-l:14px;--hit-r:14px}
@@ -328,6 +329,7 @@
   .mb-content-wrap>div{border-radius:0;border:0;box-shadow:none;min-width:0;max-width:100vw}
   main{min-width:0;max-width:100vw}
   .mb-page{width:100%;max-width:100vw;box-sizing:border-box;overflow-x:hidden;padding:16px 16px 24px}
+  .mb-tasks-page{padding-bottom:8px}
   .mb-page input,.mb-page textarea,.mb-page select{font-size:16px;min-width:0}
   .mb-page input[type="search"],.mb-page input[placeholder*="搜索"]{width:100%}
   .mb-page img{flex:none}
@@ -360,10 +362,10 @@
    * composer capsule above it, two independent capsules with a
    * restrained gap — never bare icons on a hairline bar. Selected
    * item gets the light-grey pill fill inside the container. */
-  .mb-bottom-nav{display:flex;position:sticky;bottom:0;z-index:40;box-sizing:border-box;justify-content:center;gap:4px;margin:4px 16px calc(10px + env(safe-area-inset-bottom));padding:4px;border-radius:999px;background:color-mix(in oklch,var(--card) 92%,transparent);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 2px 6px rgba(30,35,45,.04),0 12px 32px -12px rgba(30,35,45,.14)}
-  .mb-bottom-item{flex:1 1 0;min-width:0;min-height:48px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--muted-foreground);transition:color 150ms var(--ease-standard),transform 150ms var(--ease-standard);-webkit-tap-highlight-color:transparent}
+  .mb-bottom-nav{display:flex;position:sticky;bottom:0;z-index:40;box-sizing:border-box;justify-content:center;gap:0;width:fit-content;max-width:calc(100% - 32px);margin:0 auto calc(8px + env(safe-area-inset-bottom));padding:3px;border-radius:999px;background:color-mix(in oklch,var(--card) 92%,transparent);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 2px 6px rgba(30,35,45,.04),0 12px 32px -12px rgba(30,35,45,.14)}
+  .mb-bottom-item{flex:0 0 auto;width:46px;min-width:46px;height:40px;min-height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--muted-foreground);transition:color 150ms var(--ease-standard),transform 150ms var(--ease-standard);-webkit-tap-highlight-color:transparent}
   .mb-bottom-item:active{transform:scale(.94)}
-  .mb-bottom-pill{display:flex;align-items:center;justify-content:center;width:min(72px,100%);height:44px;border-radius:999px;transition:background-color 150ms var(--ease-standard)}
+  .mb-bottom-pill{display:flex;align-items:center;justify-content:center;width:42px;height:36px;border-radius:999px;transition:background-color 150ms var(--ease-standard)}
   .mb-bottom-active{color:var(--foreground);font-weight:600}
   .mb-bottom-active .mb-bottom-pill{background:var(--accent);color:var(--foreground)}
   .mb-bottom-active svg{fill:currentColor}
@@ -384,4 +386,4 @@
 
 /* Muse mobile icons: thicker round strokes everywhere. */
 .lucide{stroke-width:2.2}
-.mb-bottom-nav .lucide{stroke-width:2.4;width:26px;height:26px}
+.mb-bottom-nav .lucide{stroke-width:2;width:22px;height:22px}

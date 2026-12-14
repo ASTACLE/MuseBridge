@@ -76,7 +76,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [menu]);
 
-  if (["done", "stopped", "stalled", "closeable"].includes(task.status)) return null;
+  const finished = ["done", "stopped", "stalled", "closeable"].includes(task.status);
 
   const flash = (m: string) => { setMsg(m); setTimeout(() => setMsg(""), 2500); };
   const act = async (action: "pause" | "resume" | "stop" | "approve-waiting") => {
@@ -92,7 +92,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
     try {
       await controlTask(task.id, immediate ? "directive-immediate" : "directive", t);
       setText("");
-      flash(immediate ? "已立即纠偏，正在跑的命令已取消" : "纠偏已排队，Muse 下次汇报或调工具时送达");
+      flash(finished ? "后续指令已排队，Muse 下次汇报时送达" : immediate ? "已立即纠偏，正在跑的命令已取消" : "纠偏已排队，Muse 下次汇报或调工具时送达");
     } catch (err) { flash(err instanceof Error ? err.message : "发送失败"); }
     finally { setBusy(false); }
   };
@@ -138,21 +138,21 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
   const statusWord = TASK_STATUS_LABEL[task.status];
-  const clock = clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
+  const clock = clockElapsed(task, finished && task.finished_at ? new Date(task.finished_at).getTime() : waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
   const typing = text.trim().length > 0;
   const iconBtn = "mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-full px-3 py-2 text-left font-normal";
 
   return (
     <div className="pointer-events-none relative w-full">
-      <div className="flex justify-center">
+      <div className="pointer-events-none absolute -top-4 right-0 left-0 z-10 flex justify-center">
         <button
           type="button"
           data-mb-capsule-toggle=""
           aria-label={barOpen ? "收起控制胶囊" : "展开控制胶囊"}
           aria-expanded={barOpen}
           onClick={() => { setBarOpen(!barOpen); setMenu(false); setWsOpen(false); }}
-          className="mb-hit mb-hit-y8 pointer-events-auto flex h-8 w-14 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
+          className="mb-hit mb-hit-y14 pointer-events-auto flex h-4 w-14 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground"
         >
           {barOpen ? <ChevronDownIcon className="size-4" /> : <ChevronUpIcon className="size-4" />}
         </button>
@@ -162,7 +162,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
       )}
       {(task.directives?.filter((d) => d.source !== "stall-feedback").length ?? 0) > 0 && (
         <p className="pointer-events-none absolute -top-6 left-1/2 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn-foreground">
-          有 {task.directives!.filter((d) => d.source !== "stall-feedback").length} 条纠偏待送达
+          有 {task.directives!.filter((d) => d.source !== "stall-feedback").length} 条{finished ? "后续指令" : "纠偏"}待送达
         </p>
       )}
       {barOpen && (
@@ -183,16 +183,16 @@ export function ControlBar({ task }: { task: TaskInfo }) {
                 void send(false);
               }
             }}
-            placeholder="纠偏…"
-            aria-label="纠偏输入"
+            placeholder={finished ? (task.status === "done" ? "后续指令…" : "任务已结束") : "纠偏…"} disabled={finished && task.status !== "done"}
+            aria-label={finished ? "后续指令输入" : "纠偏输入"}
             className="min-w-0 flex-1 bg-transparent px-2 text-sm outline-none placeholder:text-muted-foreground"
           />
           {typing ? (
             <button
               type="button"
               disabled={busy}
-              aria-label="发送纠偏（长按立即）"
-              title="发送（排队送达）；长按立即纠偏"
+              aria-label={finished ? "发送后续指令" : "发送纠偏（长按立即）"}
+              title={finished ? "发送后续指令（排队送达）" : "发送（排队送达）；长按立即纠偏"}
               className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
               onPointerDown={() => {
                 longFired.current = false;
@@ -213,6 +213,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             </button>
           ) : (
             <>
+              {!finished && (<>
               <button
                 type="button" disabled={busy} aria-label="停止" title="停止"
                 className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
@@ -243,6 +244,8 @@ export function ControlBar({ task }: { task: TaskInfo }) {
                   <PauseIcon className="size-4" />
                 </button>
               )}
+              </>)}
+              {!finished && (<>
               <button
                 type="button"
                 aria-label="审批档位和工作区"
@@ -263,6 +266,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
               >
                 <FolderIcon className="size-4" />
               </button>
+              </>)}
             </>
           )}
           {menu && (

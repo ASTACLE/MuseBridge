@@ -116,7 +116,7 @@ export function TaskCard({
   const waitedSec = task.waiting_since ? Math.max(0, Math.floor((now - new Date(task.waiting_since).getTime()) / 1000)) : 0;
   const autoInSec = task.waiting_auto_at ? Math.max(0, Math.ceil((new Date(task.waiting_auto_at).getTime() - now) / 1000)) : null;
   return (
-    <section className={cn("flex flex-col gap-3 px-1 py-2", !compact && "min-h-0 flex-1")}>
+    <section className={cn("flex flex-col gap-3 px-1 pt-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
         <div role="alert" className="shrink-0 rounded-xl bg-warn-bg/50 px-4 py-3 text-xs leading-relaxed text-warn-foreground">
           <div className="font-semibold">
@@ -255,12 +255,12 @@ export function TaskCard({
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-3 px-1">
             {task.instruction && (
-              <div className="ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+              <div className="ml-auto w-fit max-w-3/4 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                 {task.instruction}
               </div>
             )}
             {stream.length === 0 && (
-              <div data-mb-assistant-bubble="" className="mr-auto w-fit max-w-5/6 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed">{task.doing || "等待第一次汇报…"}</div>
+              <div data-mb-assistant-bubble="" className="mr-auto w-fit max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed">{task.doing || "等待第一次汇报…"}</div>
             )}
             {stream.map((item) => {
               switch (item.kind) {
@@ -269,14 +269,16 @@ export function TaskCard({
                     ? item.detail
                     : "";
                   return (
-                    <div key={item.key} data-mb-assistant-bubble="" className="mr-auto w-fit max-w-5/6 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
-                      {item.text}
-                      {detail && <span className="text-muted-foreground"> {detail}</span>}
+                    <div key={item.key} data-mb-assistant-bubble="" className="mr-auto w-fit max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+                      {item.text && <span>{item.text}{detail && <span className="text-muted-foreground"> {detail}</span>}</span>}
+                      {item.groups.map((g, i) => (
+                        <GroupLine key={i} category={g.category} events={g.events} now={now} bare={!item.text && i === 0} />
+                      ))}
                     </div>
                   );
                 }
                 case "finish":
-                  return <FinishLine key={item.key} e={item.e} />;
+                  return <FinishLine key={item.key} e={item.e} groups={item.groups} now={now} />;
                 case "system":
                   return (
                     <p key={item.key} className="px-1 text-xs leading-relaxed text-muted-foreground">
@@ -285,7 +287,7 @@ export function TaskCard({
                   );
                 case "directive":
                   return (
-                    <div key={item.key} className="ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+                    <div key={item.key} className="ml-auto w-fit max-w-3/4 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                       {item.text}
                     </div>
                   );
@@ -295,10 +297,6 @@ export function TaskCard({
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
-                case "group":
-                  // Default folded one-line summary, always: running/error
-                  // state is in the summary text, details on click.
-                  return <GroupLine key={item.key} category={item.category} events={item.events} now={now} />;
               }
             })}
           </div>
@@ -323,11 +321,11 @@ export function TaskCard({
               never pinned at the top of the stream. Jump button
               rides on top of the stack so it can never cover the
               approval card or the capsule, whatever their height.
-              Finished tasks keep the approval slot (a pending
-              approval must stay reachable) without the capsule. */}
+              Capsule stays resident on finished tasks as follow-up
+              input (Muse form; layout must not jump). */}
           <div
             data-mb-control-pill="visible"
-            className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex flex-col gap-3 px-1"
+            className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 flex flex-col gap-2 px-1"
           >
             {showJump && (
               <div className="flex justify-end pr-2">
@@ -341,7 +339,7 @@ export function TaskCard({
               </div>
             )}
             <ApprovalsPanel taskId={task.id} onCountChange={setApprovalCount} />
-            {!finished && <ControlBar task={task} />}
+            <ControlBar task={task} />
           </div>
         </div>
       )}

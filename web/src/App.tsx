@@ -316,7 +316,7 @@ function Shell() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.2, 0, 0, 1] }}
-                  className={cn("mb-page mx-auto w-full px-6", page === "tasks" ? "h-full max-w-none py-4" : "max-w-6xl py-6")}
+                  className={cn("mb-page mx-auto w-full px-6", page === "tasks" ? "mb-tasks-page h-full max-w-none pt-4 pb-2" : "max-w-6xl py-6")}
                 >
                   <ErrorBoundary key={page}>
                   {page === "tasks" && <Tasks />}
@@ -340,7 +340,7 @@ function Shell() {
           const badge = item.id === "tasks" ? waitingCount : 0;
           const label = badge > 0 ? `${item.label}，${badge} 个任务等你确认` : item.label;
           return (
-            <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
+            <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item mb-hit mb-hit-y4", active && "mb-bottom-active")}>
               <span className="mb-bottom-pill relative">
                 <Icon className="size-6" />
                 {badge > 0 && (

@@ -9,14 +9,15 @@ const ev = (partial: Partial<ActivityEvent>): ActivityEvent => ({
 });
 
 describe("feedback stream content", () => {
-  it("groups consecutive tool calls and keeps narration separate", () => {
+  it("tool calls fold inside the assistant bubble, never bare rows", () => {
     const items = buildStream([
       ev({ id: 1, tool: "report", target: "我正在检查现状，因为要先摸清问题", category: "report" }),
       ev({ id: 2, category: "read", target: "internal/gateway/router.go" }),
       ev({ id: 3, category: "read", target: "internal/activity/task.go" }),
       ev({ id: 4, tool: "finish", category: "finish", target: "做完了", summary: { conclusion: "已完成", evidence: ["测试全过"], files: ["a.go"] } }),
     ]);
-    expect(items.map((i) => i.kind)).toEqual(["narration", "group", "finish"]);
+    expect(items.map((i) => i.kind)).toEqual(["narration", "finish"]);
+    expect(items[0].kind === "narration" && items[0].groups[0].events).toHaveLength(2);
   });
 
   it("group summary is counts only, never raw command or paths", () => {
@@ -56,8 +57,9 @@ describe("feedback stream content", () => {
       ev({ id: 4, tool: "report", category: "report", target: "跑完了，继续下一步因为要验证" }),
       ev({ id: 5, category: "read", target: "c.ts" }),
     ]);
-    expect(items.map((i) => i.kind)).toEqual(["group", "narration", "group"]);
-    expect(items[0].kind === "group" && items[0].events).toHaveLength(3);
+    expect(items.map((i) => i.kind)).toEqual(["narration", "narration"]);
+    expect(items[0].kind === "narration" && items[0].groups[0].events).toHaveLength(3);
+    expect(items[1].kind === "narration" && items[1].groups[0].events).toHaveLength(1);
   });
 
   it("blocked line uses structured reason and next step, small inline", () => {
@@ -149,7 +151,8 @@ describe("action categories and finish summary (质感整改）", () => {
       ev({ id: 2, category: "action", tool: "action", target: "已部署 MuseBridge v0.4.82：健康检查通过" }),
       ev({ id: 3, tool: "finish", category: "finish", target: "我已经把反馈流质感整改做完并部署好了，现在向你汇报结论", summary: { conclusion: "反馈流质感整改完成", evidence: ["测试全过"], files: [] } }),
     ]);
-    expect(items.map((i) => i.kind)).toEqual(["group", "finish"]);
+    expect(items.map((i) => i.kind)).toEqual(["finish"]);
+    expect(items[0].kind === "finish" && items[0].groups[0].events).toHaveLength(1);
   });
 
   it("different narration before finish is kept", () => {

@@ -420,7 +420,7 @@ const navState = await evalJson(`(() => {
 })()`);
 if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll" ||
     navState.scrollW > navState.clientW + 9 /* +hit expansion */ || navState.navH > 44 || !navState.more ||
-    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 64 || navState.bottomItemH < 44 || !navState.statusBarHidden || navState.hitOf.trash < 44 || navState.hitOf.ball < 44 || !navState.topHasLogsSettings || !navState.blockedCard ||
+    !navState.current || !navState.streamHasToolDetail || !navState.streamHasCodexHeader || !navState.noPurposeLabel || !navState.noSearch || !navState.bottomNavFive || navState.bottomNavH > 64 || navState.bottomItemH !== 40 || !navState.statusBarHidden || navState.hitOf.trash < 44 || navState.hitOf.ball < 44 || !navState.topHasLogsSettings || !navState.blockedCard ||
     !navState.trashBall || navState.trashBall.w !== 36 || navState.trashBall.h !== 36 || navState.trashBall.top !== navState.trashBall.pillTop || navState.trashBall.text !== "" || navState.clearTextButtons !== 0) {
   failures++; console.log(`geometry FAIL tasks-circle: ${JSON.stringify(navState)}`);
 } else {
@@ -497,6 +497,9 @@ const capsuleState = () => evalJson(`(() => {
         btnSideBySide: (() => { const bs=[...card.querySelectorAll("button")].filter((b)=>["批准","拒绝"].includes(b.textContent.trim())); if(bs.length!==2) return false; const deny=bs.find(b=>b.textContent.trim()==="拒绝").getBoundingClientRect(), allow=bs.find(b=>b.textContent.trim()==="批准").getBoundingClientRect(); return Math.abs(deny.top-allow.top)<=1 && deny.right<=allow.left && deny.height>=44 && allow.height>=44; })(),
       };
     })(),
+    bareTools: [...document.querySelectorAll("[data-mb-bubble-tools]")].filter((el) => !el.closest("[data-mb-assistant-bubble]")).length,
+    navGap: (() => { const nav=document.querySelector(".mb-bottom-nav"); if(!nav||!bar) return 999; return Math.round(nav.getBoundingClientRect().top - bar.getBoundingClientRect().bottom); })(),
+    sameEdges: (() => { const card=document.querySelector("[data-mb-approval-card]"); if(!card||!bar) return false; const cr=card.getBoundingClientRect(), br=bar.getBoundingClientRect(); return Math.abs(cr.left-br.left)<=2 && Math.abs(cr.right-br.right)<=2; })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
     primaryBg: (() => { const d = document.createElement("div"); d.style.background = "var(--primary)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
   };
@@ -521,7 +524,7 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !cap0.toggleCentered || !cap0.toggleAboveBar || cap0.barW < cap0.parentW - 16 ||
     cap0.stopBg !== cap0.primaryBg ||
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
-    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 48 ||
+    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || !cap0.sameEdges ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
     !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
     cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
@@ -634,14 +637,14 @@ const narrowChrome = await evalJson(`(() => {
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    narrowChrome.iconW !== 26 || !narrowChrome.groupCentered || narrowChrome.itemW < 56 ||
+    narrowChrome.iconW !== 22 || !narrowChrome.groupCentered || narrowChrome.itemW !== 46 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
     narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
     narrowChrome.navCapsule.bottomGap < 6 || narrowChrome.navCapsule.borderTop !== 0 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
-    narrowChrome.navCapsule.pillH !== 44 || !narrowChrome.navCapsule.allInside) {
+    narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 26px)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 22px)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.
