@@ -75,7 +75,7 @@ export default function Dashboard({
         : "一切正常，1MCP 已连接。Muse 还没汇报，开始干活时它会先汇报。";
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       <p className="text-base leading-relaxed">{summary}</p>
       {!activity && activityError && (
         <LoadError title="活动状态" error={activityError} onRetry={refresh} />
@@ -101,7 +101,7 @@ export default function Dashboard({
         );
       })()}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         <StatCard
           label="网关"
           value={connection ? "已连接" : connectionError ? "读取失败" : "连接中"}

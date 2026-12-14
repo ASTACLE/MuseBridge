@@ -153,7 +153,7 @@ export default function Access() {
           ? { ok: false, title: "能连上网关，但工具还不能用", desc: "EasyTier 主通道正常，1MCP 未连接，文件和工具暂时不可用。" }
           : { ok: true, title: "Muse 能连上这台电脑", desc: "EasyTier 主通道和 1MCP 都正常。" };
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-4">
       {connLoad.status === "error" && (
         <LoadError title="连接状态" error={connLoad.error} onRetry={loadConn} />
       )}
@@ -252,7 +252,7 @@ export default function Access() {
           )}
           {elevLoad.data !== null && elev.length === 0 && <div className="text-muted-foreground">暂无提权请求</div>}
           {elev.slice().reverse().map((r) => (
-            <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl border px-4 py-3">
+            <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-4 py-3">
               <div className="min-w-56 flex-1">
                 <div className="font-medium">{r.action} · {r.name}{r.port ? ` · ${r.protocol}/${r.port}` : ""}</div>
                 <div className="text-muted-foreground">{r.purpose} · 状态 {r.status}{r.result ? ` · ${r.result}` : ""}</div>

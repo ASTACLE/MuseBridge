@@ -371,7 +371,7 @@ function ExecWhitelist({ accountName, mesh, busy, onSave }: {
           {list.map((entry) => {
             const words = entry.split(/\s+/).filter(Boolean);
             return (
-              <div key={entry} className="flex flex-col gap-1 rounded-xl border px-3 py-2">
+              <div key={entry} className="flex flex-col gap-1 rounded-xl bg-muted px-4 py-3">
                 <div className="flex min-h-11 flex-wrap items-center gap-2">
                   <span className="text-xs text-muted-foreground">命令</span>
                   <code className="min-w-0 text-sm font-semibold break-all">{words[0]}</code>

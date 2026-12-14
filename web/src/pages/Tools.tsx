@@ -273,7 +273,7 @@ export default function Tools() {
           </div></section>
           {groups.length === 0 && <p className="pt-3 text-sm text-muted-foreground">没找到匹配的工具，换个词试试。</p>}
       {onemcp && <section className="pt-6">
-        <div className="rounded-xl border p-4">
+        <div className="rounded-xl bg-card p-4 shadow-card">
           <Button type="button" variant="ghost" aria-expanded={onemcpOpen} onClick={() => setOnemcpOpen(!onemcpOpen)}
             className="h-auto w-full justify-start px-0 text-left text-sm whitespace-normal">
             <span className="min-w-0 flex-1">

@@ -73,7 +73,7 @@ const mocks = {
   "/local/v1/accounts": {
     workspace: "D:\\Workspace\\Demo", pending: [],
     accounts: [{ id: "tok-demo", name: "Nyx", scopes: { search: true, read: true, write: true, exec: true }, roots: ["D:\\Workspace\\Demo"], state: "online", running_tasks: 1, last_activity: iso(5), current_task: "示例项目", device: "示例设备", has_access_key: true,
-      mesh: { file_transfer: true, remote_folder: false, folder_write: false, folder_delete: false, cross_exec: true, exec_whitelist: ["git status", "npm run build --workspace=web"] } }],
+      mesh: { role: "exec", file_transfer: true, remote_folder: false, folder_write: false, folder_delete: false, cross_exec: true, exec_whitelist: ["git status", "npm run build --workspace=web"] } }],
   },
   "/local/v1/nodes": { nodes: [{ token_id: "tok-demo", name: "Nyx", online: true, virtual_ip: "10.0.0.5", version: "0.1.0", network_up: true, last_seen: iso(2) }] },
   "/local/v1/mesh/jobs": { jobs: [] },
@@ -490,6 +490,11 @@ const capsuleState = () => evalJson(`(() => {
         noOverflow: cr.left >= 0 && cr.right <= window.innerWidth + 1,
         queueText: card.textContent.includes("排队 1"),
         hasApprove: [...card.querySelectorAll("button")].some((b) => b.textContent.trim() === "批准"),
+        cardRadius: parseFloat(getComputedStyle(card).borderTopLeftRadius),
+        cardPad: parseFloat(getComputedStyle(card).paddingTop),
+        cardBorder: parseFloat(getComputedStyle(card).borderTopWidth),
+        titleH: Math.round(card.querySelector("[data-mb-approval-title]")?.getBoundingClientRect().height || 999),
+        btnStacked: (() => { const bs=[...card.querySelectorAll("button")].filter((b)=>["批准","拒绝"].includes(b.textContent.trim())); return bs.length===2 && bs[1].getBoundingClientRect().top >= bs[0].getBoundingClientRect().bottom - 1 && bs.every((b)=>b.getBoundingClientRect().height>=44); })(),
       };
     })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
@@ -518,12 +523,13 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
     cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 48 ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
-    !cap0.approval.hasApprove || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
+    !cap0.approval.hasApprove || cap0.approval.cardRadius < 20 || cap0.approval.cardPad !== 16 ||
+    cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 30 || !cap0.approval.btnStacked || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
     capFolded?.bar || !capBack?.bar) {
   failures++;
   console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capFolded, capBack })}`);
 } else {
-  console.log("geometry OK tasks-capsule (Muse bar full width, approval card above capsule queued 1/2, typing coexists, collapse/expand)");
+  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 20px-radius approval card p-4 title one row stacked buttons above capsule queued 1/2, typing coexists, collapse/expand)");
 }
 // Wide screens keep the capsule resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -617,14 +623,25 @@ const narrowChrome = await evalJson(`(() => {
     iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
     pillBg: getComputedStyle(items[0]?.querySelector(".mb-bottom-pill")).backgroundColor,
     groupCentered: (() => { const r=items.map((b)=>b.getBoundingClientRect()); const mid=(r[0].left+r[r.length-1].right)/2; return Math.abs(mid-innerWidth/2)<=2; })(),
-    itemW: Math.round(items[0]?.getBoundingClientRect().width || 0) };
+    itemW: Math.round(items[0]?.getBoundingClientRect().width || 0),
+    navCapsule: (() => { const r=nav.getBoundingClientRect(); const cs=getComputedStyle(nav);
+      return { radius: parseFloat(cs.borderTopLeftRadius), left: Math.round(r.left),
+        rightGap: Math.round(innerWidth - r.right), bottomGap: Math.round(innerHeight - r.bottom),
+        bg: cs.backgroundColor, borderTop: parseFloat(cs.borderTopWidth),
+        pillH: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().height || 0),
+        allInside: items.every((b)=>{ const br=b.getBoundingClientRect(); return br.left>=r.left-1 && br.right<=r.right+1 && br.top>=r.top-1 && br.bottom<=r.bottom+1; }) }; })() };
 })()`);
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    narrowChrome.iconW !== 24 || !narrowChrome.groupCentered || narrowChrome.itemW !== 56 || !/rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "")) {
+    narrowChrome.iconW !== 24 || !narrowChrome.groupCentered || narrowChrome.itemW < 56 ||
+    /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
+    narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
+    narrowChrome.navCapsule.bottomGap < 6 || narrowChrome.navCapsule.borderTop !== 0 ||
+    /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
+    narrowChrome.navCapsule.pillH !== 40 || !narrowChrome.navCapsule.allInside) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav icon-only 24px compact centered, filled selected, no pill bg)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 24px)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.

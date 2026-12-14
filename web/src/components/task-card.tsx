@@ -118,7 +118,7 @@ export function TaskCard({
   return (
     <section className={cn("flex flex-col gap-3 px-1 py-2", !compact && "min-h-0 flex-1")}>
       {task.status === "waiting" && (
-        <div role="alert" className="shrink-0 rounded-lg bg-warn-bg/50 px-3 py-2 text-xs text-warn-foreground">
+        <div role="alert" className="shrink-0 rounded-xl bg-warn-bg/50 px-4 py-3 text-xs leading-relaxed text-warn-foreground">
           <div className="font-semibold">
             {autoInSec !== null ? `等你确认 · ${autoInSec} 秒后自动继续` : "等你确认，它停在这里了"}
             <span className="ml-2 text-xs font-normal opacity-80">已等 {waitedSec < 60 ? `${waitedSec} 秒` : `${Math.floor(waitedSec / 60)} 分 ${waitedSec % 60} 秒`}{waitedSec >= 300 ? "，等很久了" : ""}</span>
@@ -134,7 +134,7 @@ export function TaskCard({
         </div>
       )}
       {task.status === "stalled" && (
-        <div className="shrink-0 rounded-lg bg-warn-bg/50 px-3 py-2 text-xs text-warn-foreground">
+        <div className="shrink-0 rounded-xl bg-warn-bg/50 px-4 py-3 text-xs leading-relaxed text-warn-foreground">
           <div className="font-semibold">已停滞，它超过 5 分钟没心跳了</div>
           <p className="mt-1 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
         </div>
@@ -240,7 +240,7 @@ export function TaskCard({
         </div>
       )}
 
-      {task.warning && <p className="shrink-0 rounded-lg bg-warn-bg/40 px-3 py-2 text-xs text-warn-foreground">{task.warning}</p>}
+      {task.warning && <p className="shrink-0 rounded-xl bg-warn-bg/40 px-4 py-3 text-xs leading-relaxed text-warn-foreground">{task.warning}</p>}
 
       {compact ? (
         <p className="truncate text-sm">
@@ -255,7 +255,7 @@ export function TaskCard({
             className="h-full overflow-y-auto pr-1">
           <div className="flex flex-col gap-3 px-1">
             {task.instruction && (
-              <div className="my-1 ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+              <div className="ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                 {task.instruction}
               </div>
             )}
@@ -269,7 +269,7 @@ export function TaskCard({
                     ? item.detail
                     : "";
                   return (
-                    <p key={item.key} className="max-w-prose px-1 py-1 text-sm leading-relaxed">
+                    <p key={item.key} className="max-w-prose px-1 text-sm leading-relaxed">
                       {item.text}
                       {detail && <span className="text-muted-foreground"> {detail}</span>}
                     </p>
@@ -279,13 +279,13 @@ export function TaskCard({
                   return <FinishLine key={item.key} e={item.e} />;
                 case "system":
                   return (
-                    <p key={item.key} className="px-1 py-1 text-xs text-muted-foreground">
+                    <p key={item.key} className="px-1 text-xs leading-relaxed text-muted-foreground">
                       · {item.text}{item.count > 1 ? `（共 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
                 case "directive":
                   return (
-                    <div key={item.key} className="my-1 ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+                    <div key={item.key} className="ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                       {item.text}
                     </div>
                   );
@@ -311,7 +311,7 @@ export function TaskCard({
               (68px bottom + 44px button = 112) + 16px breathing
               room, asserted in geometry. Exactly-112 left the
               last line touching the buttons (user screenshot). */}
-          <div data-mb-stream-spacer="" className={approvalCount > 0 ? "h-[29rem]" : "h-40"} />
+          <div data-mb-stream-spacer="" className={approvalCount > 0 ? "h-[36rem]" : "h-40"} />
           </div>
           {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
               sticky float inside the stream it rode on top of
@@ -327,7 +327,7 @@ export function TaskCard({
               approval must stay reachable) without the capsule. */}
           <div
             data-mb-control-pill="visible"
-            className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex flex-col gap-2 px-1"
+            className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex flex-col gap-3 px-1"
           >
             {showJump && (
               <div className="flex justify-end pr-2">

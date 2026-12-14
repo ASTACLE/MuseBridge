@@ -74,7 +74,7 @@
   },
   {
    "reason": "stream spacer clears approval card + capsule stack",
-   "token": "h-[29rem]"
+   "token": "h-[36rem]"
   }
  ],
  "comment": "Design guard baseline (DESIGN.md). Every entry needs a reason. Counts may only shrink; adding an entry is a design decision, record it in DESIGN.md too.",

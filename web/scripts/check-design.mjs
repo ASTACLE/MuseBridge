@@ -28,7 +28,7 @@ const rules = [
   // Pill system （批5): buttons/inputs/selects/badges/menu items/
   // list rows are rounded-full; rounded-md is retired entirely
   // so the old 8px rectangle cannot creep back.
-  [/\brounded-(?:2xl|3xl|4xl|none|md)\b/g, "radius off scale, use rounded-sm(checkbox)/lg(inner block)/xl(card)/full(pill)"],
+  [/\brounded-(?:2xl|3xl|4xl|none|md)\b/g, "radius off scale, use rounded-sm(checkbox)/lg(inner block 14)/xl(card 20)/full(pill)"],
   [/\brounded(?=[\s"])/g, "bare rounded off scale, use rounded-full"],
   [/focus-visible:ring-\[3px\]/g, "stacked focus ring, the one global :focus-visible outline is the indicator (DESIGN.md)"],
   [/\bshadow-(?:xs|md|lg|xl|2xl|inner)\b/g, "shadow off scale, use shadow-sm/card/panel (shadow-none allowed)"],
@@ -267,6 +267,27 @@ for (const name of readdirSync(src, { recursive: true })) {
     console.log(`${rel}: solid destructive outside confirm dialog — entry buttons use variant="destructive-outline"`);
     bad++;
   }
+}
+// Muse alignment locks (2026-12-14 Xiaowen annotated screenshot):
+// card radius ~20 / inner block ~14, bottom nav is ONE pill
+// container with a selected pill inside (never bare icons on a
+// hairline), approval card is borderless p-4 with the title on
+// its own row. These regressed once by drift; assert the shapes.
+for (const [needle, msg] of [
+  ["--radius-xl: 1.25rem", "card radius must stay 20px (Muse card)"],
+  ["--radius-lg: 0.875rem", "inner-block radius must stay 14px"],
+  [".mb-bottom-nav{display:flex", "bottom nav capsule container missing"],
+  ["border-radius:999px;background:color-mix(in oklch,var(--card)", "bottom nav must be a filled pill container"],
+  [".mb-bottom-active .mb-bottom-pill{background:var(--accent)", "selected bottom item must carry the light pill fill"],
+]) {
+  if (!css.includes(needle)) { console.log(`index.css: ${msg}`); bad++; }
+}
+{
+  const approvals = readFileSync(join(src, "components/approvals-panel.tsx"), "utf8");
+  if (!approvals.includes("rounded-xl bg-card p-4 shadow-panel"))
+    { console.log("approvals-panel.tsx: approval card must be borderless rounded-xl bg-card p-4 (Muse card)"); bad++; }
+  if (!approvals.includes('data-mb-approval-title=""'))
+    { console.log("approvals-panel.tsx: approval title row marker missing (geometry asserts no badge squeeze)"); bad++; }
 }
 if (bad) { console.error(`check:design FAILED, ${bad} violation(s)`); process.exit(1); }
 console.log("check:design OK");

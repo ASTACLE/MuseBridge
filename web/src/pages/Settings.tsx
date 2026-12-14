@@ -109,7 +109,7 @@ export default function Settings() {
   ];
 
   return (
-    <div className="flex flex-col gap-6 pb-8">
+    <div className="flex flex-col gap-4 pb-8">
       {settingsLoad.status === "error" && (
         <LoadError title="设置" error={settingsLoad.error} onRetry={() => settingsLoad.reload()} />
       )}

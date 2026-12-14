@@ -137,33 +137,33 @@ export function ApprovalsPanel({
       data-mb-approval-card=""
       role="alertdialog"
       aria-label={approvalTitle(a)}
-      className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl border bg-card p-3 shadow-panel"
+      className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl bg-card p-4 shadow-panel"
     >
-      <div className="flex flex-col gap-2 text-sm">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
+      <div className="flex flex-col gap-3 text-sm">
+        {/* Title owns its row (Muse card): the queue count used to
+            sit beside it as a badge and squeezed the question into
+            an ugly mid-phrase wrap at narrow widths; it now rides
+            in the small-print line below. */}
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
             <ShieldAlertIcon className="size-4" />
           </span>
-          <span className="min-w-0 flex-1 font-semibold">{approvalTitle(a)}</span>
-          {mine.length > 1 && (
-            <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
-              1/{mine.length} · 排队 {mine.length - 1}
-            </span>
-          )}
+          <span data-mb-approval-title="" className="min-w-0 flex-1 text-sm leading-snug font-semibold">{approvalTitle(a)}</span>
         </div>
         {/* Full payload, wrapped, never truncated. */}
-        <pre className="max-h-20 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all">
+        <pre className="max-h-20 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
           {a.full_text}
         </pre>
-        <p className="text-xs text-muted-foreground">
-          {LEVEL_LABEL[a.decision.level] ?? a.decision.level}
-          {a.decision.reasons.length > 0 && ` · ${a.decision.reasons.join("；")}`} ·{" "}
-          {a.decision.reversible ? "能撤销" : "不能撤销"} · {expiryText(a.expires_at)} ·
-          改一个字都要重新批
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {mine.length > 1 && `1/${mine.length} · 排队 ${mine.length - 1}。`}
+          {LEVEL_LABEL[a.decision.level] ?? a.decision.level}动作
+          {a.decision.reasons.length > 0 && `，${a.decision.reasons.join("；")}`}，
+          {a.decision.reversible ? "能撤销" : "不能撤销"}，{expiryText(a.expires_at)}；
+          改一个字都要重新批。
           {a.request.dir ? (
-            <span className="break-all"> · 在 {a.request.dir}</span>
+            <span className="break-all">在 {a.request.dir}。</span>
           ) : a.request.target ? (
-            <span className="break-all"> · 目标：{a.request.target}</span>
+            <span className="break-all">目标：{a.request.target}。</span>
           ) : null}
         </p>
         {a.review_state === "queued" && (
@@ -174,13 +174,16 @@ export function ApprovalsPanel({
             独立审查未通过，已转你决定{a.review_reason ? `：${a.review_reason}` : ""}
           </p>
         )}
-        <div className="flex gap-2">
-          <Button className="mb-hit mb-hit-y8 min-w-0 flex-1" onClick={() => void decide(a, true)}>
+        {/* Muse Allow/Deny: stacked full-width pills, primary
+            first, quiet secondary under it. */}
+        <div className="flex flex-col gap-2">
+          <Button size="lg" className="mb-hit mb-hit-y8 h-11 w-full" onClick={() => void decide(a, true)}>
             批准
           </Button>
           <Button
             variant="secondary"
-            className="mb-hit mb-hit-y8 min-w-0 flex-1"
+            size="lg"
+            className="mb-hit mb-hit-y8 h-11 w-full"
             onClick={() => {
               // First tap opens the reason box (never send an
               // empty-reason reject by accident); second confirms.

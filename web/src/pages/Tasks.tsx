@@ -158,7 +158,7 @@ export default function Tasks() {
   }
   if (tasks.length === 0) {
     return (
-      <div className="flex h-full flex-col gap-3">
+      <div className="flex h-full flex-col gap-4">
         {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
         <Card><CardContent>
           <p className="text-sm text-muted-foreground">
@@ -180,7 +180,7 @@ export default function Tasks() {
   };
   const deletable = (t: TaskInfo) => ["done","stopped","stalled","closeable","paused"].includes(t.status);
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-4">
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
       {pendingApprovals.length > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
