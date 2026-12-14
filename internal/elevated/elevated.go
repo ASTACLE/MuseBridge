@@ -20,7 +20,18 @@ type Request struct {
 	Port     int    `json:"port,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 	Purpose  string `json:"purpose"`
-	Status   string `json:"status"`
+	// Diagnose-only enum parameters (action=diagnose). Every
+	// field is whitelist-validated; irrelevant fields must stay
+	// empty so nothing can be smuggled past the approval card.
+	DiagKind  string `json:"diag_kind,omitempty"`
+	Drive     string `json:"drive,omitempty"`
+	Log       string `json:"log,omitempty"`
+	Count     int    `json:"count,omitempty"`
+	Level     string `json:"level,omitempty"`
+	State     string `json:"state,omitempty"`
+	Key       string `json:"key,omitempty"`
+	Requester string `json:"requester,omitempty"` // token id, audit + result ownership
+	Status    string `json:"status"`
 	Created  string `json:"created"`
 	Result   string `json:"result,omitempty"`
 }
@@ -33,11 +44,14 @@ func Validate(r Request) error { return validate(r, true) }
 // required when a request is created (the user reads it before
 // approving); the elevated helper never sees it.
 func validate(r Request, needPurpose bool) error {
-	if !nameRe.MatchString(r.Name) {
-		return fmt.Errorf("invalid name")
-	}
 	if needPurpose && r.Purpose == "" {
 		return fmt.Errorf("purpose required")
+	}
+	if r.Action == "diagnose" {
+		return validateDiagnose(r)
+	}
+	if !nameRe.MatchString(r.Name) {
+		return fmt.Errorf("invalid name")
 	}
 	switch r.Action {
 	case "firewall-allow", "firewall-remove":
@@ -161,12 +175,49 @@ func (s *Store) saveLocked() {
 		_ = os.Rename(tmp, s.path)
 	}
 }
+func (s *Store) Get(id string) (Request, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.expireLocked()
+	r, ok := s.items[id]
+	if !ok {
+		return Request{}, false
+	}
+	return *r, true
+}
+
 func (s *Store) Create(r Request) (Request, error) {
+	if len([]rune(r.Purpose)) > 500 {
+		return r, fmt.Errorf("purpose too long")
+	}
+	r.ID, r.Status, r.Result, r.Created = "", "", "", ""
+	if r.Action == "diagnose" {
+		r.Name = r.DiagKind
+	}
 	if e := Validate(r); e != nil {
 		return r, e
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.expireLocked()
+	pending := 0
+	for _, it := range s.items {
+		if it.Status == "pending" {
+			pending++
+		}
+	}
+	if pending >= 5 {
+		return r, fmt.Errorf("too many pending elevated requests; decide the existing cards first")
+	}
+	// Prune finished history so results cannot grow unbounded.
+	for len(s.order) > 50 {
+		oldest := s.order[0]
+		if s.items[oldest].Status == "pending" {
+			break
+		}
+		delete(s.items, oldest)
+		s.order = s.order[1:]
+	}
 	// A failed rand must not mint a predictable/zero id, and a
 	// collision must not silently replace a pending request.
 	for {

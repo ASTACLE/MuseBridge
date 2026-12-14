@@ -34,7 +34,11 @@ const READ_TOOLS = ["report", "list", "read", "search"];
 interface ElevatedRequest {
   id: string; action: string; name: string; port?: number;
   protocol?: string; purpose: string; status: string; result?: string;
+  diag_kind?: string; drive?: string; log?: string; count?: number;
+  level?: string; state?: string; key?: string;
+  requester?: string; created?: string; title?: string;
 }
+
 
 export default function Access() {
   const confirm = useConfirm();
@@ -242,7 +246,7 @@ export default function Access() {
       <Card>
         <CardContent className="flex flex-col gap-3 text-sm">
           <div className="font-medium">提权助手</div>
-          <div className="text-muted-foreground">需要管理员权限的操作（防火墙、服务）先在这里批准，批准后 Windows 会弹 UAC，再点一次「是」才执行。</div>
+          <div className="text-muted-foreground">需要管理员权限的操作（防火墙、服务、只读诊断）先在这里批准，批准后 Windows 会弹 UAC，再点一次「是」才执行。</div>
           {elevLoad.status === "loading" && <LoadSkeleton />}
           {elevLoad.status === "error" && (
             <LoadError title="提权请求" error={elevLoad.error} onRetry={loadElev} />
@@ -254,8 +258,11 @@ export default function Access() {
           {elev.slice().reverse().map((r) => (
             <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-muted px-4 py-3">
               <div className="min-w-56 flex-1">
-                <div className="font-medium">{r.action} · {r.name}{r.port ? ` · ${r.protocol}/${r.port}` : ""}</div>
-                <div className="text-muted-foreground">{r.purpose} · 状态 {r.status}{r.result ? ` · ${r.result}` : ""}</div>
+                <div className="font-medium">{r.action === "diagnose" ? (r.title ?? "允许 Muse 只读诊断吗") : `${r.action} · ${r.name}${r.port ? ` · ${r.protocol}/${r.port}` : ""}`}</div>
+                <div className="text-muted-foreground">为什么读：{r.purpose} · 状态 {r.status}{r.requester ? ` · 申请账号 ${r.requester}` : ""}{r.created ? ` · ${new Date(r.created).toLocaleString()}` : ""}</div>
+                {r.action === "diagnose" && <div className="text-muted-foreground">范围：{[r.drive && `${r.drive} 盘`, r.log, r.count && `最近 ${r.count} 条`, r.level === "error-warning" ? "只错误警告" : r.level, r.state, r.key && `注册表 ${r.key}（含子键）`].filter(Boolean).join(" · ") || "固定模板"}</div>}
+                {r.action === "diagnose" && <div className="text-muted-foreground">只读：不写文件、不改设置、不启停服务。批准后还要在 Windows UAC 点「是」，结果回传 Muse 并记审计。</div>}
+                {r.result && <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-background p-3 text-xs">{r.result}</pre>}
               </div>
               {r.status === "pending" && (<>
                 <Button size="sm" onClick={() => decideElev(r, true)}>批准</Button>

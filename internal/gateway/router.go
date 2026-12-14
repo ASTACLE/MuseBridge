@@ -101,6 +101,8 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/tasks/{id}/delete", s.localTaskDeleteHandler)
 	mux.HandleFunc("/local/v1/tasks-clear-finished", s.localTasksClearFinishedHandler)
 	mux.HandleFunc("/local/v1/settings", s.localSettingsHandler)
+	mux.HandleFunc("/api/v1/elevated/diagnose", s.requireOp(token.OpExec, "exec", s.diagnoseCreateHandler))
+	mux.HandleFunc("/api/v1/elevated/{id}", s.requireScope(token.OpExec, s.diagnoseGetHandler))
 	mux.HandleFunc("/local/v1/elevated", s.localElevatedHandler)
 	mux.HandleFunc("/local/v1/elevated/{id}/approve", s.localElevatedDecideHandler)
 	mux.HandleFunc("/local/v1/elevated/{id}/reject", s.localElevatedDecideHandler)
