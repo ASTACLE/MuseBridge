@@ -233,19 +233,18 @@ func newInviteCode() (string, error) {
 	return strings.ToUpper(hex.EncodeToString(b[:])), nil
 }
 
-// defaultEasyTierGateway is the PC's Link address, the fallback
-// for the invite sentence when no EasyTier listener is configured,
-// so the sentence never carries a broken empty address.
-const defaultEasyTierGateway = "http://10.0.0.1:18080"
-
 // gatewayURL is the address a new Muse knocks on: the EasyTier
-// main channel (Link) only. The tailnet backup was removed; a
-// sentence pointing at it would knock on a dead door.
+// main channel (Link) only, from the configured ExtraAddr
+// (MUSEBRIDGE_EXTRA_ADDR or config.json "extra_addr"). The
+// tailnet backup was removed; a sentence pointing at it would
+// knock on a dead door. Unconfigured returns "" — an honest
+// "not set up" the callers surface — never a guessed address
+// from one operator's subnet layout.
 func (s *Server) gatewayURL() string {
 	if s.cfg.ExtraAddr != "" {
 		return "http://" + s.cfg.ExtraAddr
 	}
-	return defaultEasyTierGateway
+	return ""
 }
 
 func (s *Server) localPairingCreateHandler(w http.ResponseWriter, r *http.Request) {
@@ -481,7 +480,7 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	if !s.exchangeAllowed(exchangeClientIP(r)) {
+	if !s.exchangeAllowed(s.exchangeClientIP(r)) {
 		writeAPIError(w, http.StatusTooManyRequests, "尝试太频繁了，等一分钟再试")
 		return
 	}

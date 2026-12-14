@@ -1,11 +1,24 @@
 # 安装与首次运行
 
-## 工具链（2026-12-08 在小文电脑上实测的版本）
+## 工具链（与现网 PC 实际版本一致，每样只有一个来源）
 
-- Go 1.27.4（windows/amd64）
-- Node.js v26.13.1、npm 11.20.0、pnpm 12.25.1
+- Go 1.27.4（windows/amd64）——来源：`go.mod` 的 `go` 指令
+  （CI 的 setup-go 读 `go-version-file: go.mod`；与 `go` 指令
+  同版本的 `toolchain` 行会被 `go mod tidy` 当冗余删掉，所以
+  不单独留一行，免得构建后工作区变脏）
+- Node.js v26.13.1、npm 11.20.0——来源：仓库根 `.nvmrc`
+  （CI 的 setup-node 读 `node-version-file: .nvmrc`；
+  `web/package.json` 的 `engines.node` 与它一致，门禁测试盯着）
+- pnpm 12.25.1——来源：`web/package.json` 的 `packageManager`
+  （CI 的 pnpm/action-setup 读 `package_json_file`；
+  `engines.pnpm` 与它一致）
 - WebView2 Runtime 158.0.4370.61（窗口渲染靠它，没装窗口打不开）
 - MyGo v0.10.0（已钉死在 `go.mod`，模块缓存里有，不用现下）
+
+升级工具链时只改上面对应的来源文件，再同步本节数字；
+`scripts/test_agent_scripts.py`（CI 里跑）会拦住几处对不上的情况。
+不用这些工具链也能跑成品：Setup/zip 包自带运行时，见 README
+「下载安装」。
 
 ## 端口
 
@@ -30,7 +43,25 @@ scripts/build.ps1
 `$env:MUSEBRIDGE_PROXY = "http://127.0.0.1:7890"`），
 CI 和无代理环境直接跑即可。
 
-## 运行
+## 运行与部署（稳定启动器）
+
+计划任务 `MuseBridge-Launch` 的动作固定指向
+`<部署根目录>\release\musebridge-launch.exe`（稳定启动器，
+`cmd/stable-launcher`，无控制台窗口版），永远不用改指向。
+它读部署根目录的 `current.json` 指针，拉起指针指向的版本；
+当前版本起不来（缺文件或刚起就非零退出）时自动回退上一
+版本，每次决定记在部署根目录的 `launcher.log`。
+
+- 首次/迁移任务（只做一次，旧任务是管理员建的则需一次
+  管理员 PowerShell）：`scripts\install-launch-task.ps1`
+  （`-DeployRoot` 可参数化，默认仓库根目录）。
+- 部署：`scripts\deploy.ps1` 构建、暂存新版本目录、用稳定
+  启动器试运行新版、健康检查通过后才翻 `current.json`
+  指针；失败自动翻回并拉起上一版本。部署不再改计划任务
+  指向，普通用户权限即可。
+- 不用计划任务时降级：直接双击版本目录里的
+  `musebridge.exe`，或双击稳定启动器（无指针的平铺安装
+  会拉起同目录的 `musebridge.exe`）。
 
 双击 `musebridge.exe`。窗口打开后：
 

@@ -8,7 +8,7 @@
 
 1. 电脑上建裸仓库中转站（每个项目一个）：
    `powershell -File scripts\git-sync\pc-setup-mirror.ps1 -Project MuseBridge -GitHubRepo ASTACLE/MuseBridge -Public`
-   它做三件事：建 `D:\Workspace\Muse\git-mirror\MuseBridge.git` 裸仓库、
+   它做三件事：建 `<授权根目录>\git-mirror\MuseBridge.git`（或 `MB_GIT_MIRROR` 指定） 裸仓库、
    装 post-receive 钩子（收到推送自动镜像 GitHub）、把 GitHub 设为裸仓库的 remote。
    公开仓库加 `-Public`：镜像前脱敏扫描，命中就拦下并写日志，不往外发；
    还可加 `-RequireApproval`：每次镜像前等小文在电脑上确认（生成待批文件，
@@ -44,7 +44,7 @@
 
 ## 状态
 
-2026-12-09 已部署：电脑裸仓库 `D:\Workspace\Muse\git-mirror\MuseBridge.git`
+2026-12-09 已部署：电脑裸仓库 `<授权根目录>\git-mirror\MuseBridge.git`（或 `MB_GIT_MIRROR` 指定）
 （家目录 junction `git-mirror` 供 SSH 相对路径）、post-receive 钩子、脱敏扫描、
 失败排队重试（无周期轮询）、电脑工作副本 `MuseBridge-repo`。
 云电脑已真推 main + v0.3.0 tag 到电脑裸仓库。

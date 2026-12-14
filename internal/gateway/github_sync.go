@@ -19,13 +19,21 @@ import (
 // Manager 网页登录，凭据只进 Windows 凭据管理器，MB 不读不存
 // 凭据值。登录成功后自动镜像推送裸仓库到 GitHub。
 
-const defaultBareRepo = `D:\Workspace\Muse\git-mirror\MuseBridge.git`
-
-func bareRepoPath() string {
+// bareRepoPath resolves the local mirror bare repo: MB_GIT_MIRROR
+// wins, else <workspace root>/git-mirror/MuseBridge.git derived
+// from the configured authorized root. No compiled-in path from
+// one operator's disk; unconfigured root yields "" and callers
+// report the mirror as not ready instead of probing a stranger's
+// drive layout.
+func (s *Server) bareRepoPath() string {
 	if p := os.Getenv("MB_GIT_MIRROR"); p != "" {
 		return p
 	}
-	return defaultBareRepo
+	root, ok := s.roots.Dir("muse")
+	if !ok || root == "" {
+		return ""
+	}
+	return filepath.Join(root, "git-mirror", "MuseBridge.git")
 }
 
 type ghSyncState struct {
@@ -84,14 +92,14 @@ func invalidateGHProbe() {
 	ghProbe.mu.Unlock()
 }
 
-func probeGitHub() (loggedIn bool, repo string) {
+func (s *Server) probeGitHub() (loggedIn bool, repo string) {
 	ghProbe.mu.Lock()
 	defer ghProbe.mu.Unlock()
 	if ghProbe.valid && time.Since(ghProbe.at) < 5*time.Minute {
 		return ghProbe.loggedIn, ghProbe.repo
 	}
 	ghProbe.loggedIn, _ = githubCredentialExists()
-	ghProbe.repo = githubRepoName()
+	ghProbe.repo = s.githubRepoName()
 	ghProbe.at, ghProbe.valid = time.Now(), true
 	return ghProbe.loggedIn, ghProbe.repo
 }
@@ -118,10 +126,10 @@ func githubCredentialExists() (bool, error) {
 
 var repoURLRe = regexp.MustCompile(`github\.com[:/]([^/]+/[^/.]+)`)
 
-func githubRepoName() string {
+func (s *Server) githubRepoName() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", bareRepoPath(), "remote", "get-url", "github")
+	cmd := exec.CommandContext(ctx, "git", "-C", s.bareRepoPath(), "remote", "get-url", "github")
 	procwin.Hide(cmd)
 	out, err := cmd.Output()
 	if err != nil {
@@ -134,8 +142,8 @@ func githubRepoName() string {
 }
 
 // lastSync reads the mirror queue log tail for a human status.
-func lastSync() (string, string) {
-	queue := filepath.Join(filepath.Dir(bareRepoPath()), ".mb-sync-queue")
+func (s *Server) lastSync() (string, string) {
+	queue := filepath.Join(filepath.Dir(s.bareRepoPath()), ".mb-sync-queue")
 	data, err := os.ReadFile(filepath.Join(queue, "mirror.log"))
 	if err != nil {
 		return "", ""
@@ -157,12 +165,12 @@ func lastSync() (string, string) {
 
 func (s *Server) githubSyncStatus() map[string]any {
 	phase, message := ghSync.get()
-	loggedIn, repo := probeGitHub()
-	at, result := lastSync()
+	loggedIn, repo := s.probeGitHub()
+	at, result := s.lastSync()
 	return map[string]any{
 		"logged_in": loggedIn, "phase": phase, "message": message,
 		"repo": repo, "last_sync_at": at, "last_sync_result": result,
-		"mirror_ready": dirExists(bareRepoPath()),
+		"mirror_ready": dirExists(s.bareRepoPath()),
 	}
 }
 
@@ -211,7 +219,7 @@ func (s *Server) runGitHubLogin() {
 func (s *Server) mirrorPush(ctx context.Context) {
 	pushCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(pushCtx, "git", "-C", bareRepoPath(),
+	cmd := exec.CommandContext(pushCtx, "git", "-C", s.bareRepoPath(),
 		"push", "--force", "github", "main:main", "refs/tags/*:refs/tags/*")
 	procwin.Hide(cmd)
 	// Silent: auto-push must never pop a credential window.
@@ -223,7 +231,7 @@ func (s *Server) mirrorPush(ctx context.Context) {
 	}
 	// Read-back verify like pc-mirror.ps1: push exit 0 alone is
 	// not proof GitHub main matches the bare repo.
-	if verr := verifyMirrorReadBack(pushCtx); verr != nil {
+	if verr := s.verifyMirrorReadBack(pushCtx); verr != nil {
 		ghSync.set("error", "推送后回读不一致，没报已同步："+verr.Error()+"。点「立即同步」重试")
 		return
 	}
@@ -233,7 +241,7 @@ func (s *Server) mirrorPush(ctx context.Context) {
 	// pending marker re-pushes later, a missing log line hides
 	// the sync from the mirror history).
 	var warnings []string
-	queue := filepath.Join(filepath.Dir(bareRepoPath()), ".mb-sync-queue")
+	queue := filepath.Join(filepath.Dir(s.bareRepoPath()), ".mb-sync-queue")
 	if err := os.MkdirAll(queue, 0o755); err != nil {
 		warnings = append(warnings, "同步队列目录建不了："+err.Error())
 	} else {
@@ -256,7 +264,7 @@ func (s *Server) mirrorPush(ctx context.Context) {
 		}
 	}
 	invalidateGHProbe()
-	if _, repo := probeGitHub(); repo != "" {
+	if _, repo := s.probeGitHub(); repo != "" {
 		s.act.SetRepoURL("https://github.com/" + repo)
 	}
 	if len(warnings) > 0 {
@@ -271,7 +279,7 @@ func (s *Server) localGitHubSyncNowHandler(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	if loggedIn, _ := probeGitHub(); !loggedIn {
+	if loggedIn, _ := s.probeGitHub(); !loggedIn {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "还没登录 GitHub，先点安装登录"})
 		return
 	}
@@ -353,14 +361,14 @@ func deleteGitHubCredential(deleteFn func() error, existsFn func() (bool, error)
 // verifyMirrorReadBack compares GitHub main (ls-remote) with the
 // bare repo main. Extra remote tags are reported with guidance
 // instead of an unexplained permanent mismatch.
-func verifyMirrorReadBack(ctx context.Context) error {
-	local := exec.CommandContext(ctx, "git", "-C", bareRepoPath(), "rev-parse", "refs/heads/main")
+func (s *Server) verifyMirrorReadBack(ctx context.Context) error {
+	local := exec.CommandContext(ctx, "git", "-C", s.bareRepoPath(), "rev-parse", "refs/heads/main")
 	procwin.Hide(local)
 	localOut, err := local.Output()
 	if err != nil {
 		return fmt.Errorf("读本地裸仓 main 失败：%v", err)
 	}
-	remote := exec.CommandContext(ctx, "git", "-C", bareRepoPath(), "ls-remote", "github", "refs/heads/main")
+	remote := exec.CommandContext(ctx, "git", "-C", s.bareRepoPath(), "ls-remote", "github", "refs/heads/main")
 	procwin.Hide(remote)
 	remote.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	remoteOut, err := remote.Output()

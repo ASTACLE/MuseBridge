@@ -89,7 +89,10 @@ IP、初始节点）加密下发（协议 v2），密钥不进提示词、不进
 
 ## 从源码构建（开发）
 
-1. 装好 Go、Node.js、pnpm（版本见 `docs/setup.md`），并准备好 1MCP。
+1. 装好 Go 1.27.4、Node.js v26.13.1、pnpm 12.25.1（单一来源
+   分别是 `go.mod`、仓库根 `.nvmrc`、`web/package.json` 的
+   `packageManager`，CI 读同一来源；说明见 `docs/setup.md`），
+   并准备好 1MCP。
 2. `scripts/build.ps1`：装前端依赖、构建前端、编出 `musebridge.exe`。
 3. 双击 `musebridge.exe`。日志在 `%AppData%\MuseBridge\musebridge.log`。
 
@@ -101,6 +104,10 @@ IP、初始节点）加密下发（协议 v2），密钥不进提示词、不进
 - MuseMesh 节点工具在独立仓库 ASTACLE/MuseMesh；本仓只留网关
   中枢（`internal/gateway/mesh.go`、`nodes.go`）与节点总控页
 - `cmd/launcher/`：命令执行器（作业对象管进程树，取消/超时杀整棵树）
+- `cmd/stable-launcher/`：稳定路径启动器（计划任务固定指向
+  `release/musebridge-launch.exe`，读 `current.json` 指针拉起
+  当前版本、失败回退上一版本；任务只用
+  `scripts/install-launch-task.ps1` 建一次，部署不改指向）
 - `internal/gateway/`：HTTP 服务、路由、任务汇报闸门、账号/插件本地接口
 - `internal/activity/`：活动流记录与任务持久化
 - `internal/checkpoint/`：任务开始存档点、改动汇总、撤销
@@ -115,7 +122,7 @@ IP、初始节点）加密下发（协议 v2），密钥不进提示词、不进
 - `internal/shell/`：MyGo 窗口、托盘、单实例锁
 - `internal/config/`：配置与数据目录
 - `web/`：React 前端（TypeScript + Vite，pnpm 管理依赖）
-- `scripts/`：构建、开发、1MCP 打包与 git 同步脚本
+- `scripts/`：构建、部署、计划任务安装、开发、1MCP 打包与 git 同步脚本
 - `assets/`：logo 等静态资源
 - `docs/`：安装说明（`setup.md`）、git 同步方案（`git-sync.md`）、
   账号页设计（`accounts-page-design.md`）、架构决策记录（`adr/`）；
@@ -159,6 +166,26 @@ fallback（如 helper 里经尾网 9444 的备用路）随之失效——EasyTie
 断时没有备用通道，Muse 连不上，直到主通道恢复；这正是移除
 的取舍，不留假入口。换一台机器复用：装 EasyTier 入 Link、
 设监听地址即可，不依赖作者的云端/单机配套。
+
+### 配置（换机器复用）
+
+机器相关的地址/路径一律是配置，没有写死在程序里的作者机器
+默认值。统一规则：环境变量优先，其次数据目录的
+`config.json`，都没有就是未配置（明确报错/降级，不猜地址）。
+
+| 配置 | 环境变量 | `config.json` / 其它文件 | 未配置时 |
+| --- | --- | --- | --- |
+| MB 虚拟网监听地址 | `MUSEBRIDGE_EXTRA_ADDR`（如 `10.0.0.1:18080`，只许私网/回环） | `extra_addr` | 只听回环；新节点下发与接入文本明确报未配置 |
+| 授权工作区根目录 | `MUSEBRIDGE_WORKSPACE_ROOT` | `workspace_root` | 文件路由拒绝该根；旧部署首次启动自动从现有账号记录的共同根目录迁移并落盘 |
+| 中继成员地址（手机 UI 入口） | `MUSEBRIDGE_LOCAL_RELAY_IP`（`none` 关闭） | `local_relay_ip` | 用网段约定地址（中继成员的保留位） |
+| Link 初始节点 | `MUSEBRIDGE_LINK_PEERS`（逗号分隔 `tcp://`/`udp://`） | `link-config.json` 的 `peers`（设置页保存时落盘，已保存的值优先于环境变量） | 保存 Link 密码/批准新节点时明确报未配置，不下发空节点包 |
+| GitHub 镜像裸仓 | `MB_GIT_MIRROR` | 派生：`<授权根目录>/git-mirror/MuseBridge.git` | 镜像状态报未就绪 |
+
+已有部署升级注意：Link 初始节点在当初保存 Link 密码时已落盘
+到 `link-config.json`，工作区根目录首次启动自动迁移，两者都
+不用手动补。唯一要确认的是虚拟网监听地址：以前靠程序里猜的
+地址下发新节点，现在必须真配置（环境变量或 `extra_addr`），
+没配时批准新节点会明确报错并保留敲门，配好重试即可。
 
 ### agent 侧配套（统一 MuseMesh 节点工具）
 

@@ -64,6 +64,37 @@ func TestVerifyDetectsDeletion(t *testing.T) {
 	}
 }
 
+// A directory where audit.log belongs is corruption, not an
+// empty log: Tail/TailOps/Verify must error on every platform.
+// Windows directories report Size()==0, which used to make
+// readLastLines return "no entries, no error" there while Linux
+// surfaced EISDIR — so the dashboard's history-error state never
+// triggered on the PC.
+func TestAuditLogPathIsDirectoryErrors(t *testing.T) {
+	dir := t.TempDir()
+	l, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.Close()
+	path := filepath.Join(dir, "audit.log")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Tail(10); err == nil {
+		t.Fatal("Tail on a directory must error, not report empty history")
+	}
+	if _, err := l.TailOps(10, OpExecStart); err == nil {
+		t.Fatal("TailOps on a directory must error, not report empty history")
+	}
+	if err := Verify(path); err == nil {
+		t.Fatal("Verify on a directory must error, not pass an empty chain")
+	}
+}
+
 func TestStructuredEventRedactsAndChainVerifies(t *testing.T) {
 	dir := t.TempDir()
 	l, err := New(dir)

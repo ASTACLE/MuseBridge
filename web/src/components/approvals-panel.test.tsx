@@ -19,10 +19,12 @@ const approval: Approval = {
   },
 };
 
-const mockState = vi.hoisted(() => ({
-  pending: [] as Approval[],
-  error: null as string | null,
-}));
+const mockState = vi.hoisted(
+  (): { pending: Approval[]; error: string | null } => ({
+    pending: [],
+    error: null,
+  }),
+);
 vi.mock("@/lib/api", () => ({
   getJson: () => mockState.error
     ? Promise.reject(new Error(mockState.error))

@@ -117,18 +117,19 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   );
 
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const returnFocusRef = useRef<Element | null>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (current) {
-      if (!returnFocusRef.current) returnFocusRef.current = document.activeElement;
+      if (!returnFocusRef.current && document.activeElement instanceof HTMLElement)
+        returnFocusRef.current = document.activeElement;
       // Initial focus lands on 取消， never on the destructive
       // button: Enter/Space by reflex must not confirm.
       const t = setTimeout(() => cancelRef.current?.focus(), 0);
       return () => clearTimeout(t);
     }
-    const el = returnFocusRef.current as HTMLElement | null;
+    const el = returnFocusRef.current;
     returnFocusRef.current = null;
-    el?.focus?.();
+    el?.focus();
   }, [current]);
 
   const opts = current?.opts ?? null;

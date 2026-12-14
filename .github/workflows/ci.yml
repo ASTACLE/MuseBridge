@@ -30,6 +30,10 @@ jobs:
       # pure checkout compiles and tests without a frontend build.
       - run: go vet ./...
       - run: go test -shuffle=on ./...
+      # Script gates: toolchain pins stay single-sourced and the
+      # scheduled-task action stays on the stable launcher (never
+      # cmd/powershell, which flashes a black window).
+      - run: python3 scripts/test_agent_scripts.py
 
   web:
     name: web design/lint/test/build
@@ -39,12 +43,14 @@ jobs:
         working-directory: web
     steps:
       - uses: actions/checkout@v4
+      # pnpm version single source: web/package.json packageManager.
       - uses: pnpm/action-setup@v4
         with:
-          version: 10
+          package_json_file: web/package.json
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Node version single source: repo-root .nvmrc.
+          node-version-file: .nvmrc
           cache: pnpm
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile

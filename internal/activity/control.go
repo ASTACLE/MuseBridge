@@ -44,7 +44,7 @@ func (s *Store) AddDirective(id, text string) (Task, bool) {
 	t.Directives = append(t.Directives, Directive{Text: text, At: time.Now().UTC(), Source: "user"})
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, true
+	return cloneTask(t), true
 }
 
 // TakeDirectives consumes pending directives (delivery point).
@@ -119,7 +119,7 @@ func (s *Store) SetTaskControl(id, action string) (Task, bool) {
 	t.LastActivityAt = now
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, true
+	return cloneTask(t), true
 }
 
 // DeleteTask removes one history task (done/stopped/paused).

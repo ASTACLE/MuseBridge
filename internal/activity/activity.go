@@ -460,8 +460,12 @@ func (s *Store) SetTier(tool, tier string) bool {
 	return true
 }
 
-// Record appends one activity event and returns its id.
+// Record appends one activity event and returns its id. The
+// input is cloned first: Event.Summary is a pointer the caller
+// may keep mutating after Record returns, and the stored event
+// must not change (or race snapshot marshaling) under it.
 func (s *Store) Record(e Event) int64 {
+	e = cloneEvent(e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nextID++
@@ -522,6 +526,22 @@ func (s *Store) UpdateEventOutput(id int64, output, status string) {
 	}
 }
 
+// cloneEvent deep-copies an event's finish summary (the only
+// reference field), for the same reason cloneTask exists:
+// snapshots are marshaled after the store lock is released.
+func cloneEvent(e Event) Event {
+	if e.Summary != nil {
+		sum := *e.Summary
+		sum.Evidence = append([]string(nil), e.Summary.Evidence...)
+		if e.Summary.Files != nil {
+			files := append([]string(nil), (*e.Summary.Files)...)
+			sum.Files = &files
+		}
+		e.Summary = &sum
+	}
+	return e
+}
+
 // Snapshot is what the floating window and dashboard poll.
 type Snapshot struct {
 	Mode     string   `json:"mode"`
@@ -558,7 +578,7 @@ func (s *Store) Snapshot(n int) Snapshot {
 	}
 	events := make([]Event, 0, n)
 	for i := len(all) - 1; i >= len(all)-n; i-- {
-		events = append(events, all[i])
+		events = append(events, cloneEvent(all[i]))
 	}
 	var bytesMin int64
 	cutoff := time.Now().Add(-time.Minute)
@@ -571,7 +591,7 @@ func (s *Store) Snapshot(n int) Snapshot {
 	var sec []Event
 	for i := len(all) - 1; i >= 0 && len(sec) < 20; i-- {
 		if all[i].Security {
-			sec = append(sec, all[i])
+			sec = append(sec, cloneEvent(all[i]))
 		}
 	}
 	return Snapshot{

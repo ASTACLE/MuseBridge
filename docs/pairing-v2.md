@@ -76,9 +76,11 @@
   比对），下发时带 `/24` 后缀（节点直接写 EasyTier `--ipv4`，
   裸地址路由前缀不明）；账号记录（token 文件 `virtual_ip`
   字段）存裸地址防重启撞号。
-  `peers` 默认 `["tcp://129.225.147.78:443"]` 可配置，
-  `mb_virtual_ip` 10.0.0.1、`mb_port` 18080（ExtraAddr 配置
-  不同则以其为准）。
+  `peers` 无编译默认值：已保存的 `link-config.json` 优先，
+  其次环境变量 `MUSEBRIDGE_LINK_PEERS`，都没有则批准时
+  明确报错不下发；`mb_virtual_ip`/`mb_port` 取配置的
+  ExtraAddr（`MUSEBRIDGE_EXTRA_ADDR` 或 config.json
+  `extra_addr`），未配置同样报错保留敲门。
 - Link 密码（`link_secret`）只经本地接口
   `GET/POST /local/v1/settings/link-secret` 写入（沿用 /local/
   鉴权），AES-256-GCM 加密落盘（本机密钥文件 0600），接口永不

@@ -71,7 +71,7 @@ func TestExchangeClientIPBuckets(t *testing.T) {
 		if xff != "" {
 			req.Header.Set("X-Forwarded-For", xff)
 		}
-		return exchangeClientIP(req)
+		return (&Server{}).exchangeClientIP(req)
 	}
 	cases := []struct{ remote, xff, want string }{
 		{"10.0.0.10:5000", "203.0.113.7", "relay:203.0.113.7"},
@@ -99,5 +99,61 @@ func TestExchangeClientIPBuckets(t *testing.T) {
 	}
 	if !s.exchangeAllowed("relay:203.0.113.8") {
 		t.Fatal("different client behind relay must not share the bucket")
+	}
+}
+
+// Clickjacking guard: every response through securityGuard —
+// page, API, and rejections alike — carries DENY +
+// frame-ancestors 'none'. Top-level WebView/Android loads are
+// not frames and stay unaffected.
+func TestFrameProtectionHeaders(t *testing.T) {
+	s := &Server{cfg: config.Config{ExtraAddr: "10.0.0.1:18080"}, session: "test-session-token-0123456789abcdef"}
+	h := s.securityGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200) }))
+	cases := []struct{ path, remote, host, session string }{
+		{"/", "127.0.0.1:5000", "127.0.0.1:18080", ""},
+		{"/api/v1/health", "127.0.0.1:5000", "127.0.0.1:18080", ""},
+		{"/local/v1/tokens", "127.0.0.1:5000", "127.0.0.1:18080", s.session},
+		// Rejections carry the headers too.
+		{"/local/v1/tokens", "127.0.0.1:5000", "127.0.0.1:18080", ""},
+		{"/api/v1/health", "127.0.0.1:5000", "evil.example", ""},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodGet, c.path, nil)
+		req.RemoteAddr = c.remote
+		req.Host = c.host
+		if c.session != "" {
+			req.Header.Set("X-MB-Session", c.session)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s (%d): X-Frame-Options = %q, want DENY", c.path, rec.Code, got)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Errorf("%s (%d): CSP = %q, want frame-ancestors 'none'", c.path, rec.Code, got)
+		}
+	}
+}
+
+// Relay address resolution: config file value (cfg) beats the
+// reserved-subnet convention, environment beats both, "none"
+// disables. Existing deployments with no configuration keep the
+// conventional relay address.
+func TestLocalRelayIPResolution(t *testing.T) {
+	t.Setenv("MUSEBRIDGE_LOCAL_RELAY_IP", "")
+	if got := (&Server{}).localRelayIP(); got != defaultLocalRelayIP {
+		t.Fatalf("unconfigured relay = %q, want convention %q", got, defaultLocalRelayIP)
+	}
+	s := &Server{cfg: config.Config{LocalRelayIP: "10.9.8.10"}}
+	if got := s.localRelayIP(); got != "10.9.8.10" {
+		t.Fatalf("config relay = %q", got)
+	}
+	t.Setenv("MUSEBRIDGE_LOCAL_RELAY_IP", "10.9.8.11")
+	if got := s.localRelayIP(); got != "10.9.8.11" {
+		t.Fatalf("env relay = %q", got)
+	}
+	t.Setenv("MUSEBRIDGE_LOCAL_RELAY_IP", "none")
+	if got := s.localRelayIP(); got != "" {
+		t.Fatalf("disabled relay = %q, want empty", got)
 	}
 }

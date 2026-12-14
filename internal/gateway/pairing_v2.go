@@ -77,6 +77,13 @@ const pairingUniformError = "接入内容不对或已过期，让用户在 MuseB
 
 var errLinkSecretMissing = errors.New("link secret not set")
 
+// errLinkConfigIncomplete: secret present but peers or the MB
+// virtual address unconfigured. Same handling as a missing
+// secret — knock re-queued, operator told what to fill in —
+// because minting a bundle with guessed addressing strands the
+// new node outside the network with no visible reason.
+var errLinkConfigIncomplete = errors.New("link peers or extra addr not configured")
+
 func nodeFingerprint(pub []byte) string {
 	sum := sha256.Sum256(pub)
 	return hex.EncodeToString(sum[:8])
@@ -109,7 +116,7 @@ func (s *Server) pairingExchangeV2Handler(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusBadRequest, "接入请求格式不对（节点公钥无效）")
 		return
 	}
-	if !s.exchangeAllowed(exchangeClientIP(r)) {
+	if !s.exchangeAllowed(s.exchangeClientIP(r)) {
 		writeAPIError(w, http.StatusTooManyRequests, "尝试太频繁了，等一分钟再试")
 		return
 	}
@@ -218,7 +225,7 @@ func (s *Server) waitPairingDecision(w http.ResponseWriter, r *http.Request, pr 
 // bundle; nothing secret is ever returned before approval.
 func (s *Server) finishPairingV2(w http.ResponseWriter, pr *pairRequest, canon string) {
 	bundle, err := s.mintBundle(pr, canon)
-	if errors.Is(err, errLinkSecretMissing) {
+	if errors.Is(err, errLinkSecretMissing) || errors.Is(err, errLinkConfigIncomplete) {
 		// Secret was cleared between approval and minting: put
 		// the knock back to waiting so the user can fill it in
 		// and approve again; the node retries the same code+key.
@@ -230,7 +237,7 @@ func (s *Server) finishPairingV2(w http.ResponseWriter, pr *pairRequest, canon s
 			pr.decided = make(chan bool, 1)
 		}
 		s.pair.mu.Unlock()
-		writeAPIError(w, http.StatusServiceUnavailable, "用户还没填 Link 组网密码，填好并批准后会自动下发，稍后用同一邀请重试")
+		writeAPIError(w, http.StatusServiceUnavailable, "用户还没填好 Link 组网配置（组网密码、初始节点和 MB 虚拟网监听地址都要先配置），填好并批准后会自动下发，稍后用同一邀请重试")
 		return
 	}
 	if err != nil {
@@ -253,6 +260,20 @@ func writeSealedBundle(w http.ResponseWriter, b *sealedBundle) {
 	})
 }
 
+// mbVirtualAddr is MB's own Link address for the bundle, from
+// the configured ExtraAddr only.
+func (s *Server) mbVirtualAddr() (string, int, bool) {
+	host, portStr, err := net.SplitHostPort(s.cfg.ExtraAddr)
+	if err != nil || host == "" {
+		return "", 0, false
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 {
+		return "", 0, false
+	}
+	return host, port, true
+}
+
 // mintBundle creates the account (once), allocates its Link
 // virtual IP, and seals the bundle to the bound node key.
 func (s *Server) mintBundle(pr *pairRequest, canon string) (*sealedBundle, error) {
@@ -267,6 +288,13 @@ func (s *Server) mintBundle(pr *pairRequest, canon string) (*sealedBundle, error
 	}
 	if linkCfg.Secret == "" {
 		return nil, errLinkSecretMissing
+	}
+	if len(linkCfg.Peers) == 0 {
+		return nil, errLinkConfigIncomplete
+	}
+	mbIP, mbPort, ok := s.mbVirtualAddr()
+	if !ok {
+		return nil, errLinkConfigIncomplete
 	}
 	accountName := pr.Name
 	if pr.ReportedName != "" {
@@ -295,14 +323,8 @@ func (s *Server) mintBundle(pr *pairRequest, canon string) (*sealedBundle, error
 	if err != nil {
 		return nil, err
 	}
-	mbIP, mbPort := "10.0.0.1", 18080
-	if s.cfg.ExtraAddr != "" {
-		if host, portStr, err := net.SplitHostPort(s.cfg.ExtraAddr); err == nil && host != "" {
-			if port, err := strconv.Atoi(portStr); err == nil && port > 0 {
-				mbIP, mbPort = host, port
-			}
-		}
-	}
+	// mbIP/mbPort resolved and validated before account creation
+	// above; no compiled-in fallback address.
 	plain, err := json.Marshal(map[string]any{
 		"access_key":        accessKey,
 		"account_id":        accountID,

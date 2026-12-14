@@ -84,7 +84,9 @@ func (s *Store) EventsPage(taskID string, offset, limit int) ([]Event, int) {
 		end = offset + limit
 	}
 	out := make([]Event, end-offset)
-	copy(out, bucket[offset:end])
+	for i, e := range bucket[offset:end] {
+		out[i] = cloneEvent(e)
+	}
 	return out, total
 }
 
@@ -101,9 +103,13 @@ func (s *Store) persistLocked() {
 	if s.tasksPath == "" {
 		return
 	}
-	st := persistedState{TaskSeq: s.taskSeq, NextID: s.nextID, FileClaims: s.fileClaims, StallStats: s.stallStats}
+	claims := make(map[string]string, len(s.fileClaims))
+	for path, owner := range s.fileClaims {
+		claims[path] = owner
+	}
+	st := persistedState{TaskSeq: s.taskSeq, NextID: s.nextID, FileClaims: claims, StallStats: s.stallStats}
 	for _, t := range s.tasks {
-		cp := *t
+		cp := cloneTask(t)
 		st.Tasks = append(st.Tasks, &cp)
 	}
 	data, err := json.Marshal(st)

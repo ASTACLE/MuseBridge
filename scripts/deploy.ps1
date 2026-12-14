@@ -9,12 +9,18 @@
 #                   old version stays up during the slow build
 #   3. stop       - stop the running musebridge.exe (only the one
 #                   under the deploy dirs)
-#   4. deploy     - copy musebridge.exe + musebridge-launcher.exe
-#                   to BOTH the v03 root and the release runtime
-#                   dir (release/MuseBridge-<version>/)
+#   4. deploy     - copy the exes to BOTH the v03 root and the
+#                   release runtime dir
+#                   (release/MuseBridge-<version>/), and refresh
+#                   the stable launcher at
+#                   release/musebridge-launch.exe
 #   5. verify     - SHA256 of both copies must match the built exe
-#   6. restart    - scheduled task MuseBridge-Launch when present,
-#                   else start the release-dir exe directly
+#   6. restart    - trial-launch the new release through the
+#                   stable launcher (-dir override); the
+#                   MuseBridge-Launch task action is fixed on
+#                   that launcher and is NEVER repointed here
+#                   (create/migrate it once with
+#                   scripts/install-launch-task.ps1)
 #   7. health     - poll /api/v1/health until ok=true or timeout
 #
 # Paths are parameters so the same script works when the repo and
@@ -41,9 +47,20 @@ param(
     [string]$Proxy = $env:MUSEBRIDGE_PROXY,
     [string]$HealthUrl = "http://127.0.0.1:18080/api/v1/health",
     [int]$HealthTimeoutSec = 60,
-    # Scheduled task that launches the app; empty string forces a
-    # direct Start-Process of the release-dir exe.
+    # Scheduled task that launches the app at logon (fixed action:
+    # the stable launcher). Deploy only checks it points at the
+    # stable launcher and warns if not; it never repoints it.
+    # Empty string skips the check.
     [string]$TaskName = "MuseBridge-Launch",
+    # App data dir holding config.json (extra_addr check).
+    # Default: %APPDATA%\MuseBridge (the app's own default).
+    [string]$DataDir = "",
+    # Extra root(s) the stable launcher may launch pointer dirs
+    # from (comma-separated, passed through as -allow-root).
+    # Needed when -ReleaseDir lives outside -DeployRoot: the
+    # launcher rejects pointer dirs outside the pointer's own
+    # directory unless an allow-root covers them.
+    [string]$AllowRoot = "",
     # Re-deploy the exes already built in RepoRoot (no rebuild).
     [switch]$SkipBuild,
     # Relaunch detached (own process, log file) and return at
@@ -154,11 +171,73 @@ foreach ($h in @('127.0.0.1', 'localhost')) {
 }
 $env:NO_PROXY = $noProxy -join ','
 
-$exeNames = @('musebridge.exe', 'musebridge-launcher.exe', 'musebridge-elevated.exe')
+$exeNames = @('musebridge.exe', 'musebridge-launcher.exe', 'musebridge-elevated.exe', 'musebridge-launch.exe')
 Write-Host "version:    $version"
 Write-Host "repo root:  $RepoRoot"
 Write-Host "deploy to:  $DeployRoot"
 Write-Host "release dir: $ReleaseDir"
+
+# ReleaseDir outside DeployRoot: the stable launcher only trusts
+# pointer dirs under the pointer file's directory (DeployRoot) or
+# an -allow-root, so the logon task would reject this release and
+# fall back. Deploy passes -allow-root on its own trial/rollback
+# launches, but the fixed task action carries no allow-root
+# unless install-launch-task.ps1 was run with -AllowRoot. Warn
+# loudly, never block: the operator may have done exactly that.
+$releaseOutsideRoot = -not ((Test-UnderDir $ReleaseDir $DeployRoot) -or (Test-SamePath $ReleaseDir $DeployRoot))
+if ($releaseOutsideRoot) {
+    Write-Warning "**************************************************************"
+    Write-Warning "ReleaseDir is OUTSIDE DeployRoot:"
+    Write-Warning "  ReleaseDir: $ReleaseDir"
+    Write-Warning "  DeployRoot: $DeployRoot"
+    Write-Warning "The stable launcher rejects pointer dirs outside DeployRoot"
+    Write-Warning "unless covered by -allow-root. This deploy passes"
+    Write-Warning "-allow-root for its trial/rollback launches, but the"
+    Write-Warning "MuseBridge-Launch task action does not carry it: re-run"
+    Write-Warning "scripts\install-launch-task.ps1 -AllowRoot `"$ReleaseDir`""
+    Write-Warning "once, or logon launches will fall back to the previous"
+    Write-Warning "version instead of starting this release."
+    Write-Warning "**************************************************************"
+}
+
+# extra_addr confirmation: without a virtual-network listen
+# address (config.json extra_addr or MUSEBRIDGE_EXTRA_ADDR) the
+# new build only listens on loopback — EasyTier peers and new
+# node onboarding silently stop working after an otherwise
+# healthy deploy. Confirm it here, warn loudly if missing,
+# never block (loopback-only is a legitimate setup).
+if (-not $DataDir -and $env:APPDATA) { $DataDir = Join-Path $env:APPDATA "MuseBridge" }
+$extraAddr = ""
+$extraAddrSource = ""
+if ($env:MUSEBRIDGE_EXTRA_ADDR -and $env:MUSEBRIDGE_EXTRA_ADDR.Trim()) {
+    $extraAddr = $env:MUSEBRIDGE_EXTRA_ADDR.Trim()
+    $extraAddrSource = "MUSEBRIDGE_EXTRA_ADDR environment variable"
+} elseif ($DataDir) {
+    $configFile = Join-Path $DataDir "config.json"
+    if (Test-Path $configFile) {
+        try {
+            $cfgJson = Get-Content $configFile -Raw | ConvertFrom-Json
+            if ($cfgJson.extra_addr -and ([string]$cfgJson.extra_addr).Trim()) {
+                $extraAddr = ([string]$cfgJson.extra_addr).Trim()
+                $extraAddrSource = "extra_addr in $configFile"
+            }
+        } catch {
+            Write-Warning "could not parse $configFile to confirm extra_addr: $($_.Exception.Message)"
+        }
+    }
+}
+if ($extraAddr) {
+    Write-Host "extra_addr: $extraAddr ($extraAddrSource)"
+} else {
+    Write-Warning "**************************************************************"
+    Write-Warning "extra_addr NOT CONFIGURED: no MUSEBRIDGE_EXTRA_ADDR in the"
+    Write-Warning "environment and no extra_addr in $(if ($DataDir) { Join-Path $DataDir 'config.json' } else { 'config.json (no -DataDir/%APPDATA%)' })."
+    Write-Warning "The new build will listen on loopback ONLY: EasyTier peers"
+    Write-Warning "cannot reach it and new-node onboarding cannot be generated"
+    Write-Warning "until extra_addr is set (config.json or the environment"
+    Write-Warning "variable) and MuseBridge is restarted. Deploy continues."
+    Write-Warning "**************************************************************"
+}
 
 # --- 2. build FIRST (old version stays up during the slow
 # pnpm/go build; stopping first left MB offline for minutes and
@@ -201,27 +280,64 @@ $manifest | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $staging "update-ma
 $prevPointer = $null
 $pointerFile = Join-Path $DeployRoot "current.json"
 if (Test-Path $pointerFile) { try { $prevPointer = Get-Content $pointerFile -Raw | ConvertFrom-Json } catch {} }
+# prevExe semantics (rollback target + the new pointer's prev):
+# the version being REPLACED is the fallback, not the version
+# before it. When the pointer's current dir differs from the new
+# ReleaseDir (normal upgrade), prev is that current dir — the old
+# code preferred pointer.prev, so a failed upgrade rolled back
+# two versions and the new pointer's prev skipped the version
+# that was actually running. Only a same-version redeploy
+# (pointer dir == ReleaseDir, the dir is about to be overwritten)
+# falls back to pointer.prev, superseded below by the .prev-*
+# backup of the overwritten dir when that backup succeeds.
+$sameVersionRedeploy = $false
 $prevExe = $null
-if ($prevPointer -and $prevPointer.prev) { $prevExe = Join-Path $prevPointer.prev "musebridge.exe" }
-if ((-not $prevExe -or -not (Test-Path $prevExe)) -and $prevPointer -and $prevPointer.dir -and $prevPointer.dir -ne $ReleaseDir) {
-    $prevExe = Join-Path $prevPointer.dir "musebridge.exe"
+$prevSource = ""
+if ($prevPointer -and $prevPointer.dir) {
+    if (Test-SamePath $prevPointer.dir $ReleaseDir) {
+        $sameVersionRedeploy = $true
+        if ($prevPointer.prev -and -not (Test-SamePath $prevPointer.prev $ReleaseDir)) {
+            $prevExe = Join-Path $prevPointer.prev "musebridge.exe"
+            $prevSource = "pointer prev (same-version redeploy)"
+        }
+    } else {
+        $prevExe = Join-Path $prevPointer.dir "musebridge.exe"
+        $prevSource = "current pointer dir (version being replaced)"
+    }
 }
-if (-not $prevExe -or -not (Test-Path $prevExe)) {
+if (-not $prevExe) {
     # First pointer-era deploy: previous version is whatever is
     # running now (its dir survives; new version stages beside it).
     $runningNow = Get-Process musebridge -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($runningNow -and $runningNow.Path -and (Split-Path -Parent $runningNow.Path) -ne $ReleaseDir) {
+    if ($runningNow -and $runningNow.Path -and -not (Test-SamePath (Split-Path -Parent $runningNow.Path) $ReleaseDir)) {
         $prevExe = $runningNow.Path
+        $prevSource = "running process (no usable pointer)"
     }
 }
-if ($prevExe -and -not (Test-Path $prevExe)) {
-    throw "recorded previous version missing: $prevExe; aborting before touching the running version"
-}
 $stagedInPlace = $false
+$backupDir = $null
 if ((Test-Path $ReleaseDir) -and -not (Test-SamePath $ReleaseDir $RepoRoot)) {
     $backup = "$ReleaseDir.prev-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    try { Move-Item $ReleaseDir $backup -ErrorAction Stop; Write-Host "previous release backed up: $backup" }
+    try {
+        Move-Item $ReleaseDir $backup -ErrorAction Stop
+        $backupDir = $backup
+        Write-Host "previous release backed up: $backup"
+    }
     catch { Write-Host "release dir in use, deploying over it after stop: $($_.Exception.Message)" }
+}
+if ($sameVersionRedeploy -and $backupDir) {
+    # The backup is the exact copy being overwritten; it, not the
+    # older pointer.prev, is the rollback target and new prev.
+    $prevExe = Join-Path $backupDir "musebridge.exe"
+    $prevSource = "same-version backup $backupDir"
+}
+if ($prevExe -and -not (Test-Path $prevExe)) {
+    throw "recorded previous version missing: $prevExe ($prevSource); aborting before touching the running version"
+}
+if ($prevExe) {
+    Write-Host "rollback/prev version: $prevExe ($prevSource)"
+} elseif ($sameVersionRedeploy) {
+    Write-Warning "same-version redeploy with no pointer prev and no backup (release dir in use): a failed health check will have no previous version to roll back to"
 }
 if (-not (Test-Path $ReleaseDir)) {
     Move-Item $staging $ReleaseDir
@@ -310,6 +426,39 @@ foreach ($dir in @($DeployRoot, $ReleaseDir)) {
     }
 }
 
+# --- 4.5 refresh the stable launcher at the release root --------
+# The MuseBridge-Launch task action points here forever; keeping
+# this copy current is the only launcher maintenance a deploy
+# does. The launcher exits seconds after starting the app, so it
+# is normally unlocked; if a launch is in flight, keep the old
+# copy (it reads the same pointer) and say so.
+Step "refresh stable launcher"
+$stableLauncher = Join-Path $releaseRoot 'musebridge-launch.exe'
+$stableSrc = Join-Path $RepoRoot 'musebridge-launch.exe'
+if ((Test-Path $stableLauncher) -and
+    (Get-FileHash $stableLauncher -Algorithm SHA256).Hash -eq
+    (Get-FileHash $stableSrc -Algorithm SHA256).Hash) {
+    Write-Host "stable launcher already current: $stableLauncher"
+} elseif (Test-FileLocked $stableLauncher) {
+    Write-Warning "stable launcher in use, keeping existing copy: $stableLauncher"
+} else {
+    # Temp file in the same directory + Move: a copy interrupted
+    # mid-write (deploy killed, disk full) must never leave a
+    # truncated launcher at the one path the task points at.
+    $stableTmp = "$stableLauncher.tmp-$PID"
+    try {
+        Copy-Item $stableSrc $stableTmp -Force
+        if ((Get-FileHash $stableTmp -Algorithm SHA256).Hash -ne
+            (Get-FileHash $stableSrc -Algorithm SHA256).Hash) {
+            throw "stable launcher temp copy hash mismatch: $stableTmp"
+        }
+        Move-Item $stableTmp $stableLauncher -Force
+    } finally {
+        if (Test-Path $stableTmp) { Remove-Item $stableTmp -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "stable launcher updated: $stableLauncher"
+}
+
 # --- 5. hash verify ---------------------------------------------------
 Step "verify SHA256"
 foreach ($name in $exeNames) {
@@ -325,42 +474,48 @@ foreach ($name in $exeNames) {
 }
 
 # --- 6. restart -------------------------------------------------------
-Step "restart"
-$task = $null
+# Trial-launch the new release through the stable launcher with a
+# -dir override: current.json still points at the old version
+# until the health check passes, so starting the scheduled task
+# here would revive the old release. The task action itself is
+# fixed on the stable launcher (install-launch-task.ps1, once);
+# deploy never repoints it — that repoint was the recurring
+# failure (admin-owned task denied normal-user deploys).
+Step "restart via stable launcher (trial -dir)"
 if ($TaskName) {
     $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-}
-if ($task) {
-    # The task may still point at an old release dir (v0.3.0-era
-    # misalignment: health passed against the old exe). Repoint it
-    # at this release before starting.
-    $wantExe = Join-Path $ReleaseDir 'musebridge.exe'
-    $curExe = $task.Actions[0].Execute
-    $repointed = $true
-    if ($curExe -ne $wantExe) {
-        try {
-            $action = New-ScheduledTaskAction -Execute $wantExe -WorkingDirectory $ReleaseDir
-            Set-ScheduledTask -TaskName $TaskName -Action $action -ErrorAction Stop | Out-Null
-            Write-Host "repointed scheduled task $TaskName : $curExe -> $wantExe"
-        } catch {
-            # Task owned by admin: normal-user deploy cannot repoint.
-            # Start the new exe directly instead of reviving the old
-            # release via the stale task (v0.5.2 deploy root cause).
-            $repointed = $false
-            Write-Host "scheduled task repoint denied ($($_.Exception.Message)); starting new exe directly"
-        }
-    }
-    if ($repointed) {
-        Start-ScheduledTask -TaskName $TaskName
-        Write-Host "started scheduled task $TaskName"
+    if (-not $task) {
+        Write-Warning "scheduled task $TaskName not found; run scripts\install-launch-task.ps1 once so logon/watchdog starts work (deploy continues)"
+    } elseif ($task.Actions[0].Execute.Trim('"') -ine $stableLauncher) {
+        Write-Warning "scheduled task $TaskName still points at $($task.Actions[0].Execute); run scripts\install-launch-task.ps1 once to migrate it to $stableLauncher (deploy continues without touching the task)"
     } else {
-        Start-Process -FilePath $wantExe -WorkingDirectory $ReleaseDir
-        Write-Host "started $wantExe directly (task still points at $curExe; repoint needs admin)"
+        Write-Host "scheduled task $TaskName action ok: $stableLauncher"
     }
+}
+$prevDir = if ($prevExe) { Split-Path -Parent $prevExe } else { "" }
+# allow-root passthrough: cover the release/prev dirs when they
+# live outside DeployRoot (the launcher rejects pointer dirs
+# outside the pointer's directory otherwise), plus any explicit
+# -AllowRoot. The task action still needs install-launch-task
+# -AllowRoot for logon launches; see the preflight warning.
+$allowRoots = @()
+foreach ($d in @($ReleaseDir, $prevDir)) {
+    if ($d -and -not ((Test-UnderDir $d $DeployRoot) -or (Test-SamePath $d $DeployRoot))) {
+        $allowRoots += $d
+    }
+}
+if ($AllowRoot) { $allowRoots += ($AllowRoot -split ',' | Where-Object { $_ }) }
+$allowRootArg = ($allowRoots | Select-Object -Unique) -join ','
+if (Test-Path $stableLauncher) {
+    $launchArgs = @('-pointer', $pointerFile, '-dir', $ReleaseDir)
+    if ($prevDir) { $launchArgs += @('-prev', $prevDir) }
+    if ($allowRootArg) { $launchArgs += @('-allow-root', $allowRootArg) }
+    & $stableLauncher @launchArgs
+    Write-Host "trial-launched $ReleaseDir via $stableLauncher (launcher exit $LASTEXITCODE; health check decides)"
 } else {
     $exe = Join-Path $ReleaseDir 'musebridge.exe'
     Start-Process -FilePath $exe -WorkingDirectory $ReleaseDir
-    Write-Host "started $exe"
+    Write-Host "stable launcher missing; started $exe directly"
 }
 
 # --- 7. health check ----------------------------------------------------
@@ -405,7 +560,19 @@ Get-Process musebridge -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and (Test-UnderDir $_.Path $ReleaseDir) } |
     Stop-Process -Force -ErrorAction SilentlyContinue
 if ($prevExe -and (Test-Path $prevExe)) {
-    $rb = [ordered]@{ version = (Split-Path -Leaf (Split-Path -Parent $prevExe)); dir = (Split-Path -Parent $prevExe); prev = $ReleaseDir; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+    # Rolled-back pointer: dir is the restored version; prev must
+    # NOT point at the release that just failed its health check
+    # (the launcher would fall forward into it again). Keep the
+    # older prev when it is a third, distinct dir, else empty.
+    # Version label strips the same-version backup suffix.
+    $rbPrev = ""
+    if ($prevPointer -and $prevPointer.prev -and
+        -not (Test-SamePath $prevPointer.prev (Split-Path -Parent $prevExe)) -and
+        -not (Test-SamePath $prevPointer.prev $ReleaseDir)) {
+        $rbPrev = $prevPointer.prev
+    }
+    $rbVersion = (Split-Path -Leaf (Split-Path -Parent $prevExe)) -replace '\.prev-\d+$', ''
+    $rb = [ordered]@{ version = $rbVersion; dir = (Split-Path -Parent $prevExe); prev = $rbPrev; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
     $rb | ConvertTo-Json | Set-Content $pointerTmp -Encoding UTF8
     Move-Item $pointerTmp $pointerFile -Force
     $prevDir = Split-Path -Parent $prevExe
@@ -413,13 +580,17 @@ if ($prevExe -and (Test-Path $prevExe)) {
         $srcPrev = Join-Path $prevDir $name
         if (Test-Path $srcPrev) { Copy-Item $srcPrev (Join-Path $DeployRoot $name) -Force -ErrorAction SilentlyContinue }
     }
-    if ($TaskName) {
-        try {
-            $action = New-ScheduledTaskAction -Execute $prevExe -WorkingDirectory $prevDir
-            Set-ScheduledTask -TaskName $TaskName -Action $action -ErrorAction Stop | Out-Null
-        } catch { Write-Host "rollback task repoint denied: $($_.Exception.Message)" }
+    # Pointer already flipped back above; relaunch the previous
+    # version through the stable launcher. The task action never
+    # changes, so rollback needs no task repoint either.
+    if (Test-Path $stableLauncher) {
+        $rbArgs = @('-pointer', $pointerFile, '-dir', $prevDir)
+        if ($allowRootArg) { $rbArgs += @('-allow-root', $allowRootArg) }
+        & $stableLauncher @rbArgs
+        Write-Host "rollback launched $prevDir via $stableLauncher (launcher exit $LASTEXITCODE)"
+    } else {
+        Start-Process -FilePath $prevExe -WorkingDirectory $prevDir
     }
-    Start-Process -FilePath $prevExe -WorkingDirectory $prevDir
     $rbDeadline = (Get-Date).AddSeconds(60)
     $rbOk = $false
     while ((Get-Date) -lt $rbDeadline) {

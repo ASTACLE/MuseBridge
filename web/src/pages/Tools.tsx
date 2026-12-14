@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CACHE_ERROR_EVENT, CACHE_UPDATED_EVENT, cachedJson, getJson, postJson } from "../lib/api";
+import { cachedJson, getJson, postJson, subscribeCacheError, subscribeCacheUpdated, type OkResponse } from "../lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { toast } from "@/lib/toast";
@@ -110,7 +110,7 @@ export default function Tools() {
   // stale cache copy so the control does not bounce back to the
   // pre-switch state. Plain load() paints from cache instantly and
   // the background refresh swaps new data in via the event below.
-  const { reload: reloadMarket, setData: setMarket, markStale: markMarketStale } = marketLoad;
+  const { reload: reloadMarket, setData: setMarket, updateData: updateMarket, markStale: markMarketStale } = marketLoad;
   const { reload: reloadGh } = ghLoad;
   const { reload: reloadOnemcp } = onemcpLoad;
   const load = useCallback((fresh = false) => {
@@ -119,20 +119,9 @@ export default function Tools() {
     reloadOnemcp();
   }, [reloadMarket, reloadGh, reloadOnemcp]);
   useEffect(() => {
-    const onCache = (e: Event) => {
-      const d = (e as CustomEvent<{ path: string; data: Market }>).detail;
-      if (d?.path === "/local/v1/market") setMarket(d.data);
-    };
-    const onCacheError = (e: Event) => {
-      const d = (e as CustomEvent<{ path: string; error: string }>).detail;
-      if (d?.path === "/local/v1/market") markMarketStale(d.error);
-    };
-    window.addEventListener(CACHE_UPDATED_EVENT, onCache);
-    window.addEventListener(CACHE_ERROR_EVENT, onCacheError);
-    return () => {
-      window.removeEventListener(CACHE_UPDATED_EVENT, onCache);
-      window.removeEventListener(CACHE_ERROR_EVENT, onCacheError);
-    };
+    const offUpdated = subscribeCacheUpdated<Market>("/local/v1/market", setMarket);
+    const offError = subscribeCacheError("/local/v1/market", markMarketStale);
+    return () => { offUpdated(); offError(); };
   }, [setMarket, markMarketStale]);
   useEffect(() => {
     if (location.hash === "#tools-detail") {
@@ -161,18 +150,18 @@ export default function Tools() {
     const prev = market;
     // Optimistic: flip now, confirm with a fresh fetch after; a
     // stale-cache reload here used to bounce the switch back.
-    setMarket((m) => m ? { ...m, groups: m.groups.map((x) => x.id === g.id ? { ...x, enabled } : x) } : m);
+    updateMarket((m) => m ? { ...m, groups: m.groups.map((x) => x.id === g.id ? { ...x, enabled } : x) } : m);
     try {
-      await postJson("/local/v1/market/switch", { group: g.id, enabled });
+      await postJson<OkResponse>("/local/v1/market/switch", { group: g.id, enabled });
       toast.success(enabled ? `「${g.name}」已启用，已同步到 1MCP` : `「${g.name}」已停用，已同步到 1MCP，Muse 看不到也调不了`);
       load(true);
     } catch { if (prev) setMarket(prev); toast.error("开关失败"); }
   };
   const switchTool = async (tool: string, enabled: boolean) => {
     const prev = market;
-    setMarket((m) => m ? { ...m, groups: m.groups.map((x) => ({ ...x, tools: x.tools.map((t) => t.name === tool ? { ...t, enabled } : t) })) } : m);
+    updateMarket((m) => m ? { ...m, groups: m.groups.map((x) => ({ ...x, tools: x.tools.map((t) => t.name === tool ? { ...t, enabled } : t) })) } : m);
     try {
-      await postJson("/local/v1/market/switch", { tool, enabled });
+      await postJson<OkResponse>("/local/v1/market/switch", { tool, enabled });
       load(true);
     } catch { if (prev) setMarket(prev); toast.error("开关失败"); }
   };
@@ -188,7 +177,7 @@ export default function Tools() {
   };
   const uninstall = async (g: Group) => {
     try {
-      await postJson("/local/v1/plugins/remove", { id: g.id });
+      await postJson<OkResponse>("/local/v1/plugins/remove", { id: g.id });
       toast.success(`「${g.name}」已卸载`);
       setDetail(null); load(true);
     } catch { toast.error("卸载失败"); }
@@ -205,14 +194,14 @@ export default function Tools() {
 
   const ghInstall = async () => {
     try {
-      const r = await postJson("/local/v1/github-sync/install", {});
+      const r = await postJson<{ message?: string }>("/local/v1/github-sync/install", {});
       toast.success(r.message ?? "浏览器会打开 GitHub 登录页");
       load(true);
     } catch { toast.error("没能打开登录窗口，再试一次"); }
   };
   const ghSyncNow = async () => {
     try {
-      const r = await postJson("/local/v1/github-sync/sync", {});
+      const r = await postJson<{ ok: boolean; message: string }>("/local/v1/github-sync/sync", {});
       if (r.ok) toast.success(r.message); else toast.error(r.message);
       load(true);
     } catch { toast.error("同步没启动，再试一次"); }
@@ -220,7 +209,7 @@ export default function Tools() {
   const ghDisconnect = async () => {
     if (!(await confirm({ key: "github-disconnect", title: "断开 GitHub 同步？", description: "这台电脑上存的 GitHub 登录凭据会被删除，之后自动同步会停。", confirmLabel: "断开", destructive: true }))) return;
     try {
-      const r = await postJson("/local/v1/github-sync/disconnect", {});
+      const r = await postJson<{ message: string }>("/local/v1/github-sync/disconnect", {});
       toast.success(r.message);
       load(true);
     } catch { toast.error("断开失败"); }
@@ -289,8 +278,8 @@ export default function Tools() {
             <div className="pt-1 text-xs text-muted-foreground">{onemcp.installer ? "安装器已就绪" : "没找到安装器文件夹"} · {onemcp.settings.embedded ? `内部运行中${onemcp.settings.pid ? `（进程 ${onemcp.settings.pid}）` : ""}` : "内部 1MCP 未运行"}{onemcp.settings.last_update ? ` · 上次更新 ${onemcp.settings.last_update.replace("T"," ").slice(0,16)}` : ""}</div>
             {onemcp.settings.versions && <div className="pt-1 text-xs text-muted-foreground">{Object.entries(onemcp.settings.versions).map(([k,v])=>`${k} ${v}`).join(" · ")}</div>}
             </div>
-            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson("/local/v1/onemcp/settings",{auto_update:v});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
-            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson("/local/v1/onemcp/update",{});onemcpLoad.setData((p)=>p?{...p,settings:r.settings}:p);toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
+            <div className="flex shrink-0 items-center gap-3"><label className="flex items-center gap-2 text-sm">自动更新<Switch checked={onemcp.settings.auto_update} aria-label="1MCP自动更新" onCheckedChange={async(v)=>{try{const r=await postJson<{ settings: OneMCP["settings"] }>("/local/v1/onemcp/settings",{auto_update:v});onemcpLoad.updateData((p)=>p?{...p,settings:r.settings}:p);toast.success(v?"自动更新已开":"自动更新已关");}catch{toast.error("设置失败");}}} /></label>
+            <Button size="sm" variant="outline" disabled={onemcp.settings.status==="updating"||onemcp.settings.status==="installing"} onClick={async()=>{try{const r=await postJson<{ settings: OneMCP["settings"] }>("/local/v1/onemcp/update",{});onemcpLoad.updateData((p)=>p?{...p,settings:r.settings}:p);toast.success("开始拉取最新版，进度看这里");}catch{toast.error("更新没启动");}}}>立即更新</Button></div>
           </div>
         </div>}</div></section>}
 

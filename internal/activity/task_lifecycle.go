@@ -70,7 +70,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 			dup.CallsSincePlanUpdate = 0
 			s.bumpLocked()
 			s.persistLocked()
-			out := *dup
+			out := cloneTask(dup)
 			out.Reused = true
 			return out
 		}
@@ -100,7 +100,7 @@ func (s *Store) StartTask(tokenID, project, workspace string, planTitles []strin
 	s.tasks[t.ID] = t
 	s.bumpLocked()
 	s.persistLocked()
-	return *t
+	return cloneTask(t)
 }
 
 // TaskByID returns a copy of one task.
@@ -111,7 +111,7 @@ func (s *Store) TaskByID(id string) (Task, bool) {
 	if !ok {
 		return Task{}, false
 	}
-	return *t, true
+	return cloneTask(t), true
 }
 
 // ValidateTask checks a task id for a write/exec call: it must
@@ -171,7 +171,7 @@ func (s *Store) ValidateTaskCoded(id, tokenID string) (Task, string, string, str
 	if time.Since(t.LastReportAt) > s.reportTTLLocked() {
 		return Task{}, "task purpose report expired: POST /api/v1/report with {task_id:\"" + id + "\", doing, purpose} before write/exec calls", "report_expired", "先刷新汇报再重试"
 	}
-	return *t, "", "", ""
+	return cloneTask(t), "", "", ""
 }
 
 // UpdateTask applies a progress report to an existing task: current
@@ -294,7 +294,7 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 	enforceOneInProgress(t)
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, true
+	return cloneTask(t), true
 }
 
 // TouchTask stamps activity on a task (any attributed tool call).

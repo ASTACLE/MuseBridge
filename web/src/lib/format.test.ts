@@ -68,6 +68,7 @@ describe("jobStatusLabel", () => {
     ["failed", "失败"],
     ["timeout", "超时"],
     ["cancelled", "已取消"],
+    ["unknown", "被重启打断"],
   ])("%s -> %s", (status, label) => {
     expect(jobStatusLabel(status)).toBe(label);
   });

@@ -17,13 +17,13 @@ vi.mock("@/lib/api", () => ({
   undoTask: () => Promise.resolve(),
 }));
 
-const task = {
+const task: TaskInfo = {
   id: "t-1", token_id: "tok", project: "p", workspace: "w", plan: [],
   current_step: 0, doing: "", purpose: "", status: "running",
   started_at: new Date(Date.now() - 12 * 60000).toISOString(),
   last_report_at: new Date().toISOString(),
   last_activity_at: new Date().toISOString(),
-} as TaskInfo;
+};
 
 function renderBar() {
   return render(

@@ -89,6 +89,16 @@ const (
 
 	// maxTailEntries bounds Tail's result allocation.
 	maxTailEntries = 1_000_000
+
+	// maxTailOpsScanLines bounds how far back TailOps scans in
+	// ONE file looking for matching ops. TailOps holds the log
+	// mutex while scanning (blocking Log appends) and the
+	// dashboard polls it every 15s; an unbounded window let a
+	// file full of token_auth noise force a full-file JSON scan
+	// per poll. Matches older than this many lines in a file
+	// are simply not returned (history view, not a record of
+	// truth — Verify still replays everything).
+	maxTailOpsScanLines = 16_384
 )
 
 // Entry is one audit line. The structured fields (item 5) are
@@ -215,6 +225,16 @@ func readLastLines(path string, need int) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	if info.IsDir() {
+		// A directory where the log file belongs is corruption,
+		// not an empty log. On Windows a directory reports
+		// Size()==0, so the empty-file shortcut below silently
+		// swallowed it and Tail/TailOps reported "no history"
+		// (the dashboard showed 还没有运行记录 instead of its
+		// error state); on Linux ReadAt failed with EISDIR and
+		// the error surfaced, hiding the bug from Linux tests.
+		return nil, fmt.Errorf("%s is a directory, not an audit log file", path)
+	}
 	size := info.Size()
 	if size == 0 || need <= 0 {
 		return nil, nil
@@ -319,6 +339,93 @@ func (l *Logger) Tail(n int) ([]Entry, error) {
 		}
 	}
 	return out, nil
+}
+
+// TailOps returns the last n entries whose Op is in ops, oldest
+// first, spanning rotated files like Tail. The filter runs BEFORE
+// the limit: high-frequency ops (token_auth is written on every
+// authenticated call) must not bury the rare ops a caller is
+// looking for, which is what Tail(limit)-then-filter did — a few
+// hundred auth lines after the last exec made exec history look
+// empty. Scanning grows the backwards window per file until n
+// matches are found, the file is exhausted, or the per-file scan
+// cap (maxTailOpsScanLines) is hit — bounded work per call even
+// under auth-noise floods, since the scan holds the log mutex.
+func (l *Logger) TailOps(n int, ops ...string) ([]Entry, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if n <= 0 {
+		n = 200
+	}
+	if n > maxTailEntries {
+		n = maxTailEntries
+	}
+	want := make(map[string]bool, len(ops))
+	for _, op := range ops {
+		want[op] = true
+	}
+	var segments [][]Entry // newest file first
+	need := n
+	for i := 0; i <= l.keep && need > 0; i++ {
+		path := l.path
+		if i > 0 {
+			path = l.rotatedPath(i)
+		}
+		matches, err := tailOpsInFile(path, need, want)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, fmt.Errorf("read audit file: %w", err)
+		}
+		if len(matches) == 0 {
+			continue
+		}
+		segments = append(segments, matches)
+		need -= len(matches)
+	}
+	out := make([]Entry, 0, n-need)
+	for i := len(segments) - 1; i >= 0; i-- {
+		out = append(out, segments[i]...)
+	}
+	return out, nil
+}
+
+// tailOpsInFile returns the newest up-to-need matching entries in
+// one file, oldest first. The read window doubles until enough
+// matches are inside it or the whole file has been read
+// (readLastLines returns fewer lines than asked at file start).
+func tailOpsInFile(path string, need int, want map[string]bool) ([]Entry, error) {
+	window := 512
+	for {
+		lines, err := readLastLines(path, window)
+		if err != nil {
+			return nil, err
+		}
+		var matches []Entry
+		for _, line := range lines {
+			if len(line) == 0 {
+				continue
+			}
+			var e Entry
+			if err := json.Unmarshal(line, &e); err != nil {
+				continue
+			}
+			if want[e.Op] {
+				matches = append(matches, e)
+			}
+		}
+		if len(matches) >= need {
+			return matches[len(matches)-need:], nil
+		}
+		if len(lines) < window || window >= maxTailOpsScanLines {
+			return matches, nil
+		}
+		window *= 4
+		if window > maxTailOpsScanLines {
+			window = maxTailOpsScanLines
+		}
+	}
 }
 
 // Path returns the audit file path (for the test to read back).
@@ -532,6 +639,13 @@ func Verify(path string) error {
 		f, err := os.Open(p)
 		if err != nil {
 			return fmt.Errorf("read audit file: %w", err)
+		}
+		if info, err := f.Stat(); err == nil && info.IsDir() {
+			// Same trap as readLastLines: a directory in place
+			// of the log must fail verification, never replay
+			// as an empty, valid chain.
+			f.Close()
+			return fmt.Errorf("read audit file: %s is a directory, not an audit log file", p)
 		}
 		r := bufio.NewReader(f)
 		for {

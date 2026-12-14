@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { StatusDot } from "@/components/status-dot";
 import { cn } from "@/lib/utils";
 import { LoadError, StaleBanner } from "@/components/async-state";
+import { postJson, type OkResponse } from "@/lib/api";
 
 /* The floating window (tray click, blur to hide): connection state,
  * the project's total progress, what Muse is doing right now and
@@ -20,7 +21,7 @@ export default function Mini() {
   );
 
   const expand = () => {
-    fetch("/local/v1/window/main", { method: "POST" }).catch(() => {});
+    void postJson<OkResponse>("/local/v1/window/main").catch(() => {});
   };
 
   return (

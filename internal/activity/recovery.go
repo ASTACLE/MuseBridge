@@ -78,7 +78,7 @@ func (s *Store) ClaimRecovery(taskID, tokenID string, minStall time.Duration) Re
 }
 
 func copyTask(t *Task) *Task {
-	cp := *t
+	cp := cloneTask(t)
 	return &cp
 }
 
@@ -97,7 +97,7 @@ func (s *Store) StalledTasks(tokenID string, minStall time.Duration) []Task {
 			continue
 		}
 		if now.Sub(t.LastSeenAt()) >= minStall {
-			out = append(out, *t)
+			out = append(out, cloneTask(t))
 		}
 	}
 	return out

@@ -54,8 +54,11 @@ echo <邀请码> | ./musemesh onboard
 `onboard` 内部完成全部接入，不需要人再填任何密钥或密码：
 
 1. 本地生成 X25519 节点密钥对（私钥只进加密身份存储，不出本机）；
-2. 经大阪 https 敲门入口（`knock_url`，默认
-   `https://celiitae.dynv6.net:8443/musemesh-knock`）带邀请码 +
+2. 经 https 敲门入口（`knock_url`，形如
+   `https://<敲门中继域名>:8443/musemesh-knock`；尖括号是占位符，
+   不是可照抄的地址——作者部署用的是作者自己的中继域名，换一台
+   部署要在 `config.json` 把 `knock_url` 改成你自己的 https 敲门
+   入口，节点工具内置默认值只对作者部署有效）带邀请码 +
    节点公钥敲门，阻塞等作者在 MuseBridge 点批准（邀请 30 分钟
    有效、单次；未批准/网络错误自动退避重试同一邀请码，超时向
    作者要新邀请，不要自己反复重试旧码）；
@@ -92,7 +95,7 @@ install-service / update-check / version`，均可带 `--home DIR`。
 |---|---|---|
 | `node_name` | 节点名字（敲门自报、MB 节点卡显示） | 自己起，如账号名 |
 | `device` | 设备类型自报 | 如 `cloud` |
-| `knock_url` | v2 敲门 https 入口（大阪中继，只转发密文） | 默认 `https://celiitae.dynv6.net:8443/musemesh-knock` |
+| `knock_url` | v2 敲门 https 入口（中继只转发密文） | 形如 `https://<敲门中继域名>:8443/musemesh-knock`（占位符，换部署改成你自己的中继域名；内置默认值只对作者部署有效） |
 | `mb_url` | 节点连 MB 的网关地址 | 默认 `http://127.0.0.1:18080`（本地 EasyTier 转发口） |
 | `listen` | 本地回环 API 地址 | 默认 `127.0.0.1:18081`，只许回环 |
 | `watch_dir` | 哨兵盯的项目目录 | 可后用本地 API `/watch` 改 |
@@ -102,9 +105,9 @@ install-service / update-check / version`，均可带 `--home DIR`。
 | `network.enabled` | 是否托管 EasyTier 组网 | `onboard` 下发后自动 `true` |
 | `network.core_path` | easytier-core 路径 | 空 = 先找 musemesh 同目录，再找 PATH |
 | `network.network_name` | EasyTier 网络名 | **自动下发**（通常 `Link`），手填仅降级 |
-| `network.virtual_ip` | 本节点虚拟 IP（如 `10.0.0.21/24`） | **自动下发**（MB 分配），手填仅降级；不要用作者电脑的 `10.0.0.1` |
+| `network.virtual_ip` | 本节点虚拟 IP（如 `10.0.0.21/24`） | **自动下发**（MB 分配），手填仅降级；不要用作者电脑的虚拟 IP（MB 的 Link 地址，下发包里有） |
 | `network.peers` | 初始节点 URI 列表 | **自动下发**，手填仅降级；大阪中继是其中一台初始节点 |
-| `network.mb_virtual_ip` | MB 在 Link 里的地址 | **自动下发**（通常 `10.0.0.1`），手填仅降级 |
+| `network.mb_virtual_ip` | MB 在 Link 里的地址 | **自动下发**（MB 按其虚拟网监听配置下发），手填仅降级 |
 | `network.mb_port` | MB 网关端口 | **自动下发**，默认 18080 |
 | `network.forward_port` | 本地转发到 MB 的回环端口 | 默认 18080 |
 | `network.rpc_port` | EasyTier RPC 回环端口 | 默认 15889 |
@@ -124,7 +127,7 @@ install-service / update-check / version`，均可带 `--home DIR`。
 端口等），需要改才写。配置文件里**不放任何密钥**。
 
 组网走 EasyTier no-tun：不建虚拟网卡、不占系统 VPN、不动系统网络；
-本地开回环转发口连 MB 一个目标（`10.0.0.1:18080`）。故意不提供
+本地开回环转发口连 MB 一个目标（下发的 `mb_virtual_ip:mb_port`）。故意不提供
 socks5 代理——它会破坏「只到 MB 一个目标」的保证。P2P 直连不承诺：
 云端出网受限时经大阪中继兜底，能不能直连以实测和 `/status` 为准。
 
@@ -202,6 +205,10 @@ body 带
 
 ## 附录：旧手动接入路径
 
+> MB 本体源码构建的工具链不在本文档重复：Go 1.27.4 /
+> Node.js v26.13.1 / pnpm 12.25.1，单一来源与说明见
+> `docs/setup.md`（`go.mod`、`.nvmrc`、`web/package.json`）。
+
 节点工具装不上/不想装时走这条。作者电脑的尾网（Tailscale）已移除，
 不要走尾网。
 
@@ -209,9 +216,9 @@ body 带
 
 在自己云电脑上装官方版 EasyTier，加入网络名 `Link`。密码不在
 提示词和本文档里，向作者要、只走安全输入；虚拟 IP 选一个没被占的、
-先跟作者确认，不要用作者电脑的 `10.0.0.1`。云端出网只放行 443 时
+先跟作者确认，不要用作者电脑的虚拟 IP（MB 的 Link 地址，下发包里有）。云端出网只放行 443 时
 经大阪中继的二级地址加入（地址作者给），并按既有经验关 IPv6、
-不绑设备。入网后先验 `http://10.0.0.1:18080/api/v1/health` 通了
+不绑设备。入网后先验 `http://<MB虚拟IP>:18080/api/v1/health` 通了
 再继续；没通不许跳过，先把组网问题报给作者。不要下载或运行来历
 不明的脚本，EasyTier 只装官方发行版。
 
@@ -234,7 +241,7 @@ body 带
   作者把接入密钥填进卡里。注意保险库模型下密钥只在发往已注册
   https 域名的请求里换入，IP/明文 http 用不了连接卡。
 - **直连 Link 接入**：在自己云电脑上装 `custom.musebridge` 连接器，
-  网关填 `http://10.0.0.1:18080`，接入密钥只进保险库/安全输入。
+  网关填 `http://<MB虚拟IP>:18080`（作者给），接入密钥只进保险库/安全输入。
 
 建好后用连接器向网关汇报一次并列一次目录验证，成功告诉作者
 「MuseBridge 已接通」。汇报可带 `actions` 数组（自上次汇报以来

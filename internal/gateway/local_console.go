@@ -12,6 +12,7 @@ package gateway
 import (
 	"errors"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -275,19 +276,159 @@ func (s *Server) localExecCancelHandler(w http.ResponseWriter, r *http.Request) 
 
 // localJobsHandler answers GET /local/v1/jobs: the most recent
 // jobs (newest first) with their command and execution result.
+//
+// The job store is in-memory, so a gateway restart (every deploy)
+// used to blank the dashboard's 最近运行 even though the audit log
+// still held every run — and most calls now arrive over MuseMesh
+// as file/report ops, so no new exec job refilled the list for a
+// long time. The handler therefore merges live jobs with exec
+// history reconstructed from the audit log (live view wins on
+// duplicate job_id; each view carries source=memory|audit).
+//
+// Empty vs broken stays distinguishable: a truly empty history is
+// 200 with jobs=[]; an unreadable audit log with nothing live is
+// 500 (the UI's error state, not "还没有运行记录"), and with live
+// jobs present it answers 200 plus history_error.
 func (s *Server) localJobsHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	jobs := s.jobs.Recent(50)
-	views := make([]map[string]any, 0, len(jobs))
-	for _, j := range jobs {
-		views = append(views, s.jobView(j))
+	// seq breaks same-second ties: audit times are RFC3339
+	// (second granularity), so two runs in one second would
+	// otherwise sort arbitrarily. Audit views keep entry order;
+	// live jobs (current process) outrank audit-only ones on a tie.
+	type dated struct {
+		view map[string]any
+		at   time.Time
+		seq  int
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"jobs": views, "version": s.jobs.Version(),
+	var all []dated
+	live := map[string]bool{}
+	for i, j := range s.jobs.Recent(50) {
+		v := s.jobView(j)
+		v["source"] = "memory"
+		live[j.ID] = true
+		all = append(all, dated{v, j.CreatedAt, 10000 + 50 - i})
+	}
+	historyErr := ""
+	if s.audit != nil {
+		entries, err := s.audit.TailOps(400,
+			audit.OpExecSubmit, audit.OpExecStart, audit.OpExecEnd,
+			audit.OpExecTimeout, audit.OpExecCancel)
+		if err != nil {
+			historyErr = err.Error()
+		} else {
+			for i, v := range auditJobViews(entries) {
+				if live[v["job_id"].(string)] {
+					continue
+				}
+				at, _ := time.Parse(time.RFC3339, v["created_at"].(string))
+				all = append(all, dated{v, at, i})
+			}
+		}
+	}
+	if len(all) == 0 && historyErr != "" {
+		writeAPIError(w, http.StatusInternalServerError, "运行历史读取失败: "+historyErr)
+		return
+	}
+	sort.SliceStable(all, func(i, j int) bool {
+		if !all[i].at.Equal(all[j].at) {
+			return all[i].at.After(all[j].at)
+		}
+		return all[i].seq > all[j].seq
 	})
+	if len(all) > 50 {
+		all = all[:50]
+	}
+	views := make([]map[string]any, 0, len(all))
+	for _, d := range all {
+		views = append(views, d.view)
+	}
+	out := map[string]any{"jobs": views, "version": s.jobs.Version()}
+	if historyErr != "" {
+		out["history_error"] = historyErr
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// auditJobViews rebuilds job views from exec audit entries
+// (oldest first, as TailOps returns them). Detail formats are the
+// runner's: "job <id> <command summary>" on start, "job <id> exit
+// N" on end, "job <id> timed out after Ns", "job <id>" on cancel,
+// "job <id> refused: <why>" on a refused submit. A start with no
+// terminal entry means the gateway died mid-run (a live one is
+// deduped against memory by the caller), so its status is
+// "unknown", never a fake "running" or "done". Entries without a
+// job id (launcher-unavailable refusals) carry no run to show.
+func auditJobViews(entries []audit.Entry) []map[string]any {
+	byID := map[string]map[string]any{}
+	var order []string
+	for _, e := range entries {
+		rest, ok := strings.CutPrefix(e.Detail, "job ")
+		if !ok {
+			continue
+		}
+		id, tail, _ := strings.Cut(rest, " ")
+		if id == "" {
+			continue
+		}
+		v, seen := byID[id]
+		if !seen {
+			v = map[string]any{
+				"job_id": id, "token_id": e.TokenID, "mode": "",
+				"program": "", "args": []string{}, "command": "",
+				"cwd": "", "root": "", "timeout_sec": 0,
+				"status": "unknown", "created_at": e.Time,
+				"output":         "（网关重启前的运行，输出未保留；状态来自审计日志）",
+				"launcher_error": false, "source": "audit",
+			}
+			byID[id] = v
+			order = append(order, id)
+		}
+		switch e.Op {
+		case audit.OpExecStart:
+			v["created_at"] = e.Time
+			if tail != "" {
+				v["command"] = tail
+			}
+		case audit.OpExecEnd:
+			if e.Result == "launcher_error" {
+				// Runner audit result for a launcher/sandbox
+				// failure: the job status is failed (dashboard
+				// label/dot), with launcher_error kept as the
+				// marker — raw "launcher_error" as status showed
+				// as an unknown amber state.
+				v["status"] = exec.StatusFailed
+				v["launcher_error"] = true
+			} else {
+				v["status"] = e.Result // done | failed
+			}
+			if n, err := strconv.Atoi(strings.TrimPrefix(tail, "exit ")); err == nil {
+				v["exit_code"] = n
+			}
+		case audit.OpExecTimeout:
+			v["status"] = exec.StatusTimeout
+		case audit.OpExecCancel:
+			v["status"] = exec.StatusCancelled
+		case audit.OpExecSubmit:
+			if e.Result == "refused" {
+				v["status"] = exec.StatusFailed
+				if v["command"] == "" && tail != "" {
+					v["command"] = tail
+				}
+			}
+		}
+	}
+	views := make([]map[string]any, 0, len(order))
+	for _, id := range order {
+		v := byID[id]
+		if v["command"] == "" {
+			v["command"] = "（命令未记录）"
+		}
+		views = append(views, v)
+	}
+	return views
 }
 
 // localLogsHandler answers GET /local/v1/logs?limit=N: the last N

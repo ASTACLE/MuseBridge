@@ -224,3 +224,19 @@ Input/Dialog…）和 cva 变体；className 只管布局，不覆盖组件的
     不能撤销/有效期一行小字、行距疏朗。不做占满屏大卡。
     位置学 Muse：不在任务流顶部，紧贴底部对话框胶囊上方出现；
     一次一张、多个排队计数，胶囊打字态共存。
+
+## v0.8.0 令牌定版（2026-12-14）
+
+- 断点单一来源 `web/src/lib/breakpoints.ts`，CSS/JS/几何脚本
+  全部派生，check-design 反向校验；主导航单 DOM，宽窗侧栏、
+  窄框底栏胶囊同一组件。
+- 胶囊令牌：`--capsule-height:48px`、`--capsule-btn:36px`、
+  `--capsule-font:15px`（同 Muse 网页版大小），宽窄同尺寸；
+  360 以下隐藏时钟文字保输入宽。
+- 浮动表面令牌 `--float-surface` 与轻阴影 `--shadow-float`
+  （0 1px 2px 4% + 0 8px 24px -12px 12%）纠偏胶囊、底栏、
+  回到底部药丸共用，阴影贴合边缘不双叠。
+- 回到底部居中药丸，浅强调色 `--accent-tint`（由 primary
+  oklab 派生），有未读显示条数。
+- 强调色六预设（桥蓝/紫/青/绿/琥珀/玫红）只覆盖
+  primary/ring/sidebar-primary，门禁逐预设验对比度。

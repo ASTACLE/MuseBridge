@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { errorText } from "./errors";
 
 /* Four-state loading, shared by every page (batch-1 root fix).
  *
@@ -34,15 +35,18 @@ export interface UseLoad<T> extends LoadState<T> {
    *  or an optimistic flip a following reload will confirm). Clears
    *  the stale marker; if the confirming reload then fails, the
    *  data is marked stale again by that failure. */
-  setData: (updater: T | ((prev: T | null) => T | null)) => void;
+  setData: (data: T) => void;
+  /** Functional form of setData, split out so neither signature
+   * needs a cast to tell value from updater (T could itself be
+   * a function type, so typeof cannot narrow the union). */
+  updateData: (updater: (prev: T | null) => T | null) => void;
   /** Mark existing data stale without a fetch (e.g. a background
    *  cache revalidation failed behind the page's back). */
   markStale: (error: string) => void;
 }
 
-function messageOf(e: unknown): string {
-  return e instanceof Error && e.message ? e.message : String(e);
-}
+/* errorText (lib/api) is the one unknown->text narrowing; this
+ * hook used to carry a private copy of it. */
 
 export function useLoad<T>(
   loader: (fresh: boolean) => Promise<T>,
@@ -81,8 +85,8 @@ export function useLoad<T>(
         if (!mounted.current || gen !== generation.current) return;
         setState((prev) =>
           prev.data !== null
-            ? { ...prev, status: "stale", error: messageOf(e) }
-            : { status: "error", data: null, error: messageOf(e), updatedAt: null },
+            ? { ...prev, status: "stale", error: errorText(e) }
+            : { status: "error", data: null, error: errorText(e), updatedAt: null },
         );
       });
   }, []);
@@ -96,16 +100,25 @@ export function useLoad<T>(
     return () => clearInterval(id);
   }, [reload, pollMs, pollFresh]);
 
-  const setData = useCallback<UseLoad<T>["setData"]>((updater) => {
-    setState((prev) => {
-      const data =
-        typeof updater === "function"
-          ? (updater as (p: T | null) => T | null)(prev.data)
-          : updater;
-      if (data === null) return prev;
-      return { status: "ready", data, error: null, updatedAt: Date.now() };
-    });
+  const applyData = useCallback((data: T | null) => {
+    if (data === null) return;
+    setState({ status: "ready", data, error: null, updatedAt: Date.now() });
   }, []);
+  const setData = useCallback<UseLoad<T>["setData"]>(
+    (data) => applyData(data),
+    [applyData],
+  );
+  const updateData = useCallback<UseLoad<T>["updateData"]>(
+    (updater) => {
+      setState((prev) => {
+        const data = updater(prev.data);
+        return data === null
+          ? prev
+          : { status: "ready", data, error: null, updatedAt: Date.now() };
+      });
+    },
+    [],
+  );
 
   const markStale = useCallback((error: string) => {
     setState((prev) =>
@@ -115,5 +128,5 @@ export function useLoad<T>(
     );
   }, []);
 
-  return { ...state, ready: state.status === "ready", reload, setData, markStale };
+  return { ...state, ready: state.status === "ready", reload, setData, updateData, markStale };
 }

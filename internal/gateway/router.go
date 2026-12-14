@@ -262,7 +262,7 @@ func (s *Server) frontendHandler(w http.ResponseWriter, r *http.Request) {
 		// it to sources allowed on /local/ (loopback + Osaka relay
 		// member). Any other Link node fetching the page must not
 		// walk away with the local-console credential.
-		if !localSourceAllowed(r) {
+		if !s.localSourceAllowed(r) {
 			writeAPIError(w, http.StatusForbidden, "local UI is loopback only")
 			return
 		}

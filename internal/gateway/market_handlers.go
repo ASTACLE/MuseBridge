@@ -170,19 +170,20 @@ func (s *Server) localMarketSwitchHandler(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// safeTestTools: read-only calls with no arguments per group.
-var safeTestTools = map[string]struct {
+type safeTestTool struct {
 	Tool string
 	What string
 	Args map[string]any
-}{
+}
+
+// safeTestTools: read-only calls with no arguments per group.
+var safeTestTools = map[string]safeTestTool{
 	"files":               {"files_1mcp_list_allowed_directories", "真调用「看工作区」", map[string]any{}},
 	"time":                {"get_current_time", "真调用「看当前时间」", map[string]any{"timezone": "Asia/Shanghai"}},
 	"dc":                  {"dc_1mcp_list_processes", "真调用「看正在跑的进程」", map[string]any{}},
 	"win":                 {"win_1mcp_Wait", "真调用「等待 0.1 秒」（不碰桌面）", map[string]any{"duration": 0.1}},
 	"serena":              {"serena_1mcp_initial_instructions", "真调用「读使用说明」", map[string]any{}},
 	"ctx7":                {"ctx7_1mcp_resolve-library-id", "真调用「查 React 文档编号」", map[string]any{"libraryName": "react", "query": "react"}},
-	"git":                 {"git_status", "真调用「看仓库状态」", map[string]any{"repo_path": "D:\\Workspace\\Muse\\MuseBridge-repo"}},
 	"memory":              {"read_graph", "真调用「读记忆图谱」", map[string]any{}},
 	"fetch":               {"fetch", "真调用「抓示例网页」", map[string]any{"url": "https://example.com"}},
 	"sequential-thinking": {"sequentialthinking", "真调用「分步推理一步」", map[string]any{"thought": "测试", "nextThoughtNeeded": false, "thoughtNumber": 1, "totalThoughts": 1}},
@@ -190,6 +191,23 @@ var safeTestTools = map[string]struct {
 	"everything":          {"echo", "真调用「回声测试」", map[string]any{"message": "ping"}},
 	"brave-search":        {"brave_web_search", "真调用「联网搜索」", map[string]any{"query": "MuseBridge"}},
 	"github":              {"search_repositories", "真调用「搜 GitHub 仓库」", map[string]any{"query": "MuseBridge"}},
+}
+
+// safeTestFor resolves one group's safe test call. The git
+// test needs a repo path: the configured workspace root, never
+// a compiled-in path from one operator's disk. Unconfigured
+// root = no safe git call, and the handler honestly falls back
+// to connection-only verification.
+func (s *Server) safeTestFor(group string) (safeTestTool, bool) {
+	if group == "git" {
+		root, ok := s.roots.Dir("muse")
+		if !ok || root == "" {
+			return safeTestTool{}, false
+		}
+		return safeTestTool{"git_status", "真调用「看仓库状态」", map[string]any{"repo_path": root}}, true
+	}
+	st, ok := safeTestTools[group]
+	return st, ok
 }
 
 func (s *Server) localMarketTestHandler(w http.ResponseWriter, r *http.Request) {
@@ -223,7 +241,7 @@ func (s *Server) localMarketTestHandler(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "这个插件还没加载出工具，可能要重启 1MCP", "ms": time.Since(start).Milliseconds()})
 		return
 	}
-	if st, ok := safeTestTools[req.Group]; ok {
+	if st, ok := s.safeTestFor(req.Group); ok {
 		found := false
 		for _, n := range names {
 			if strings.Contains(n, st.Tool) {

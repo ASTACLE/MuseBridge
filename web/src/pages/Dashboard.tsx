@@ -41,17 +41,22 @@ export default function Dashboard({
   const { connection, activity, connectionError, activityError, refresh } = useStatus();
   const tokensLoad = useLoad<TokenInfo[]>(() => listTokens(), { pollMs: 15000 });
   const tokens = tokensLoad.data;
-  const jobsLoad = useLoad<JobView[]>(
-    () => listJobs().then((r) => r.jobs.slice(0, 6)),
+  const jobsLoad = useLoad<{ jobs: JobView[]; historyError?: string }>(
+    () =>
+      listJobs().then((r) => ({
+        jobs: r.jobs.slice(0, 6),
+        historyError: r.history_error,
+      })),
     { pollMs: 15000 },
   );
-  const jobs = jobsLoad.data;
+  const jobs = jobsLoad.data?.jobs ?? null;
+  const historyError = jobsLoad.data?.historyError;
   const [peek, setPeek] = useState<JobView | null>(null);
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [openSecurity, setOpenSecurity] = useState<number | null>(null);
   const securityEvents = activity?.security_events ?? [];
   const autoLoad = useLoad<{ auto_records?: { at: string; kind: string; verdict: string; reason: string; full_text: string }[]; auto_paused?: boolean }>(
-    () => getJson("/local/v1/approvals"),
+    () => getJson<{ auto_records?: { at: string; kind: string; verdict: string; reason: string; full_text: string }[]; auto_paused?: boolean }>("/local/v1/approvals"),
     { pollMs: 15000 },
   );
   const autoRecords = autoLoad.data?.auto_records ?? [];
@@ -284,6 +289,15 @@ export default function Dashboard({
         {jobsLoad.status === "stale" && (
           <StaleBanner error={jobsLoad.error} onRetry={() => jobsLoad.reload()} />
         )}
+        {historyError && (
+          <div
+            role="alert"
+            data-mb-history-error=""
+            className="rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn-foreground"
+          >
+            历史运行记录没读全：下面只显示本次启动后的运行，重启前的记录可能缺失。（{historyError}）
+          </div>
+        )}
         {tokensLoad.status === "stale" && (
           <StaleBanner error={tokensLoad.error} onRetry={() => tokensLoad.reload()} />
         )}
@@ -312,6 +326,7 @@ export default function Dashboard({
                     {tokenName(j.token_id)}
                   </span>
                   <Badge variant="secondary">{jobStatusLabel(j.status)}</Badge>
+                  {j.launcher_error && <Badge variant="secondary">启动器错误</Badge>}
                   <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">
                     {timeAgo(j.created_at)}
                   </span>
@@ -332,6 +347,7 @@ export default function Dashboard({
                 </SheetTitle>
                 <SheetDescription>
                   {tokenName(peek.token_id)} · {jobStatusLabel(peek.status)}
+                  {peek.launcher_error ? " · 启动器错误（命令没真正跑起来）" : ""}
                   {peek.exit_code !== undefined &&
                     ` · 退出码 ${peek.exit_code}`}{" "}
                   · {timeAgo(peek.created_at)}

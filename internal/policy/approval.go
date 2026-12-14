@@ -146,6 +146,33 @@ func newID(prefix string) string {
 	return prefix + hex.EncodeToString(b[:])
 }
 
+// cloneApproval deep-copies an approval: Request.Args,
+// Decision.Reasons and DecidedAt are reference fields, so a
+// shallow *a copy shares them with the stored approval — a
+// caller mutating (or JSON-marshaling after the lock) the copy
+// raced/corrupted the manager's state. Every approval leaving
+// the manager, and every request/decision entering it, goes
+// through here.
+func cloneApproval(a Approval) Approval {
+	a.Request.Args = append([]string(nil), a.Request.Args...)
+	a.Decision.Reasons = append([]string(nil), a.Decision.Reasons...)
+	if a.DecidedAt != nil {
+		t := *a.DecidedAt
+		a.DecidedAt = &t
+	}
+	return a
+}
+
+func cloneRequest(req Request) Request {
+	req.Args = append([]string(nil), req.Args...)
+	return req
+}
+
+func cloneDecision(dec Decision) Decision {
+	dec.Reasons = append([]string(nil), dec.Reasons...)
+	return dec
+}
+
 // RecordAllow/RecordDeny feed the stats panel.
 func (m *Manager) RecordAllow() { m.mu.Lock(); m.stats.Allowed++; m.mu.Unlock() }
 func (m *Manager) RecordDeny()  { m.mu.Lock(); m.stats.Denied++; m.mu.Unlock() }
@@ -257,18 +284,18 @@ func (m *Manager) RequestApproval(req Request, dec Decision) *Approval {
 	now := m.now()
 	for _, a := range m.approvals {
 		if a.PayloadHash == hash && a.Status == "pending" && now.Before(a.ExpiresAt) {
-			cp := *a
+			cp := cloneApproval(*a)
 			return &cp
 		}
 	}
 	a := &Approval{
-		ID: newID("appr_"), PayloadHash: hash, Request: req, Decision: dec,
+		ID: newID("appr_"), PayloadHash: hash, Request: cloneRequest(req), Decision: cloneDecision(dec),
 		FullText: req.FullText(), Status: "pending",
 		CreatedAt: now, ExpiresAt: now.Add(ApprovalTTL),
 	}
 	m.approvals[a.ID] = a
 	m.stats.Asked++
-	cp := *a
+	cp := cloneApproval(*a)
 	return &cp
 }
 
@@ -284,7 +311,7 @@ func (m *Manager) Pending() []Approval {
 			a.Status = "expired"
 		}
 		if a.Status == "pending" {
-			out = append(out, *a)
+			out = append(out, cloneApproval(*a))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
@@ -302,7 +329,7 @@ func (m *Manager) Get(id string) (Approval, bool) {
 	if a.Status == "pending" && m.now().After(a.ExpiresAt) {
 		a.Status = "expired"
 	}
-	return *a, true
+	return cloneApproval(*a), true
 }
 
 // Decide records the user's verdict. Reject carries the reason back
@@ -319,7 +346,7 @@ func (m *Manager) Decide(id string, approve bool, reason string) (Approval, erro
 		a.Status = "expired"
 	}
 	if a.Status != "pending" {
-		return *a, fmt.Errorf("approval is %s, cannot decide again", a.Status)
+		return cloneApproval(*a), fmt.Errorf("approval is %s, cannot decide again", a.Status)
 	}
 	now := m.now()
 	a.DecidedAt = &now
@@ -334,7 +361,7 @@ func (m *Manager) Decide(id string, approve bool, reason string) (Approval, erro
 		a.Status = "rejected"
 		m.stats.Rejected++
 	}
-	return *a, nil
+	return cloneApproval(*a), nil
 }
 
 // Consume verifies, immediately before execution, that this exact
@@ -448,7 +475,7 @@ func (m *Manager) ReviewQueue(excludeToken string) []Approval {
 			a.Status = "expired"
 		}
 		if a.Status == "pending" && a.ReviewState == "queued" && a.Request.TokenID != excludeToken {
-			out = append(out, *a)
+			out = append(out, cloneApproval(*a))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
@@ -467,13 +494,13 @@ func (m *Manager) ReviewVerdict(id, reviewerToken string, approve bool, reason s
 		return Approval{}, false, fmt.Errorf("approval not found")
 	}
 	if reviewerToken == "" || reviewerToken == a.Request.TokenID {
-		return *a, false, fmt.Errorf("干活的 Muse 不能审查自己，要独立审查者")
+		return cloneApproval(*a), false, fmt.Errorf("干活的 Muse 不能审查自己，要独立审查者")
 	}
 	if a.Status == "pending" && m.now().After(a.ExpiresAt) {
 		a.Status = "expired"
 	}
 	if a.Status != "pending" || a.ReviewState != "queued" {
-		return *a, false, fmt.Errorf("approval is %s/%s, not awaiting review", a.Status, a.ReviewState)
+		return cloneApproval(*a), false, fmt.Errorf("approval is %s/%s, not awaiting review", a.Status, a.ReviewState)
 	}
 	a.ReviewerID = reviewerToken
 	a.ReviewReason = strings.TrimSpace(reason)
@@ -492,7 +519,7 @@ func (m *Manager) ReviewVerdict(id, reviewerToken string, approve bool, reason s
 			Reason: a.ReviewReason, ReviewerID: reviewerToken,
 			Rule: a.Decision.Rule, TaskID: a.Request.TaskID, FullText: a.FullText,
 		})
-		return *a, false, nil
+		return cloneApproval(*a), false, nil
 	}
 	a.ReviewState = "rejected"
 	m.stats.ReviewRejected++
@@ -509,7 +536,7 @@ func (m *Manager) ReviewVerdict(id, reviewerToken string, approve bool, reason s
 		m.stats.AutoReviewPaused = true
 		pausedNow = true
 	}
-	return *a, pausedNow, nil
+	return cloneApproval(*a), pausedNow, nil
 }
 
 // AutoReviewRecords lists recent auto-approve outcomes, newest first.

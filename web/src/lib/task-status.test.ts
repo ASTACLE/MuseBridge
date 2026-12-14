@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import { lastActionText, silenceState, stallFeedbackText, TASK_STATUS_DOT, TASK_STATUS_LABEL } from "./task-status";
 import type { TaskInfo } from "./api";
 
-const base = {
+const base: TaskInfo = {
   id: "t-1", token_id: "tok", project: "p", workspace: "w", plan: [],
   current_step: 0, doing: "", purpose: "", status: "running",
   started_at: "2026-12-13T10:00:00Z", last_report_at: "2026-12-13T10:00:00Z",
   last_activity_at: "2026-12-13T10:00:00Z",
-} as TaskInfo;
+};
 const at = (sec: number) => Date.parse("2026-12-13T10:00:00Z") + sec * 1000;
 
 describe("silence three-state", () => {

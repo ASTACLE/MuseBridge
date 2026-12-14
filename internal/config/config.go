@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
@@ -45,17 +46,65 @@ const DefaultMCPAddr = "http://127.0.0.1:13050/mcp"
 const LocalMCPAddr = DefaultMCPAddr
 
 // Config is the runtime configuration for the skeleton backend.
+//
+// Machine-specific values (virtual-network listen address, relay
+// member address, authorized workspace root) are configuration,
+// never compiled-in defaults from one operator's machine. Each
+// resolves the same way: environment variable wins, then
+// DataDir/config.json, then empty/convention. See README
+// "配置（换机器复用）" for the full table.
 type Config struct {
 	// Addr is the loopback address the backend listens on.
 	Addr string
 	// ExtraAddr is an optional second listen address on a private
-	// virtual-network interface (e.g. EasyTier 10.0.0.1:18080) from
-	// MUSEBRIDGE_EXTRA_ADDR. Empty = loopback only (default).
+	// virtual-network interface (the PC's EasyTier address) from
+	// MUSEBRIDGE_EXTRA_ADDR or config.json "extra_addr". Empty =
+	// loopback only (default); there is no guessed fallback
+	// address, because a guessed one would point new nodes at a
+	// door nobody is listening on.
 	ExtraAddr string
+	// LocalRelayIP is the relay member address allowed on
+	// /local/ routes, from config.json "local_relay_ip"
+	// (MUSEBRIDGE_LOCAL_RELAY_IP overrides it at request time;
+	// empty = the reserved subnet convention in the gateway).
+	LocalRelayIP string
+	// WorkspaceRoot is the authorized directory behind the
+	// "muse" root alias, from MUSEBRIDGE_WORKSPACE_ROOT or
+	// config.json "workspace_root". Empty until configured or
+	// migrated from existing token records (see main).
+	WorkspaceRoot string
 	// MCPAddr is the 1MCP HTTP endpoint the gateway calls.
 	MCPAddr string
 	// DataDir is where the app keeps its log and (later) token data.
 	DataDir string
+}
+
+// fileConfig is DataDir/config.json: the one place operator
+// settings persist. Every writer must round-trip the whole
+// struct — SavePort used to rewrite the file with only the
+// port, which would silently drop extra_addr/workspace_root
+// the moment the Settings page saved a port.
+type fileConfig struct {
+	Port          int    `json:"port,omitempty"`
+	ExtraAddr     string `json:"extra_addr,omitempty"`
+	LocalRelayIP  string `json:"local_relay_ip,omitempty"`
+	WorkspaceRoot string `json:"workspace_root,omitempty"`
+}
+
+func loadFileConfig(dataDir string) fileConfig {
+	var f fileConfig
+	if data, err := os.ReadFile(filepath.Join(dataDir, "config.json")); err == nil {
+		_ = json.Unmarshal(data, &f)
+	}
+	return f
+}
+
+func saveFileConfig(dataDir string, f fileConfig) error {
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(f, "", "  ")
+	return atomicfile.Write(filepath.Join(dataDir, "config.json"), data, 0o600)
 }
 
 // Default returns the skeleton configuration. The 1MCP address is
@@ -67,11 +116,14 @@ func Default() Config {
 		mcpAddr = DefaultMCPAddr
 	}
 	dir := defaultDataDir()
+	f := loadFileConfig(dir)
 	return Config{
-		Addr:      "127.0.0.1:" + strconv.Itoa(Port(dir)),
-		ExtraAddr: ExtraAddr(),
-		MCPAddr:   mcpAddr,
-		DataDir:   dir,
+		Addr:          "127.0.0.1:" + strconv.Itoa(Port(dir)),
+		ExtraAddr:     ExtraAddr(dir),
+		LocalRelayIP:  strings.TrimSpace(f.LocalRelayIP),
+		WorkspaceRoot: WorkspaceRoot(dir),
+		MCPAddr:       mcpAddr,
+		DataDir:       dir,
 	}
 }
 
@@ -100,37 +152,103 @@ func Port(dataDir string) int {
 			return n
 		}
 	}
-	if data, err := os.ReadFile(filepath.Join(dataDir, "config.json")); err == nil {
-		var f struct {
-			Port int `json:"port"`
-		}
-		if json.Unmarshal(data, &f) == nil && ValidPort(f.Port) {
-			return f.Port
-		}
+	if f := loadFileConfig(dataDir); ValidPort(f.Port) {
+		return f.Port
 	}
 	return 18080
 }
 
 func ValidPort(n int) bool { return n >= 1024 && n <= 65535 }
 
-// SavePort persists the chosen port for the next start.
+// SavePort persists the chosen port for the next start,
+// preserving every other config.json key.
 func SavePort(dataDir string, port int) error {
 	if !ValidPort(port) {
 		return fmt.Errorf("port %d out of range 1024-65535", port)
 	}
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return err
-	}
-	data, _ := json.MarshalIndent(map[string]int{"port": port}, "", "  ")
-	return atomicfile.Write(filepath.Join(dataDir, "config.json"), data, 0o600)
+	f := loadFileConfig(dataDir)
+	f.Port = port
+	return saveFileConfig(dataDir, f)
 }
 
-// ExtraAddr returns the validated MUSEBRIDGE_EXTRA_ADDR value: a
-// private or loopback IP with a valid port, else "". Public or
-// wildcard binds are refused so the gateway can never be exposed
-// to the open internet by a stray environment variable.
-func ExtraAddr() string {
-	v := os.Getenv("MUSEBRIDGE_EXTRA_ADDR")
+// SaveWorkspaceRoot persists the authorized workspace root
+// (first-run configuration or migration from token records),
+// preserving every other config.json key.
+func SaveWorkspaceRoot(dataDir, root string) error {
+	f := loadFileConfig(dataDir)
+	f.WorkspaceRoot = root
+	return saveFileConfig(dataDir, f)
+}
+
+// WorkspaceRoot resolves the authorized workspace root:
+// MUSEBRIDGE_WORKSPACE_ROOT wins, then config.json
+// "workspace_root", else "" (unconfigured — file routes refuse
+// the root instead of guessing an operator's drive layout).
+func WorkspaceRoot(dataDir string) string {
+	if v := strings.TrimSpace(os.Getenv("MUSEBRIDGE_WORKSPACE_ROOT")); v != "" {
+		return v
+	}
+	return strings.TrimSpace(loadFileConfig(dataDir).WorkspaceRoot)
+}
+
+// CommonWorkspaceRoot picks the migration candidate from
+// existing token records. Callers pass ACTIVE tokens only (a
+// disabled token's roots must not veto or steer migration).
+// The bar is deliberately strict: every rooted token's FULL
+// roots list must agree exactly — same entries, same order —
+// after filepath.Clean normalization (trailing separators and
+// "." segments are spelling, not disagreement; comparison is
+// case-insensitive for Windows paths). Comparing only roots[0]
+// migrated a root while tokens actually authorized different
+// sets, silently dropping the difference. It never widens
+// access (no common-ancestor guessing). On failure it returns
+// "" plus a human reason for the startup log, so "no migration"
+// is never a silent mystery; the operator then configures the
+// root explicitly. Rootless tokens do not vote.
+func CommonWorkspaceRoot(tokenRoots [][]string) (string, string) {
+	var agreed []string // cleaned roots of the first rooted token
+	rooted := 0
+	for _, roots := range tokenRoots {
+		cleaned := make([]string, 0, len(roots))
+		for _, r := range roots {
+			if r = strings.TrimSpace(r); r != "" {
+				cleaned = append(cleaned, filepath.Clean(r))
+			}
+		}
+		if len(cleaned) == 0 {
+			continue
+		}
+		rooted++
+		if agreed == nil {
+			agreed = cleaned
+			continue
+		}
+		if len(cleaned) != len(agreed) {
+			return "", fmt.Sprintf("active tokens authorize different root sets (%v vs %v)", agreed, cleaned)
+		}
+		for i := range cleaned {
+			if !strings.EqualFold(cleaned[i], agreed[i]) {
+				return "", fmt.Sprintf("active tokens authorize different root sets (%v vs %v)", agreed, cleaned)
+			}
+		}
+	}
+	if rooted == 0 {
+		return "", "no active token carries roots to migrate from"
+	}
+	return agreed[0], ""
+}
+
+// ExtraAddr returns the validated virtual-network listen
+// address: MUSEBRIDGE_EXTRA_ADDR wins, then config.json
+// "extra_addr". The value must be a private or loopback IP with
+// a valid port, else "". Public or wildcard binds are refused
+// so the gateway can never be exposed to the open internet by a
+// stray environment variable or config value.
+func ExtraAddr(dataDir string) string {
+	v := strings.TrimSpace(os.Getenv("MUSEBRIDGE_EXTRA_ADDR"))
+	if v == "" {
+		v = strings.TrimSpace(loadFileConfig(dataDir).ExtraAddr)
+	}
 	host, portStr, err := net.SplitHostPort(v)
 	if err != nil {
 		return ""

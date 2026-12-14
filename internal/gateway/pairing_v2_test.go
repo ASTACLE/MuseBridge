@@ -31,8 +31,11 @@ import (
 func v2Server(t *testing.T) (*Server, string) {
 	t.Helper()
 	dir := t.TempDir()
+	// Peers and MB's virtual address are configuration now, not
+	// compiled-in defaults: fixtures supply both explicitly.
+	t.Setenv("MUSEBRIDGE_LINK_PEERS", "tcp://203.0.113.10:443")
 	s := &Server{
-		cfg:    config.Config{DataDir: dir},
+		cfg:    config.Config{DataDir: dir, ExtraAddr: "10.9.8.1:18080"},
 		tokens: token.NewStore(filepath.Join(dir, "tokens.json")),
 		act:    activity.NewStore(dir),
 		roots:  files.DefaultRoots(),
@@ -246,11 +249,11 @@ func TestV2ApproveSealsBundleAndRefetch(t *testing.T) {
 	if bundle["link_secret"] != "link-pass-for-test" || bundle["link_network_name"] != "Link" {
 		t.Fatalf("link config wrong: %v", bundle)
 	}
-	if bundle["virtual_ip"] != "10.0.0.21/24" || bundle["mb_virtual_ip"] != "10.0.0.1" || bundle["mb_port"] != float64(18080) {
+	if bundle["virtual_ip"] != "10.0.0.21/24" || bundle["mb_virtual_ip"] != "10.9.8.1" || bundle["mb_port"] != float64(18080) {
 		t.Fatalf("addressing wrong: %v", bundle)
 	}
 	peers, _ := bundle["peers"].([]any)
-	if len(peers) != 1 || peers[0] != "tcp://129.225.147.78:443" {
+	if len(peers) != 1 || peers[0] != "tcp://203.0.113.10:443" {
 		t.Fatalf("peers wrong: %v", bundle["peers"])
 	}
 	// The sealed access key really authenticates as the new account.

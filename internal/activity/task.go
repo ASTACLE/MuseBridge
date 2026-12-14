@@ -130,6 +130,53 @@ type Task struct {
 	ChurnLines int `json:"churn_lines,omitempty"`
 }
 
+// cloneTask deep-copies a task: plan steps (with their scope
+// slices), follow-ups, directives, the checkpoint pointer and
+// every time pointer. Store methods hand tasks to handlers that
+// marshal them after the store lock is released, while report
+// handling keeps mutating the stored task in place (plan step
+// statuses above all) — a shallow copy shares those slices, so
+// the marshal raced the mutation and callers could rewrite
+// stored state through the copy. Every task leaving the store
+// goes through here.
+func cloneTask(t *Task) Task {
+	if t == nil {
+		return Task{}
+	}
+	out := *t
+	if t.Plan != nil {
+		out.Plan = make([]PlanStep, len(t.Plan))
+		for i, st := range t.Plan {
+			out.Plan[i] = st
+			out.Plan[i].Scope = append([]string(nil), st.Scope...)
+		}
+	}
+	out.FollowUps = append([]string(nil), t.FollowUps...)
+	out.Directives = append([]Directive(nil), t.Directives...)
+	if t.Checkpoint != nil {
+		cp := *t.Checkpoint
+		cp.Untracked = append([]string(nil), t.Checkpoint.Untracked...)
+		out.Checkpoint = &cp
+	}
+	cloneTime := func(p *time.Time) *time.Time {
+		if p == nil {
+			return nil
+		}
+		v := *p
+		return &v
+	}
+	out.WaitingSince = cloneTime(t.WaitingSince)
+	out.WaitingAutoAt = cloneTime(t.WaitingAutoAt)
+	out.FinishedAt = cloneTime(t.FinishedAt)
+	out.PausedAt = cloneTime(t.PausedAt)
+	out.RecoveryLeaseUntil = cloneTime(t.RecoveryLeaseUntil)
+	out.StallFeedbackAt = cloneTime(t.StallFeedbackAt)
+	out.LastHeartbeatAt = cloneTime(t.LastHeartbeatAt)
+	out.LastComputeAt = cloneTime(t.LastComputeAt)
+	out.LastProgressAt = cloneTime(t.LastProgressAt)
+	return out
+}
+
 // CategoryOf classifies a tool call for the grouped activity feed.
 func CategoryOf(tool, status string) string {
 	if status == "blocked" {

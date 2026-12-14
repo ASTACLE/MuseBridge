@@ -13,7 +13,12 @@ import (
 // window on the user's desktop (exec_diff.go git snapshots did
 // this 6x per exec job, 2026-12-13). Guard: every exec.Command
 // in non-test source must hide the window nearby — procwin.Hide
-// or an explicit HideWindow SysProcAttr.
+// (console child: CREATE_NO_WINDOW + SW_HIDE), procwin.NoConsole
+// (GUI child such as the stable launcher starting musebridge.exe:
+// CREATE_NO_WINDOW only, so the app's main window still shows),
+// or an explicit HideWindow SysProcAttr. NoConsole is not an
+// exemption: it sets the same CREATE_NO_WINDOW flag, it only
+// drops the SW_HIDE that would start a GUI app invisible.
 func TestEveryExecCommandHidesWindow(t *testing.T) {
 	root := filepath.Join("..", "..")
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
@@ -45,6 +50,7 @@ func TestEveryExecCommandHidesWindow(t *testing.T) {
 			}
 			window := strings.Join(lines[i:end], "\n")
 			if !strings.Contains(window, "procwin.Hide(") &&
+				!strings.Contains(window, "procwin.NoConsole(") &&
 				!strings.Contains(window, "HideWindow: true") {
 				t.Errorf("%s:%d: exec.Command without window hiding nearby: %s",
 					path, i+1, strings.TrimSpace(line))

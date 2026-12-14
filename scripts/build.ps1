@@ -6,7 +6,8 @@
 # app, and the console app (dev only, same binary without the
 # windowsgui flag) -> assemble release/MuseBridge-<version>/ with
 # only the shippable files: musebridge.exe, musebridge-launcher.exe,
-# README.md, LICENSE, version.txt. The console build, sources, and
+# musebridge-launch.exe (stable-path launcher the scheduled task
+# points at; reads current.json), README.md, LICENSE, version.txt. The console build, sources, and
 # step evidence never enter the package.
 #
 # pnpm writes its build echo to stderr, and PowerShell 5.1 with
@@ -85,11 +86,15 @@ if ($LASTEXITCODE -ne 0) { throw "go build launcher failed ($LASTEXITCODE)" }
 # the package, so approval could never actually run anything.
 go build -trimpath -buildvcs=false -o musebridge-elevated.exe ./cmd/elevated-helper
 if ($LASTEXITCODE -ne 0) { throw "go build elevated helper failed ($LASTEXITCODE)" }
+# Stable-path launcher: windowsgui so the scheduled task that
+# runs it never flashes a console window.
+go build -trimpath -buildvcs=false -ldflags "-H windowsgui" -o musebridge-launch.exe ./cmd/stable-launcher
+if ($LASTEXITCODE -ne 0) { throw "go build stable launcher failed ($LASTEXITCODE)" }
 go build -trimpath -buildvcs=false -ldflags "-H windowsgui -X github.com/ASTACLE/MuseBridge/internal/config.Version=$version" -o musebridge.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build gui failed ($LASTEXITCODE)" }
 go build -trimpath -buildvcs=false -ldflags "-X github.com/ASTACLE/MuseBridge/internal/config.Version=$version" -o musebridge-console.exe ./cmd/musebridge
 if ($LASTEXITCODE -ne 0) { throw "go build console failed ($LASTEXITCODE)" }
-Write-Host "built musebridge-launcher.exe, musebridge-elevated.exe, musebridge.exe, musebridge-console.exe (dev)"
+Write-Host "built musebridge-launcher.exe, musebridge-elevated.exe, musebridge-launch.exe, musebridge.exe, musebridge-console.exe (dev)"
 
 # Finished-exe gate: no banned credential-tool name may appear
 # whole in any built binary (Huorong false positive 2026-12-14).
@@ -103,6 +108,7 @@ if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
 New-Item -ItemType Directory -Path $pkg -Force | Out-Null
 Copy-Item "$root\musebridge.exe" $pkg
 Copy-Item "$root\musebridge-launcher.exe" $pkg
+Copy-Item "$root\musebridge-launch.exe" $pkg
 Copy-Item "$root\musebridge-elevated.exe" $pkg
 Copy-Item "$root\README.md" $pkg
 Copy-Item "$root\LICENSE" $pkg

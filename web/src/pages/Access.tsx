@@ -1,13 +1,19 @@
 import { useState } from "react";
 import { EASYTIER_TOAST_ID, toast } from "@/lib/toast";
 import {
-  errorMessage,
+  errorText,
   getJson,
   getOnboardStatus,
   listTools,
   type OnboardStatus,
+  isMode,
+  isToolTier,
+  MODES,
+  postJson,
   setMode,
   setToolTier,
+  TOOL_TIERS,
+  type OkResponse,
   type GatewayTool,
   type Mode,
   type ToolTier,
@@ -57,24 +63,21 @@ export default function Access() {
   const loadElev = () => elevLoad.reload();
   const act = async (url: string, ok: string) => {
     try {
-      const r = await fetch(url, { method: "POST" });
-      if (!r.ok) throw new Error(await errorMessage(r));
+      await postJson<OkResponse>(url);
       toast.success(ok);
     } catch (e) {
-      toast.error(`操作失败：${(e as Error).message}`);
+      toast.error(`操作失败：${errorText(e)}`);
     }
     loadConn();
   };
   const decideElev = async (r: ElevatedRequest, approve: boolean) => {
     try {
-      const res = await fetch(
+      await postJson<OkResponse>(
         `/local/v1/elevated/${r.id}/${approve ? "approve" : "reject"}`,
-        { method: "POST" },
       );
-      if (!res.ok) throw new Error(await errorMessage(res));
       toast.success(approve ? "已批准，等 Windows UAC 弹窗点「是」" : "已拒绝这次提权请求");
     } catch (e) {
-      toast.error(`${approve ? "批准" : "拒绝"}失败：${(e as Error).message}`);
+      toast.error(`${approve ? "批准" : "拒绝"}失败：${errorText(e)}`);
     }
     loadElev();
   };
@@ -98,7 +101,7 @@ export default function Access() {
         toast.success("EasyTier 主通道正常");
       } else toast.stateError(EASYTIER_TOAST_ID, "EasyTier 主通道未监听，Muse 现在连不上这台电脑");
     } catch (e) {
-      toast.error(`测试失败，没读到连接状态：${(e as Error).message}`);
+      toast.error(`测试失败，没读到连接状态：${errorText(e)}`);
     }
   };
 
@@ -112,18 +115,18 @@ export default function Access() {
       refresh();
       toast.success(`已切换到${MODE_LABEL[m]}模式`);
     } catch (e) {
-      toast.error(`切换失败：${e}`);
+      toast.error(`切换失败：${errorText(e)}`);
     }
   };
   const changeTier = async (tool: string, tier: ToolTier) => {
-    gatewayLoad.setData((prev) =>
+    gatewayLoad.updateData((prev) =>
       prev ? prev.map((t) => (t.name === tool ? { ...t, tier } : t)) : prev,
     );
     try {
       await setToolTier(tool, tier);
       toast.success(`${TOOL_LABEL[tool]}：${TIER_LABEL[tier]}`);
     } catch (e) {
-      toast.error(`设置失败：${e}`);
+      toast.error(`设置失败：${errorText(e)}`);
       load();
     }
   };
@@ -292,13 +295,13 @@ export default function Access() {
             )}
           </div>
           <Segmented
-            options={(Object.keys(MODE_LABEL) as Mode[]).map((m) => ({
+            options={MODES.map((m) => ({
               value: m,
               label: MODE_LABEL[m],
             }))}
             value={mode}
             disabled={!activity}
-            onChange={(v) => changeMode(v as Mode)}
+            onChange={(v) => { if (isMode(v)) void changeMode(v); }}
           />
         </CardContent>
       </Card>
@@ -365,11 +368,11 @@ function ToolGroup({
                 </span>
               ) : (
                 <Segmented
-                  options={(Object.keys(TIER_LABEL) as ToolTier[]).map(
+                  options={TOOL_TIERS.map(
                     (tier) => ({ value: tier, label: TIER_LABEL[tier] }),
                   )}
                   value={t.tier}
-                  onChange={(v) => onTier(t.name, v as ToolTier)}
+                  onChange={(v) => { if (isToolTier(v)) onTier(t.name, v); }}
                 />
               )}
             </div>

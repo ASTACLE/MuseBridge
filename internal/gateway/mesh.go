@@ -98,6 +98,26 @@ type meshStore struct {
 	spoolReserved int64
 }
 
+// cloneMeshJob deep-copies a job (ApprovalExp pointer
+// included). The store owns its jobs: claim/result/decide
+// mutate them under store.mu, so any copy leaving the store —
+// or entering it — must be made under that lock and share no
+// reference with the stored record. meshCreate used to copy
+// the job AFTER unlocking, racing a claim that landed in
+// between, and returned a struct sharing ApprovalExp with the
+// stored job.
+func cloneMeshJob(j *meshJob) *meshJob {
+	if j == nil {
+		return nil
+	}
+	out := *j
+	if j.ApprovalExp != nil {
+		exp := *j.ApprovalExp
+		out.ApprovalExp = &exp
+	}
+	return &out
+}
+
 func (s *Server) ensureMesh() *meshStore {
 	s.meshOnce.Do(func() {
 		if s.mesh == nil {
@@ -218,23 +238,24 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 			delete(store.jobs, id)
 		}
 	}
-	store.jobs[job.ID] = job
+	stored := cloneMeshJob(job)
+	store.jobs[stored.ID] = stored
 	if err := store.persistLocked(); err != nil {
-		delete(store.jobs, job.ID)
+		delete(store.jobs, stored.ID)
 		store.mu.Unlock()
 		return nil, http.StatusInternalServerError, "persist mesh job failed: " + err.Error()
 	}
+	cp := cloneMeshJob(stored)
 	store.mu.Unlock()
 	op := map[string]string{
 		meshKindFile: audit.OpMeshFile, meshKindTask: audit.OpMeshTask,
 		meshKindExec: audit.OpMeshExec,
-	}[job.Kind]
+	}[cp.Kind]
 	if op == "" {
 		op = audit.OpMeshFolder
 	}
-	s.auditLog(fromID, op, fmt.Sprintf("%s %s -> %s %s %s", job.ID, fromName, to.Name, job.Kind, meshJobSubject(job)), job.Status)
-	cp := *job
-	return &cp, http.StatusOK, ""
+	s.auditLog(fromID, op, fmt.Sprintf("%s %s -> %s %s %s", cp.ID, fromName, to.Name, cp.Kind, meshJobSubject(cp)), cp.Status)
+	return cp, http.StatusOK, ""
 }
 
 // meshPayloadHash binds approval to the exact job payload.
@@ -275,8 +296,7 @@ func (s *Server) meshGet(id string) (*meshJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	cp := *j
-	return &cp, true
+	return cloneMeshJob(j), true
 }
 
 func (s *Server) meshList() []meshJob {
@@ -285,7 +305,7 @@ func (s *Server) meshList() []meshJob {
 	defer store.mu.Unlock()
 	out := make([]meshJob, 0, len(store.jobs))
 	for _, j := range store.jobs {
-		out = append(out, *j)
+		out = append(out, *cloneMeshJob(j))
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].CreatedAt.After(out[k].CreatedAt) })
 	return out
@@ -868,7 +888,7 @@ func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *t
 		}
 		if j.Status == meshPending ||
 			(j.Status == meshRunning && time.Since(j.UpdatedAt) > 5*time.Minute) {
-			candidates = append(candidates, *j)
+			candidates = append(candidates, *cloneMeshJob(j))
 		}
 	}
 	store.mu.Unlock()
@@ -904,19 +924,19 @@ func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *t
 		}
 		if j.PayloadHash != "" && j.PayloadHash != meshPayloadHash(j) {
 			apply(j, meshRejected, "payload changed since approval (hash mismatch)")
-			rejected = append(rejected, *j)
+			rejected = append(rejected, *cloneMeshJob(j))
 			continue
 		}
 		if !allowed[j.ID] {
 			apply(j, meshRejected, "permission switched off or account disabled before claim")
-			rejected = append(rejected, *j)
+			rejected = append(rejected, *cloneMeshJob(j))
 			continue
 		}
 		if len(out) >= 10 {
 			continue
 		}
 		apply(j, meshRunning, j.Error)
-		out = append(out, *j)
+		out = append(out, *cloneMeshJob(j))
 	}
 	if len(transitions) > 0 {
 		if err := store.persistLocked(); err != nil {
@@ -981,7 +1001,7 @@ func (s *Server) meshResultHandler(w http.ResponseWriter, r *http.Request, tok *
 		writeAPIError(w, http.StatusConflict, "job already finished")
 		return
 	}
-	prev := *j
+	prev := *cloneMeshJob(j)
 	j.Result, j.Error = req.Result, req.Error
 	if req.OK {
 		j.Status = meshDone
@@ -1133,7 +1153,7 @@ func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
 		// an MB restart, and a rejection must not resurrect as
 		// pending_approval. Persist failure rolls back to
 		// pending_approval and answers 500 so the user can retry.
-		prev := *j
+		prev := *cloneMeshJob(j)
 		permOff := approve && !s.meshJobStillAllowed(j)
 		switch {
 		case permOff:

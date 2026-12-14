@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownIcon, CheckIcon, ChevronDownIcon,
+import { CheckIcon, ChevronDownIcon,
   ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon } from "lucide-react";
 import type { ActivityEvent, TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
@@ -8,7 +8,8 @@ import { AssistantBubble, blockedText, buildStream, Changes, elapsed, FinishLine
 import { lastActionText, silenceState, silentWord, stallFeedbackText, TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { useStatus } from "@/lib/status";
-import { ControlBar, FLOAT_ROUND_BTN } from "@/components/task-controls";
+import { ControlBar } from "@/components/task-controls";
+import { JumpToBottomButton } from "@/components/jump-button";
 import { ApprovalsPanel } from "@/components/approvals-panel";
 import { Button } from "@/components/ui/button";
 
@@ -315,8 +316,8 @@ export function TaskCard({
 
           {/* Spacer so the last stream items can scroll clear of
               the floating pill and the jump button instead of
-              hiding behind them: 128px spacer > jump top offset
-              (68px bottom + 44px button = 112) + 16px breathing
+              hiding behind them: spacer > bottom stack height
+              (jump pill + approval + capsule + gaps) + breathing
               room, asserted in geometry. Exactly-112 left the
               last line touching the buttons (user screenshot). */}
           <div data-mb-stream-spacer="" className={approvalCount > 0 ? "h-[36rem]" : "h-40"} />
@@ -338,14 +339,8 @@ export function TaskCard({
             className="pointer-events-none absolute right-0 bottom-0 left-0 z-20 flex flex-col gap-2 px-1"
           >
             {showJump && (
-              <div className="flex justify-end pr-2">
-                <Button type="button" variant="ghost" data-mb-jump-bottom="" onClick={jumpBottom}
-                  aria-label={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
-                  title={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
-                  className={`${FLOAT_ROUND_BTN} pointer-events-auto relative p-0`}>
-                  <ArrowDownIcon className="size-5" />
-                  {unseen > 0 && <span data-mb-jump-dot="" className="absolute top-0 right-0 size-2.5 rounded-full bg-ok ring-2 ring-card" />}
-                </Button>
+              <div className="flex justify-center">
+                <JumpToBottomButton unseen={unseen} onClick={jumpBottom} />
               </div>
             )}
             <ApprovalsPanel taskId={task.id} onCountChange={setApprovalCount} />

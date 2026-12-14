@@ -97,22 +97,37 @@ func (s *Server) sessionOK(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(s.session)) == 1
 }
 
-// defaultLocalRelayIP is the Osaka EasyTier member that forwards
-// the owner's phone UI (and the knock relay) into Link. It is the
-// ONLY non-loopback source allowed on /local/ routes: previously
-// the whole Link /24 was allowed, which meant any joined node
-// that obtained the session token (it was injected into
-// index.html served to the whole /24) could drive the local
-// console. Now index.html is gated the same way (router.go) and
-// /local/ accepts loopback + this one address. Operators with a
-// different relay address set MUSEBRIDGE_LOCAL_RELAY_IP (exact IP,
-// or "none" to disable); MUSEBRIDGE_LOCAL_ALLOW_IPS adds further
+// defaultLocalRelayIP is the reserved Link-subnet address of the
+// relay member that forwards the owner's phone UI (and the knock
+// relay) into Link — a subnet addressing convention (MB itself
+// sits at the ExtraAddr host, nodes allocate from .21 up), not a
+// machine-specific public address. It is the ONLY non-loopback
+// source allowed on /local/ routes by default: previously the
+// whole Link /24 was allowed, which meant any joined node that
+// obtained the session token (it was injected into index.html
+// served to the whole /24) could drive the local console. Now
+// index.html is gated the same way (router.go) and /local/
+// accepts loopback + this one address. Operators with a
+// different relay address set MUSEBRIDGE_LOCAL_RELAY_IP (exact
+// IP, or "none" to disable) or local_relay_ip in
+// DataDir/config.json; MUSEBRIDGE_LOCAL_ALLOW_IPS adds further
 // exact IPs (comma-separated) for e.g. a phone app member —
 // explicit opt-in, never a subnet.
 const defaultLocalRelayIP = "10.0.0.10"
 
-func localRelayIP() string {
+// localRelayIP resolves the relay address: environment wins,
+// then the config file value loaded into cfg, then the reserved
+// subnet convention above (kept so existing deployments whose
+// relay member sits at the conventional address keep working
+// with no configuration change).
+func (s *Server) localRelayIP() string {
 	if v := strings.TrimSpace(os.Getenv("MUSEBRIDGE_LOCAL_RELAY_IP")); v != "" {
+		if strings.EqualFold(v, "none") {
+			return ""
+		}
+		return v
+	}
+	if v := strings.TrimSpace(s.cfg.LocalRelayIP); v != "" {
 		if strings.EqualFold(v, "none") {
 			return ""
 		}
@@ -123,7 +138,7 @@ func localRelayIP() string {
 
 // localSourceAllowed reports whether a request source may use
 // /local/ routes and receive the session-bearing index.html.
-func localSourceAllowed(r *http.Request) bool {
+func (s *Server) localSourceAllowed(r *http.Request) bool {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
@@ -135,7 +150,7 @@ func localSourceAllowed(r *http.Request) bool {
 	if ip.IsLoopback() {
 		return true
 	}
-	if relay := localRelayIP(); relay != "" {
+	if relay := s.localRelayIP(); relay != "" {
 		if rip := net.ParseIP(relay); rip != nil && rip.Equal(ip) {
 			return true
 		}
@@ -157,13 +172,13 @@ func localSourceAllowed(r *http.Request) bool {
 // header is trusted ONLY when the direct source is the relay
 // member itself — a node knocking directly over Link cannot spoof
 // its bucket by sending the header.
-func exchangeClientIP(r *http.Request) string {
+func (s *Server) exchangeClientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
 	host = strings.Trim(host, "[]")
-	if relay := localRelayIP(); relay != "" && host == relay {
+	if relay := s.localRelayIP(); relay != "" && host == relay {
 		xff := r.Header.Get("X-Forwarded-For")
 		parts := strings.Split(xff, ",")
 		for i := len(parts) - 1; i >= 0; i-- {
@@ -176,19 +191,30 @@ func exchangeClientIP(r *http.Request) string {
 	return host
 }
 
-// securityGuard wraps the whole mux: Host allowlist everywhere,
-// plus loopback-or-Osaka-relay + Origin + session token on
-// /local/ routes. The phone UI path arrives from the Osaka
-// member (10.0.0.10) and still needs the session token; other
-// Link members (nodes) are refused even with a token.
+// securityGuard wraps the whole mux: clickjacking headers on
+// every response, Host allowlist everywhere, plus
+// loopback-or-relay + Origin + session token on /local/ routes.
+// The phone UI path arrives from the relay member and still
+// needs the session token; other Link members (nodes) are
+// refused even with a token.
+//
+// Clickjacking: the local console can approve exec/elevated
+// actions, so no other origin may frame it. X-Frame-Options
+// DENY plus CSP frame-ancestors 'none' are set before any
+// handler (or rejection) writes, covering the page, its assets
+// and API responses alike. Top-level loads are unaffected, so
+// the desktop WebView and the Android app (which load MB as
+// their top document, never in a frame) keep working.
 func (s *Server) securityGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		if !s.hostAllowed(r.Host) {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "host not allowed"})
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/local/") {
-			if !localSourceAllowed(r) {
+			if !s.localSourceAllowed(r) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
 				return
 			}

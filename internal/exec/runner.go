@@ -131,7 +131,6 @@ func (r *Runner) Start(job *Job) error {
 		}
 		argv = append(argv, "--sandbox", "--net-allow", strings.Join(job.NetAllow, ","), "--sandbox-status", statusFile)
 	}
-	res.sandboxStatusFile = statusFile
 	argv = append(argv, "--", program)
 	argv = append(argv, args...)
 	cmd := exec.Command(r.launcherPath, argv...)
@@ -141,8 +140,14 @@ func (r *Runner) Start(job *Job) error {
 	errBuf := &lockedBuffer{}
 	cmd.Stdout = outBuf
 	cmd.Stderr = errBuf
+	// Every Result field is guarded by r.mu: Get/Cancel/finish
+	// read these under the lock, so publishing them outside it
+	// raced a concurrent poll of the just-started job.
+	r.mu.Lock()
+	res.sandboxStatusFile = statusFile
 	res.stdout = outBuf
 	res.stderr = errBuf
+	r.mu.Unlock()
 	if err := cmd.Start(); err != nil {
 		if scriptPath != "" {
 			_ = os.Remove(scriptPath)
@@ -268,19 +273,35 @@ func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *lock
 // copy that stays), evicts old terminal results past maxResults,
 // and wakes pollers so a waiting caller sees the job finish.
 func (r *Runner) finish(job *Job, res *Result, status string, code *int, output string, launcherError bool) {
-	if res.sandboxStatusFile != "" {
-		if st, ok := ReadSandboxStatus(res.sandboxStatusFile); ok {
+	// Claim the single terminal transition and the sandbox
+	// status file under the lock; the file read itself happens
+	// outside so Get/Cancel never block behind disk IO, and the
+	// Sandbox assignment lands in the same locked section as
+	// the terminal status (previously it was written before the
+	// lock, racing a concurrent Get snapshot).
+	r.mu.Lock()
+	if res.finishing || IsTerminal(res.Status) {
+		r.mu.Unlock()
+		return
+	}
+	res.finishing = true
+	statusFile := res.sandboxStatusFile
+	res.sandboxStatusFile = ""
+	r.mu.Unlock()
+	var sandbox *SandboxStatus
+	if statusFile != "" {
+		if st, ok := ReadSandboxStatus(statusFile); ok {
 			stCopy := st
-			res.Sandbox = &stCopy
+			sandbox = &stCopy
 		}
-		_ = os.Remove(res.sandboxStatusFile)
-		res.sandboxStatusFile = ""
+		_ = os.Remove(statusFile)
 	}
 	r.mu.Lock()
 	res.Status = status
 	res.ExitCode = code
 	res.Output = output
 	res.LauncherError = launcherError
+	res.Sandbox = sandbox
 	res.FinishedAt = time.Now().UTC()
 	res.stdout = nil
 	res.stderr = nil

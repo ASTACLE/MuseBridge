@@ -174,6 +174,7 @@ const CONTRAST_ICON_PAIRS = [
   ["bad", "card"], ["bad", "background"], ["bad", "secondary"],
   ["ring", "background"], ["ring", "card"], ["ring", "sidebar"],
 ];
+const themeTokens = {};
 for (const theme of ["light", "dark"]) {
   const block = css.match(
     new RegExp(`:root\\[data-theme="${theme}"\\] \\{([\\s\\S]*?)\\n\\}`),
@@ -182,6 +183,7 @@ for (const theme of ["light", "dark"]) {
   const tokens = {};
   for (const m of block.matchAll(/--([\w-]+):\s*oklch\(([^)]+)\)/g))
     tokens[m[1]] = m[2].trim().split(/\s+/).map(Number);
+  themeTokens[theme] = tokens;
   for (const [pairs, min] of [[CONTRAST_PAIRS, 4.5], [CONTRAST_ICON_PAIRS, 3]]) {
     for (const [fg, bg] of pairs) {
       if (!tokens[fg] || !tokens[bg]) {
@@ -194,6 +196,116 @@ for (const theme of ["light", "dark"]) {
         bad++;
       }
     }
+  }
+}
+
+// ---- Accent presets + accent tint contrast ----
+// A preset overrides only primary/ring/sidebar-primary; re-run
+// every primary/ring pairing per preset x theme, plus the
+// derived accent-tint pair (color-mix in oklch, computed here
+// the same way the browser mixes), so a pretty hue that breaks
+// readability fails the build instead of shipping.
+{
+  // color-mix(in oklab, ...): rectangular mix, no hue rotation.
+  const mixOklch = (a, b, pctA) => {
+    const t = pctA / 100;
+    const lab = ([l, c, h]) => [l, c * Math.cos(h * Math.PI / 180), c * Math.sin(h * Math.PI / 180)];
+    const [la, aa, ba] = lab(a), [lb, ab, bb] = lab(b);
+    const l = la * t + lb * (1 - t);
+    const x = aa * t + ab * (1 - t), y = ba * t + bb * (1 - t);
+    return [l, Math.hypot(x, y), Math.atan2(y, x) * 180 / Math.PI];
+  };
+  const PRIMARY_PAIRS = CONTRAST_PAIRS.filter(
+    ([fg, bg]) => fg.startsWith("primary") || bg === "primary",
+  );
+  // Presets also override sidebar-primary; its foreground pair
+  // must be re-checked per preset too (the primary filter above
+  // does not match "sidebar-primary*", so a preset hue could
+  // break sidebar-primary-foreground unreadably and pass).
+  const SIDEBAR_PRIMARY_PAIRS = CONTRAST_PAIRS.filter(
+    ([fg, bg]) => fg.startsWith("sidebar-primary") || bg === "sidebar-primary",
+  );
+  const RING_PAIRS = CONTRAST_ICON_PAIRS.filter(([fg]) => fg === "ring");
+  const presets = new Map(); // name -> {light: tokens, dark: tokens}
+  for (const m of css.matchAll(
+    /:root\[data-theme="(light|dark)"\]\[data-accent="([\w-]+)"\]\{([^}]*)\}/g,
+  )) {
+    const [, theme, name, body] = m;
+    const over = {};
+    for (const t of body.matchAll(/--([\w-]+):\s*oklch\(([^)]+)\)/g))
+      over[t[1]] = t[2].trim().split(/\s+/).map(Number);
+    if (!presets.has(name)) presets.set(name, {});
+    presets.get(name)[theme] = over;
+  }
+  // theme.tsx menu list and CSS preset blocks must agree.
+  const themeTsx = readFileSync(join(src, "theme.tsx"), "utf8");
+  const accentBlock = themeTsx.slice(
+    themeTsx.indexOf("ACCENT_PRESETS"),
+    themeTsx.indexOf("] as const;", themeTsx.indexOf("ACCENT_PRESETS")),
+  );
+  const menuPresets = [...accentBlock.matchAll(/\{ value: "([\w-]+)", label:/g)]
+    .map((m) => m[1]);
+  for (const name of menuPresets) {
+    if (name !== "bridge" && !presets.has(name)) {
+      console.log(`theme.tsx: accent preset "${name}" has no token block in index.css`);
+      bad++;
+    }
+  }
+  for (const name of presets.keys()) {
+    if (!menuPresets.includes(name)) {
+      console.log(`index.css: accent preset "${name}" is not in the theme.tsx menu`);
+      bad++;
+    }
+  }
+  const checkTint = (label, tokens) => {
+    const tint = mixOklch(tokens.primary, tokens.card, 12);
+    const tintFg = mixOklch(tokens.primary, tokens.foreground, 78);
+    const ratio = contrast(tintFg, tint);
+    if (ratio < 4.5) {
+      console.log(`index.css ${label}: accent-tint-foreground on accent-tint contrast ${ratio.toFixed(2)} < 4.5`);
+      bad++;
+    }
+  };
+  for (const theme of ["light", "dark"]) {
+    if (themeTokens[theme]) checkTint(`${theme} bridge`, themeTokens[theme]);
+  }
+  for (const [name, byTheme] of presets) {
+    for (const theme of ["light", "dark"]) {
+      const over = byTheme[theme];
+      if (!over) {
+        console.log(`index.css: accent preset "${name}" missing ${theme} block`);
+        bad++; continue;
+      }
+      const tokens = { ...themeTokens[theme], ...over };
+      for (const [pairs, min] of [[PRIMARY_PAIRS, 4.5], [SIDEBAR_PRIMARY_PAIRS, 4.5], [RING_PAIRS, 3]]) {
+        for (const [fg, bg] of pairs) {
+          const ratio = contrast(tokens[fg], tokens[bg]);
+          if (ratio < min) {
+            console.log(`index.css ${theme} accent=${name}: --${fg} on --${bg} contrast ${ratio.toFixed(2)} < ${min}`);
+            bad++;
+          }
+        }
+      }
+      checkTint(`${theme} accent=${name}`, tokens);
+      // Menu swatch dot must equal the preset's light primary.
+      if (theme === "light") {
+        const sw = css.match(new RegExp(
+          `\\.mb-accent-swatch\\[data-swatch="${name}"\\]\\{background:oklch\\(([^)]+)\\)\\}`,
+        ));
+        const want = over.primary.join(" ");
+        if (!sw || sw[1].trim() !== want) {
+          console.log(`index.css: accent swatch "${name}" must equal its light --primary oklch(${want})`);
+          bad++;
+        }
+      }
+    }
+  }
+  const bridgeSw = css.match(
+    /\.mb-accent-swatch\[data-swatch="bridge"\]\{background:oklch\(([^)]+)\)\}/,
+  );
+  if (!bridgeSw || bridgeSw[1].trim() !== themeTokens.light.primary.join(" ")) {
+    console.log("index.css: accent swatch \"bridge\" must equal light --primary");
+    bad++;
   }
 }
 // Status solid as text / solid status background behind text: the
@@ -276,20 +388,109 @@ for (const name of readdirSync(src, { recursive: true })) {
 for (const [needle, msg] of [
   ["--radius-xl: 1.5rem", "card radius must stay 24px (Muse mobile card)"],
   ["--radius-lg: 1rem", "inner-block radius must stay 16px"],
-  [".mb-bottom-nav{display:flex", "bottom nav capsule container missing"],
-  ["border-radius:999px;background:color-mix(in oklch,var(--card)", "bottom nav must be a filled pill container"],
-  [".mb-bottom-indicator{position:absolute;inset:0;border-radius:999px;background:var(--accent)}", "selected bottom item must carry ONE shared sliding indicator pill"],
-  [".mb-bottom-item:active{transform:scale(.97)}", "bottom press must stay restrained 97% (94% read as coarse)"],
+  [".mb-main-nav{flex-direction:row", "narrow main nav capsule container missing"],
+  ["border-radius:999px;background:var(--float-surface)", "narrow main nav must be a filled pill container on the float surface"],
+  [".mb-nav-indicator{display:block;position:absolute;inset:0;border-radius:999px;background:var(--accent)}", "selected nav item must carry ONE shared sliding indicator pill"],
+  [".mb-nav-item:active{transform:scale(.97)}", "nav press must stay restrained 97% (94% read as coarse)"],
+  ["--capsule-height:48px", "capsule height token must stay Muse-web 48px"],
+  ["--capsule-btn:36px", "capsule button token must stay 36px"],
+  [".mb-capsule-bar{height:var(--capsule-height);background:var(--float-surface)", "correction capsule must use capsule tokens"],
+  [".mb-jump-pill{height:var(--capsule-btn);background:var(--accent-tint);color:var(--accent-tint-foreground);box-shadow:var(--shadow-float)}", "jump pill must be accent-tint on the shared float shadow"],
+  ["--shadow-float: 0 1px 2px rgba(30, 35, 45, 0.04),\n    0 8px 24px -12px rgba(30, 35, 45, 0.12);", "float shadow must stay Muse-web light (one soft diffuse layer)"],
 ]) {
   if (!css.includes(needle)) { console.log(`index.css: ${msg}`); bad++; }
 }
-if (/\.mb-bottom-active svg\{fill:/.test(css)) { console.log("index.css: bottom icon must never be force-filled (stroke icon turns into black blob)"); bad++; }
+if (/\.mb-nav-active svg\{fill:/.test(css)) { console.log("index.css: nav icon must never be force-filled (stroke icon turns into black blob)"); bad++; }
 {
   const approvals = readFileSync(join(src, "components/approvals-panel.tsx"), "utf8");
   if (!approvals.includes("rounded-xl bg-card p-5 shadow-panel"))
     { console.log("approvals-panel.tsx: approval card must be borderless rounded-xl bg-card p-5 (Muse card)"); bad++; }
   if (!approvals.includes('data-mb-approval-title=""'))
     { console.log("approvals-panel.tsx: approval title row marker missing (geometry asserts no badge squeeze)"); bad++; }
+}
+
+// ---- Breakpoint single source (lib/breakpoints.ts) ----
+// Root cause of the old drift: 400/480/560/767 lived in CSS
+// @media, 767 again as a JS matchMedia literal, 640/1024 only as
+// Tailwind's unwritten defaults, and 560/768 again in
+// geometry.mjs — any one could move alone. breakpoints.ts is now
+// the one source; CSS/Tailwind/geometry copies are validated
+// against it here, and new hand-copied literals fail the build.
+{
+  const bpText = readFileSync(join(src, "lib/breakpoints.ts"), "utf8");
+  const bp = {};
+  for (const m of bpText.matchAll(/^\s{2}(\w+):\s*(\d+),$/gm)) bp[m[1]] = Number(m[2]);
+  for (const k of ["capsuleClock", "windowControls", "planElapsed", "titlebarCompact", "sm", "shell", "lg"])
+    if (!bp[k]) { console.log(`breakpoints.ts: missing ${k}`); bad++; }
+  // Tailwind @theme breakpoints must equal sm/shell(md)/lg.
+  for (const [name, want] of [["sm", bp.sm], ["md", bp.shell], ["lg", bp.lg]]) {
+    const m = css.match(new RegExp(`--breakpoint-${name}:\\s*(\\d+)px`));
+    if (!m || Number(m[1]) !== want) {
+      console.log(`index.css: --breakpoint-${name} must be ${want}px (lib/breakpoints.ts)`);
+      bad++;
+    }
+  }
+  // Every @media width in index.css must be a named threshold:
+  // max-width queries use the three compact thresholds or
+  // shell-1 (narrow shell); min-width queries use sm/shell/lg.
+  const maxAllowed = new Set([bp.capsuleClock, bp.windowControls, bp.planElapsed, bp.titlebarCompact, bp.shell - 1]);
+  const minAllowed = new Set([bp.sm, bp.shell, bp.lg]);
+  for (const m of css.matchAll(/@media \((max|min)-width:(\d+)px\)/g)) {
+    const ok = m[1] === "max" ? maxAllowed.has(Number(m[2])) : minAllowed.has(Number(m[2]));
+    if (!ok) {
+      console.log(`index.css: @media (${m[1]}-width:${m[2]}px) is not a lib/breakpoints.ts threshold — add it there first, named`);
+      bad++;
+    }
+  }
+  // No hand-copied width literals in src: matchMedia width
+  // queries and innerWidth comparisons go through breakpoints.ts;
+  // arbitrary breakpoint variants and xl:/2xl: (1280/1536, not in
+  // the source) are banned outright.
+  for (const name of readdirSync(src, { recursive: true })) {
+    const rel = String(name).split("\\").join("/");
+    if (!/\.(tsx|ts)$/.test(rel) || rel === "lib/breakpoints.ts") continue;
+    const text = readFileSync(join(src, rel), "utf8");
+    for (const [re, msg] of [
+      [/matchMedia\(\s*["'`][^"'`]*\b(?:max|min)-width:\s*\d+px/g, "matchMedia width literal — import the query from lib/breakpoints.ts"],
+      [/innerWidth\s*(?:<|<=|>|>=|===?|!==?)\s*\d+/g, "innerWidth compared to a literal — compare against BREAKPOINTS"],
+      [/\b(?:min|max)-\[\d+px\]:/g, "arbitrary breakpoint variant — use sm:/md:/lg: from lib/breakpoints.ts"],
+      [/\b(?:xl|2xl):/g, "xl:/2xl: breakpoint is not in lib/breakpoints.ts — add it there first, named"],
+    ]) {
+      for (const m of text.matchAll(re)) {
+        const line = text.slice(0, m.index).split("\n").length;
+        console.log(`${rel}:${line}: ${m[0]} — ${msg}`); bad++;
+      }
+    }
+  }
+  // geometry.mjs derives its thresholds from breakpoints.ts; a
+  // comparison against a copied literal there fails here too.
+  const geo = readFileSync(new URL("./geometry.mjs", import.meta.url), "utf8");
+  if (!geo.includes("lib/breakpoints.ts")) {
+    console.log("geometry.mjs: must derive breakpoint thresholds from lib/breakpoints.ts"); bad++;
+  }
+  for (const m of geo.matchAll(/(?:<|<=|>|>=|===?)\s*(?:400|480|560|640|767|768|1024)\b/g)) {
+    console.log(`geometry.mjs: threshold literal "${m[0]}" — use the BREAKPOINTS value parsed from lib/breakpoints.ts`);
+    bad++;
+  }
+  // One main nav in the DOM: App renders it once (grid area
+  // "nav"); a second copy hidden per width is the regression
+  // this replaced.
+  const app = readFileSync(join(src, "App.tsx"), "utf8");
+  const navCount = (app.match(/aria-label="主导航"/g) || []).length;
+  if (navCount !== 1) {
+    console.log(`App.tsx: main nav rendered ${navCount} times, must be exactly 1 (responsive single DOM)`);
+    bad++;
+  }
+  // NavButton's accessible name must carry the waiting count
+  // (badge is visual-only otherwise).
+  if (!app.includes("个任务等待你确认") || !/aria-label=\{label\}/.test(app)) {
+    console.log("App.tsx: NavButton aria-label must include the waiting-task count");
+    bad++;
+  }
+  if (/mb-bottom-nav|\.mb-sidebar(?![\w-])|"mb-sidebar[\s"]/.test(app + css)) {
+    console.log("App.tsx/index.css: mb-bottom-nav/mb-sidebar are retired — the one nav is .mb-main-nav");
+    bad++;
+  }
 }
 if (bad) { console.error(`check:design FAILED, ${bad} violation(s)`); process.exit(1); }
 console.log("check:design OK");

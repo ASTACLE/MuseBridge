@@ -6,7 +6,9 @@ import { installSessionFetch } from "./lib/session";
 
 installSessionFetch();
 
-createRoot(document.getElementById("root")!).render(
+const rootEl = document.getElementById("root");
+if (!rootEl) throw new Error("index.html 缺少 #root，界面没法挂载");
+createRoot(rootEl).render(
   <StrictMode>
     <App />
   </StrictMode>,

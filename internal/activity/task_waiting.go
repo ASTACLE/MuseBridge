@@ -73,7 +73,7 @@ func (s *Store) tasksSnapshotLocked() []Task {
 	out := make([]Task, 0, len(s.tasks))
 	for _, t := range s.tasks {
 		enforceOneInProgress(t)
-		out = append(out, *t)
+		out = append(out, cloneTask(t))
 	}
 	for i := 0; i < len(out); i++ {
 		for j := i + 1; j < len(out); j++ {
@@ -154,7 +154,7 @@ func (s *Store) SetTaskWaitingConfirm(id, reason string, auto bool) (Task, bool,
 	t.LastActivityAt = now
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, true, armed
+	return cloneTask(t), true, armed
 }
 
 // ApproveWaiting releases a manual wait (user clicked confirm in
@@ -174,5 +174,5 @@ func (s *Store) ApproveWaiting(id string) (Task, bool) {
 	t.Directives = append(t.Directives, Directive{Text: "用户已在 MuseBridge 确认继续，继续处理刚才被拦住的工作", At: now})
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, true
+	return cloneTask(t), true
 }

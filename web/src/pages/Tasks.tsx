@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
-import { clearFinishedTasks, deleteTask, getJson, type TaskInfo } from "@/lib/api";
+import { clearFinishedTasks, deleteTask, errorText, getJson, type TaskInfo } from "@/lib/api";
 import { TaskCard, useNow } from "@/components/task-card";
 import { toast } from "@/lib/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -81,7 +81,7 @@ export default function Tasks() {
   useEffect(() => {
     const load = () => getJson<{ pending: { id: string; request?: { task_id?: string } }[] }>("/local/v1/approvals")
       .then((d) => { setPendingApprovals(d.pending ?? []); setApprovalsError(""); })
-      .catch((e: unknown) => setApprovalsError(e instanceof Error ? e.message : "没读到"));
+      .catch((e: unknown) => setApprovalsError(errorText(e, "没读到")));
     void load();
     const t = setInterval(() => void load(), 5000);
     return () => clearInterval(t);
@@ -111,7 +111,7 @@ export default function Tasks() {
   useEffect(() => {
     if (!moreOpen) return;
     const onDown = (e: PointerEvent) => {
-      if (!navRef.current?.contains(e.target as Node)) setMoreOpen(false);
+      if (!(e.target instanceof Node) || !navRef.current?.contains(e.target)) setMoreOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {

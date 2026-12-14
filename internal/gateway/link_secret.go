@@ -31,10 +31,56 @@ import (
 // against an attacker who already owns the data directory.
 
 const (
+	// defaultLinkNetworkName is the subnet naming convention.
+	// There is deliberately NO default peer: the initial-node
+	// address is one operator's relay server, and shipping it
+	// as every install's default would send new nodes knocking
+	// on a stranger's machine. Peers are configuration — saved
+	// link-config.json first (existing deployments already
+	// persisted theirs when the secret was first saved, so
+	// removing the compiled-in default cannot disconnect
+	// them), then MUSEBRIDGE_LINK_PEERS, else first-run setup
+	// must supply them before a secret can be saved or a
+	// bundle minted.
 	defaultLinkNetworkName = "Link"
-	defaultLinkPeer        = "tcp://129.225.147.78:443"
 	linkSecretAAD          = "musemesh-link-secret-v1"
 )
+
+// envLinkPeers parses MUSEBRIDGE_LINK_PEERS (comma-separated
+// tcp:// or udp:// URIs). Invalid entries are dropped, never
+// guessed at.
+func envLinkPeers() []string {
+	raw := strings.TrimSpace(os.Getenv("MUSEBRIDGE_LINK_PEERS"))
+	if raw == "" {
+		return nil
+	}
+	peers, err := normalizeLinkPeers(strings.Split(raw, ","))
+	if err != nil {
+		return nil
+	}
+	return peers
+}
+
+// normalizeLinkPeers validates a peer list from any source
+// (settings POST, environment): tcp:// or udp:// URIs only,
+// at most 16, empties dropped.
+func normalizeLinkPeers(in []string) ([]string, error) {
+	peers := make([]string, 0, len(in))
+	for _, p := range in {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if len(p) > 256 || (!strings.HasPrefix(p, "tcp://") && !strings.HasPrefix(p, "udp://")) {
+			return nil, fmt.Errorf("initial node must be a tcp:// or udp:// address")
+		}
+		peers = append(peers, p)
+	}
+	if len(peers) > 16 {
+		return nil, fmt.Errorf("at most 16 initial nodes")
+	}
+	return peers, nil
+}
 
 type linkConfig struct {
 	NetworkName string
@@ -56,9 +102,11 @@ func linkConfigPath(dir string) string { return filepath.Join(dir, "link-config.
 func linkKeyPath(dir string) string    { return filepath.Join(dir, "link-secret.key") }
 
 // loadLinkConfig reads the Link config, decrypting the secret.
-// A missing file means defaults with no secret set.
+// A missing file means the naming convention, no secret, and
+// peers only from the environment (first-run setup supplies
+// them; see defaultLinkNetworkName).
 func loadLinkConfig(dir string) (linkConfig, error) {
-	cfg := linkConfig{NetworkName: defaultLinkNetworkName, Peers: []string{defaultLinkPeer}}
+	cfg := linkConfig{NetworkName: defaultLinkNetworkName, Peers: envLinkPeers()}
 	if dir == "" {
 		return cfg, nil
 	}
@@ -190,7 +238,7 @@ func saveLinkSecret(dir, secret string) error {
 	if err != nil {
 		// A corrupt existing file must not block re-setting the
 		// secret; start from defaults and overwrite.
-		cfg = linkConfig{NetworkName: defaultLinkNetworkName, Peers: []string{defaultLinkPeer}}
+		cfg = linkConfig{NetworkName: defaultLinkNetworkName, Peers: envLinkPeers()}
 	}
 	cfg.Secret = secret
 	return saveLinkConfig(dir, cfg)
@@ -231,7 +279,7 @@ func (s *Server) localLinkSecretHandler(w http.ResponseWriter, r *http.Request) 
 		}
 		cfg, err := loadLinkConfig(s.cfg.DataDir)
 		if err != nil {
-			cfg = linkConfig{NetworkName: defaultLinkNetworkName, Peers: []string{defaultLinkPeer}}
+			cfg = linkConfig{NetworkName: defaultLinkNetworkName, Peers: envLinkPeers()}
 		}
 		if req.LinkSecret != nil {
 			if len(*req.LinkSecret) > 256 {
@@ -249,23 +297,21 @@ func (s *Server) localLinkSecretHandler(w http.ResponseWriter, r *http.Request) 
 			cfg.NetworkName = name
 		}
 		if req.LinkPeers != nil {
-			peers := make([]string, 0, len(*req.LinkPeers))
-			for _, p := range *req.LinkPeers {
-				p = strings.TrimSpace(p)
-				if p == "" {
-					continue
-				}
-				if len(p) > 256 || (!strings.HasPrefix(p, "tcp://") && !strings.HasPrefix(p, "udp://")) {
-					writeAPIError(w, http.StatusBadRequest, "初始节点要填 tcp:// 或 udp:// 开头的地址")
-					return
-				}
-				peers = append(peers, p)
-			}
-			if len(peers) == 0 || len(peers) > 16 {
-				writeAPIError(w, http.StatusBadRequest, "初始节点至少填一个（最多 16 个）")
+			peers, err := normalizeLinkPeers(*req.LinkPeers)
+			if err != nil || len(peers) == 0 {
+				writeAPIError(w, http.StatusBadRequest, "初始节点至少填一个 tcp:// 或 udp:// 开头的地址（最多 16 个）")
 				return
 			}
 			cfg.Peers = peers
+		}
+		// First-run requirement: a secret with no initial node
+		// would mint bundles no new node can join from. Refuse
+		// here, where the operator can fix it, instead of at
+		// approval time. Existing deployments already have
+		// peers persisted, so this never fires for them.
+		if cfg.Secret != "" && len(cfg.Peers) == 0 {
+			writeAPIError(w, http.StatusBadRequest, "还没配置初始节点：先填 link_peers（tcp:// 或 udp:// 地址），或启动前设环境变量 MUSEBRIDGE_LINK_PEERS，再保存 Link 密码")
+			return
 		}
 		if err := saveLinkConfig(s.cfg.DataDir, cfg); err != nil {
 			writeError(w, err)

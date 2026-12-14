@@ -7,10 +7,10 @@ import (
 	"testing"
 )
 
-// These tests use real Windows paths (D:\Workspace\Muse root).
+// These tests use a real Windows path as the configured-root fixture.
 
 func TestGuardResolveInside(t *testing.T) {
-	g := NewGuard(DefaultRoots(), "")
+	g := NewGuard(NewRoots(`D:\Workspace\Muse`), "")
 	abs, err := g.Resolve("muse", `MuseBridge-v03\README.md`)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)
@@ -33,7 +33,7 @@ func TestGuardResolveInside(t *testing.T) {
 }
 
 func TestGuardResolveEscape(t *testing.T) {
-	g := NewGuard(DefaultRoots(), "")
+	g := NewGuard(NewRoots(`D:\Workspace\Muse`), "")
 	cases := []string{
 		`..\MuseBridge-v03`,
 		`MuseBridge-v03\..\..\Windows`,
@@ -56,7 +56,7 @@ func TestGuardResolveEscape(t *testing.T) {
 }
 
 func TestGuardWriteProtected(t *testing.T) {
-	g := NewGuard(DefaultRoots(), `D:\Workspace\Muse\MuseBridge-v03`)
+	g := NewGuard(NewRoots(`D:\Workspace\Muse`), `D:\Workspace\Muse\MuseBridge-v03`)
 	abs, err := g.Resolve("muse", `MuseBridge-v03\evil.txt`)
 	if err != nil {
 		t.Fatalf("Resolve: %v", err)

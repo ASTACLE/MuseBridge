@@ -73,7 +73,7 @@ func (s *Store) Heartbeat(taskID, phase, detail string, files int) (Task, []Dire
 	dirs := append([]Directive(nil), t.Directives...)
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, dirs, true
+	return cloneTask(t), dirs, true
 }
 
 // StallStats returns the false-alarm counters.

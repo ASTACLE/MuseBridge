@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
 import { controlTask, getTaskChanges, retryCheckpoint, undoTask, type ActivityEvent, type TaskChange, type TaskInfo } from "@/lib/api";
+import { errorText } from "@/lib/errors";
 import { formatBytes, timeAgo } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -379,7 +380,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
             <span className="text-bad-foreground">-{e.lines_removed ?? 0}</span>
           </span>
         ) : null}
-        {(e.bytes ?? 0) > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes!)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes! / (e.duration_ms / 1000))}/s` : ""}</span>}
+        {e.bytes !== undefined && e.bytes > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes / (e.duration_ms / 1000))}/s` : ""}</span>}
         {e.duration_ms > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{durationWord(e.duration_ms)}</span>}
         <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
       </div>
@@ -527,7 +528,7 @@ export function Changes({ task }: { task: TaskInfo }) {
       setChanges(res.changes);
       setDiff(res.diff ?? "");
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "读取改动失败");
+      setMsg(errorText(err, "读取改动失败"));
     } finally {
       setBusy(false);
     }
@@ -623,7 +624,7 @@ export function Changes({ task }: { task: TaskInfo }) {
               setMsg(res.note ?? "已退回任务开始前。");
               await load();
             } catch (err) {
-              setMsg(err instanceof Error ? err.message : "撤销失败");
+              setMsg(errorText(err, "撤销失败"));
             } finally {
               setBusy(false);
             }

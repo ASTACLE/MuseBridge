@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  errorText,
   getActivity,
   getConnection,
   type ActivitySnapshot,
@@ -67,8 +68,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
     inFlight.current = true;
     Promise.allSettled([getConnection(), getActivity()])
       .then(([conn, act]) => {
-        const msg = (e: unknown) =>
-          e instanceof Error && e.message ? e.message : String(e);
+        const msg = errorText;
         if (conn.status === "fulfilled") {
           setConnection(conn.value);
           setConnectionError(null);

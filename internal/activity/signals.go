@@ -138,7 +138,7 @@ func (s *Store) HeartbeatSignals(taskID, phase, detail string, sg Signals) (Task
 	dirs := append([]Directive(nil), t.Directives...)
 	s.bumpLocked()
 	s.persistLocked()
-	return *t, dirs, effCount, true
+	return cloneTask(t), dirs, effCount, true
 }
 
 // MarkCompute stamps the compute clock from gateway-side evidence

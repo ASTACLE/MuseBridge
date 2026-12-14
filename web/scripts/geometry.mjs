@@ -20,6 +20,15 @@ if (!existsSync(join(dist, "index.html"))) {
   process.exit(2);
 }
 
+// Breakpoint thresholds come from the one source,
+// src/lib/breakpoints.ts (check:design fails if this file
+// compares against a hand-copied literal instead).
+const BP = {};
+for (const m of readFileSync(join(webDir, "src/lib/breakpoints.ts"), "utf8")
+  .matchAll(/^\s{2}(\w+):\s*(\d+),$/gm)) BP[m[1]] = Number(m[2]);
+for (const k of ["windowControls", "planElapsed", "titlebarCompact", "sm", "shell", "lg"])
+  if (!BP[k]) { console.error(`geometry: breakpoints.ts missing ${k}`); process.exit(2); }
+
 // ---------- deterministic mock data (no real addresses/tokens) ----------
 const NOW = Date.parse("2026-12-13T10:00:00+08:00");
 const iso = (minAgo) => new Date(NOW - minAgo * 60000).toISOString();
@@ -118,7 +127,7 @@ const mocks = {
     { at: iso(2), kind: "reviewer", verdict: "approved", reason: "在计划内只读查询", full_text: "curl -I https://example.com" },
     { at: iso(5), kind: "safe", verdict: "approved", reason: "只读联网查询白名单地址", full_text: "curl -I https://example.com" },
   ], auto_paused: false },
-  "/local/v1/settings": { mode: "standard", tiers: {}, repo_url: "", auto_continue: true, approval_mode: "auto" },
+  "/local/v1/settings": { mode: "standard", tiers: {}, repo_url: "", auto_continue: true, approval_mode: "auto", link_secret_set: true, link_network_name: "Link", link_peers: ["tcp://203.0.113.10:443"] },
   "/local/v1/workspaces": { folders: ["Demo"], recent: [] },
 };
 
@@ -366,7 +375,7 @@ for (const v of VARIANTS) {
     features: [{ name: "prefers-color-scheme", value: v.theme }],
   });
   await page("Emulation.setDeviceMetricsOverride", {
-    width: v.width, height: v.height, deviceScaleFactor: 1, mobile: v.width < 768,
+    width: v.width, height: v.height, deviceScaleFactor: 1, mobile: v.width < BP.shell,
   });
   for (const p of PAGES) {
     const name = `${p}-${v.name}`;
@@ -396,7 +405,7 @@ for (const v of VARIANTS) {
     }
     const res = await page("Runtime.evaluate", { expression: INVARIANTS, returnByValue: true });
     const bad = res.result.value || [];
-    if (v.width < 768) {
+    if (v.width < BP.shell) {
       const hit = await page("Runtime.evaluate", { expression: HITCHECK, returnByValue: true });
       bad.push(...(hit.result.value || []));
     }
@@ -455,9 +464,9 @@ const navState = await evalJson(`(() => {
     streamHasCodexHeader: document.body.textContent.includes("进行中") && document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
-    bottomNavFive: (() => { const items=[...document.querySelectorAll(".mb-bottom-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>!b.querySelector(".mb-bottom-label")); })(),
-    bottomNavH: document.querySelector(".mb-bottom-nav")?.getBoundingClientRect().height || 999,
-    bottomItemH: document.querySelector(".mb-bottom-nav button")?.getBoundingClientRect().height || 0,
+    bottomNavFive: (() => { const navs=document.querySelectorAll('[aria-label="主导航"]'); const items=[...document.querySelectorAll(".mb-main-nav button")]; const labels=items.map((b)=>b.getAttribute("aria-label")||""); return navs.length===1 && items.length===5 && !labels.includes("日志") && !labels.includes("设置") && items.every((b)=>{const l=b.querySelector(".mb-nav-label"); return l && getComputedStyle(l).display==="none";}); })(),
+    bottomNavH: document.querySelector(".mb-main-nav")?.getBoundingClientRect().height || 999,
+    bottomItemH: document.querySelector(".mb-main-nav button")?.getBoundingClientRect().height || 0,
     statusBarHidden: (() => { const f = document.querySelector(".mb-statusbar"); return !f || getComputedStyle(f).display === "none"; })(),
     hitOf: (() => { const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(Math.min(r.width + ex(ps.left) + ex(ps.right), r.height + ex(ps.top) + ex(ps.bottom))); };
       const del = [...nav.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("删除"));
@@ -567,9 +576,13 @@ const capsuleState = () => evalJson(`(() => {
     toolLabelMinW: Math.min(...[...document.querySelectorAll("[data-mb-tool-label]")].map((el) => el.getBoundingClientRect().width), 999),
     connLabelsVisible: [...document.querySelectorAll(".mb-conn-label")].filter((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0).length,
     closeOccluded: (() => { const c = document.querySelector('[aria-label="关闭（收进托盘）"]'); if (!c) return true; const cr = c.getBoundingClientRect(); if (cr.right > innerWidth + 1 || cr.width < 40) return true; const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2; const hit = document.elementFromPoint(cx, cy); return !(hit === c || c.contains(hit)); })(),
-    navGap: (() => { const nav=document.querySelector(".mb-bottom-nav"); if(!nav||!bar) return 999; return Math.round(nav.getBoundingClientRect().top - bar.getBoundingClientRect().bottom); })(),
+    navGap: (() => { const nav=document.querySelector(".mb-main-nav"); if(!nav||!bar) return 999; return Math.round(nav.getBoundingClientRect().top - bar.getBoundingClientRect().bottom); })(),
     sameEdges: (() => { const card=document.querySelector("[data-mb-approval-card]"); if(!card||!bar) return false; const cr=card.getBoundingClientRect(), br=bar.getBoundingClientRect(); return Math.abs(cr.left-br.left)<=2 && Math.abs(cr.right-br.right)<=2; })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
+    barShadow: bar ? getComputedStyle(bar).boxShadow : "",
+    barBg: bar ? getComputedStyle(bar).backgroundColor : "",
+    navShadow: (() => { const n=document.querySelector(".mb-main-nav"); return n ? getComputedStyle(n).boxShadow : ""; })(),
+    navBg: (() => { const n=document.querySelector(".mb-main-nav"); return n ? getComputedStyle(n).backgroundColor : ""; })(),
     primaryBg: (() => { const d = document.createElement("div"); d.style.background = "var(--primary)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
   };
 })()`);
@@ -600,11 +613,13 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !capFocus.barShadow || capFocus.barShadow === cap0.barShadow ||
     !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
     cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
+    !cap0.barShadow.includes("0.12") || cap0.barShadow.includes("0.16") ||
+    cap0.barShadow !== cap0.navShadow || cap0.barBg !== cap0.navBg ||
     !capBack?.bar) {
   failures++;
   console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capFocus, capTyping, capBack })}`);
 } else {
-  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, no bare chevron, resident, focused input borderless with capsule shadow)");
+  console.log("geometry OK tasks-capsule (Muse-web-size bar 48/36/15 full width, light float shadow identical to bottom nav, same float surface, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, no bare chevron, resident, focused input borderless with capsule shadow)");
 }
 // Bubble stream visual: hide the floating approval/capsule
 // stack and scroll to stream top so narration+tools+finish+
@@ -629,9 +644,9 @@ await new Promise((r) => setTimeout(r, 1200));
 const capWide = await capsuleState();
 await shot("tasks-wide-capsule.png");
 const capSameSize = cap0 && capWide &&
-  cap0.barH === 44 && capWide.barH === cap0.barH &&
-  capWide.btnH === cap0.btnH && capWide.btnW === cap0.btnW && cap0.btnH === 32 &&
-  capWide.inputFont === cap0.inputFont && cap0.inputFont === 14 &&
+  cap0.barH === 48 && capWide.barH === cap0.barH &&
+  capWide.btnH === cap0.btnH && capWide.btnW === cap0.btnW && cap0.btnH === 36 &&
+  capWide.inputFont === cap0.inputFont && cap0.inputFont === 15 &&
   capWide.insetL === cap0.insetL && capWide.insetR === cap0.insetR;
 if (!capWide?.bar || !capWide.hasInput || !capSameSize) {
   failures++;
@@ -680,10 +695,18 @@ const jump = await evalJson(`(() => {
   const area = pill.parentElement.getBoundingClientRect();
   const bar = document.querySelector("[data-mb-capsule-bar]");
   const ar = bar ? bar.getBoundingClientRect() : null;
+  const card = document.querySelector("[data-mb-approval-card]");
+  const cr = card ? card.getBoundingClientRect() : null;
   return {
     btnH: Math.round(br.height), btnW: Math.round(br.width),
     btnText: btn.textContent.trim(),
+    centered: Math.abs((br.left + br.right) / 2 - innerWidth / 2) <= 2,
+    tintBg: getComputedStyle(btn).backgroundColor,
+    barBg: bar ? getComputedStyle(bar).backgroundColor : "",
+    btnShadow: getComputedStyle(btn).boxShadow,
+    barShadow: bar ? getComputedStyle(bar).boxShadow : "",
     gapAboveBar: ar ? Math.round(ar.top - br.bottom) : -1,
+    gapAboveCard: cr ? Math.round(cr.top - br.bottom) : -1,
     overlapsPill: (() => {
       const card = document.querySelector("[data-mb-approval-card]");
       const cr = card ? card.getBoundingClientRect() : null;
@@ -698,15 +721,15 @@ await shot("tasks-narrow-jump.png");
 await evalJson(`(() => { const pill = document.querySelector("[data-mb-control-pill]"); const stream = pill.parentElement.querySelector(":scope > div"); stream.scrollTop = stream.scrollHeight; stream.dispatchEvent(new Event("scroll")); })()`);
 await new Promise((r) => setTimeout(r, 600));
 const jumpGone = await evalJson(`!document.querySelector("[data-mb-jump-bottom]")`);
-if (!jump || jump.btnH !== 44 || jump.btnW !== 44 || jump.btnText !== "" || jump.gapAboveBar < 8 || jump.overlapsPill || jump.spacerH < jump.clearNeeded + 16 || !jumpGone) {
+if (!jump || jump.btnH !== 36 || jump.btnW <= jump.btnH || jump.btnText !== "回到底部" || !jump.centered || jump.tintBg === jump.barBg || jump.btnShadow !== jump.barShadow || jump.gapAboveCard !== 8 || jump.overlapsPill || jump.spacerH < jump.clearNeeded + 16 || !jumpGone) {
   failures++; console.log(`geometry FAIL jump-bottom: ${JSON.stringify({ jump, jumpGone })}`);
-} else console.log(`geometry OK jump-bottom (44px arrow circle above capsule, no text, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
+} else console.log(`geometry OK jump-bottom (centered accent-tint pill 36px with label above approval card, same float shadow as capsule, spacer ${jump.spacerH} >= ${Math.round(jump.clearNeeded)}, hides at end)`);
 // ---------- top conn indicators + icon-only bottom nav, no status bar ----------
 await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
 await page("Page.navigate", { url: `${origin}/?v=topconn#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const narrowChrome = await evalJson(`(() => {
-  const nav = document.querySelector(".mb-bottom-nav");
+  const nav = document.querySelector(".mb-main-nav");
   const header = document.querySelector(".mb-titlebar");
   if (!nav || !header) return null;
   const items = [...nav.querySelectorAll("button")];
@@ -715,14 +738,15 @@ const narrowChrome = await evalJson(`(() => {
     connBtns: [...header.querySelectorAll("button")].filter((b) => /1MCP|EasyTier/.test(b.getAttribute("aria-label") || "")).length,
     connLabelsVisible: labels.filter((l) => getComputedStyle(l).display !== "none").length,
     connLeftOfLogs: (() => { const c=document.querySelector('[aria-label="关闭（收进托盘）"]'); if(!c) return false; const cr=c.getBoundingClientRect(); const hit=document.elementFromPoint(cr.left+cr.width/2, cr.top+cr.height/2); return cr.right<=innerWidth+1 && cr.width>=40 && (hit===c||c.contains(hit)); })(),
-    itemTexts: items.map((b) => b.textContent.trim()),
+    itemLabelsHidden: items.every((b)=>{const l=b.querySelector('.mb-nav-label'); return l && getComputedStyle(l).display==='none';}),
+    navCount: document.querySelectorAll('[aria-label="主导航"]').length,
     iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
-    pillBg: getComputedStyle(items[0]?.querySelector(".mb-bottom-indicator") || items[0]).backgroundColor,
-    indicatorCount: nav.querySelectorAll(".mb-bottom-indicator").length,
-    indicatorCentered: (() => { const ind=nav.querySelector(".mb-bottom-indicator"); const act=nav.querySelector(".mb-bottom-active"); if(!ind||!act) return false; const ir=ind.getBoundingClientRect(), ar=act.getBoundingClientRect(); return Math.abs((ir.left+ir.right)/2-(ar.left+ar.right)/2)<=2 && Math.abs((ir.top+ir.bottom)/2-(ar.top+ar.bottom)/2)<=2; })(),
-    activeFill: getComputedStyle(nav.querySelector(".mb-bottom-active svg")).fill,
-    activeStroke: parseFloat(getComputedStyle(nav.querySelector(".mb-bottom-active svg")).strokeWidth),
-    idleStroke: parseFloat(getComputedStyle(nav.querySelector("button:not(.mb-bottom-active) svg")).strokeWidth),
+    pillBg: getComputedStyle(items[0]?.querySelector(".mb-nav-indicator") || items[0]).backgroundColor,
+    indicatorCount: nav.querySelectorAll(".mb-nav-indicator").length,
+    indicatorCentered: (() => { const ind=nav.querySelector(".mb-nav-indicator"); const act=nav.querySelector(".mb-nav-active"); if(!ind||!act) return false; const ir=ind.getBoundingClientRect(), ar=act.getBoundingClientRect(); return Math.abs((ir.left+ir.right)/2-(ar.left+ar.right)/2)<=2 && Math.abs((ir.top+ir.bottom)/2-(ar.top+ar.bottom)/2)<=2; })(),
+    activeFill: getComputedStyle(nav.querySelector(".mb-nav-active svg")).fill,
+    activeStroke: parseFloat(getComputedStyle(nav.querySelector(".mb-nav-active svg")).strokeWidth),
+    idleStroke: parseFloat(getComputedStyle(nav.querySelector("button:not(.mb-nav-active) svg")).strokeWidth),
     groupCentered: (() => { const r=items.map((b)=>b.getBoundingClientRect()); const mid=(r[0].left+r[r.length-1].right)/2; return Math.abs(mid-innerWidth/2)<=2; })(),
     itemW: Math.round(items[0]?.getBoundingClientRect().width || 0),
     itemWs: items.map((b)=>Math.round(b.getBoundingClientRect().width)),
@@ -734,12 +758,12 @@ const narrowChrome = await evalJson(`(() => {
       return { radius: parseFloat(cs.borderTopLeftRadius), left: Math.round(r.left),
         rightGap: Math.round(innerWidth - r.right), bottomGap: Math.round(innerHeight - r.bottom),
         bg: cs.backgroundColor, borderTop: parseFloat(cs.borderTopWidth),
-        pillH: Math.round(items[0]?.querySelector(".mb-bottom-pill")?.getBoundingClientRect().height || 0),
+        pillH: Math.round(items[0]?.querySelector(".mb-nav-pill")?.getBoundingClientRect().height || 0),
         allInside: items.every((b)=>{ const br=b.getBoundingClientRect(); return br.left>=r.left-1 && br.right<=r.right+1 && br.top>=r.top-1 && br.bottom<=r.bottom+1; }) }; })() };
 })()`);
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 0 || !narrowChrome.connLeftOfLogs ||
-    narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
+    !narrowChrome.itemLabelsHidden || narrowChrome.navCount !== 1 ||
     (narrowChrome.iconW < 22 || narrowChrome.iconW > 24) || !narrowChrome.groupCentered || Math.max(...narrowChrome.itemWs)-Math.min(...narrowChrome.itemWs) > 2 || narrowChrome.navW !== 390-48 || !narrowChrome.capsuleAlign || narrowChrome.capsuleAlign.leftDiff > 1 || narrowChrome.capsuleAlign.rightDiff > 1 || narrowChrome.topActions.length !== 2 || !narrowChrome.topActions.every((a)=>a.visible) || narrowChrome.topCluster.labels.length !== 5 || !narrowChrome.topCluster.widths.every((w)=>w===28) || !narrowChrome.topCluster.gaps.every((g)=>g===4) || narrowChrome.topCluster.logsCount !== 1 || narrowChrome.topCluster.settingsCount !== 1 || !narrowChrome.topCluster.closeVisible || !narrowChrome.topCluster.edgeOwnership ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
     narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
@@ -748,18 +772,31 @@ if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 ||
     narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside || narrowChrome.indicatorCount !== 1 || !narrowChrome.indicatorCentered || narrowChrome.activeFill !== "none" || narrowChrome.activeStroke !== 2.2 || narrowChrome.idleStroke !== 1.9) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
 } else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule full-width same edges as correction capsule icons evenly split, top logs/settings rendered once visible with uniform 28px buttons/4px gaps, ONE shared sliding indicator centered on active, icon unfilled stroke 2.2/1.9, icon-only 22px)`);
-// Title-bar cluster at every breakpoint boundary (320 close-only,
-// 420 desktop minimum, 560/561 label+size jump, 767/768 shell jump):
-// logs/settings exactly once, uniform 4px gaps, close onscreen.
-for (const w of [320, 420, 560, 561, 767, 768]) {
-  await page("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 768 });
+// Title-bar cluster + ONE main nav at every breakpoint boundary
+// (widths derived from lib/breakpoints.ts: each threshold and
+// threshold+1, plus 320 close-only): logs/settings exactly once,
+// uniform 4px gaps, close onscreen; nav exists once with five
+// items — bottom capsule (full width minus 48) below the shell
+// breakpoint, left sidebar (208 expanded) at/above it.
+const sweepWidths = [...new Set([
+  320, BP.windowControls, BP.windowControls + 1,
+  BP.planElapsed, BP.planElapsed + 1,
+  BP.titlebarCompact, BP.titlebarCompact + 1,
+  BP.sm, BP.shell - 1, BP.shell, BP.lg,
+])];
+for (const w of sweepWidths) {
+  await page("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: w < BP.shell });
   await page("Page.navigate", { url: `${origin}/?v=topcluster-${w}#tasks` });
   await new Promise((r) => setTimeout(r, 900));
-  const tc = await evalJson(`(() => { const header=document.querySelector('.mb-titlebar'); const btns=[...header.querySelectorAll('.mb-titlebar-actions button')]; const r=btns.map((b)=>b.getBoundingClientRect()); const c=header.querySelector('[aria-label="关闭（收进托盘）"]'); const cr=c?.getBoundingClientRect(); const hit=cr?document.elementFromPoint(cr.left+cr.width/2,cr.top+cr.height/2):null; return { labels:btns.map((b)=>b.getAttribute('aria-label')), widths:r.map((x)=>Math.round(x.width)), gaps:r.slice(1).map((x,i)=>Math.round(x.left-r[i].right)), visible:r.every((x)=>x.width>0&&x.left>=-1&&x.right<=innerWidth+1), logsCount:document.querySelectorAll('button[aria-label="日志"]').length, settingsCount:document.querySelectorAll('button[aria-label="设置"]').length, closeVisible:!!cr&&cr.left>=-1&&cr.right<=innerWidth+1&&cr.width>=40&&(hit===c||c.contains(hit)), edgeOwnership:btns.every((b,i)=>{const x=r[i];const cy=x.top+x.height/2;const lh=document.elementFromPoint(x.left+1,cy);const rh=document.elementFromPoint(x.right-1,cy);return (lh===b||b.contains(lh))&&(rh===b||b.contains(rh));}) }; })()`);
-  const iconWidthsOk = w <= 560 ? tc.widths.every((x) => x === 28) : tc.widths.slice(2).every((x) => x === 32);
-  if (!tc || tc.labels.length !== 5 || !tc.visible || !iconWidthsOk || tc.gaps.some((g) => g !== 4) || tc.logsCount !== 1 || tc.settingsCount !== 1 || !tc.closeVisible || !tc.edgeOwnership) {
+  const tc = await evalJson(`(() => { const header=document.querySelector('.mb-titlebar'); const btns=[...header.querySelectorAll('.mb-titlebar-actions button')]; const r=btns.map((b)=>b.getBoundingClientRect()); const c=header.querySelector('[aria-label="关闭（收进托盘）"]'); const cr=c?.getBoundingClientRect(); const hit=cr?document.elementFromPoint(cr.left+cr.width/2,cr.top+cr.height/2):null; const navs=document.querySelectorAll('[aria-label="主导航"]'); const nav=navs[0]; const nr=nav?.getBoundingClientRect(); return { labels:btns.map((b)=>b.getAttribute('aria-label')), widths:r.map((x)=>Math.round(x.width)), gaps:r.slice(1).map((x,i)=>Math.round(x.left-r[i].right)), visible:r.every((x)=>x.width>0&&x.left>=-1&&x.right<=innerWidth+1), logsCount:document.querySelectorAll('button[aria-label="日志"]').length, settingsCount:document.querySelectorAll('button[aria-label="设置"]').length, closeVisible:!!cr&&cr.left>=-1&&cr.right<=innerWidth+1&&cr.width>=40&&(hit===c||c.contains(hit)), edgeOwnership:btns.every((b,i)=>{const x=r[i];const cy=x.top+x.height/2;const lh=document.elementFromPoint(x.left+1,cy);const rh=document.elementFromPoint(x.right-1,cy);return (lh===b||b.contains(lh))&&(rh===b||b.contains(rh));}), navCount:navs.length, navItems:nav?nav.querySelectorAll('button').length:0, navRect:nr?{left:Math.round(nr.left),top:Math.round(nr.top),width:Math.round(nr.width),height:Math.round(nr.height),bottomGap:Math.round(innerHeight-nr.bottom)}:null, navLabelsVisible:nav?[...nav.querySelectorAll('.mb-nav-label')].filter((l)=>getComputedStyle(l).display!=='none').length:0 }; })()`);
+  const iconWidthsOk = w <= BP.titlebarCompact ? tc.widths.every((x) => x === 28) : tc.widths.slice(2).every((x) => x === 32);
+  const narrow = w < BP.shell;
+  const navOk = tc.navCount === 1 && tc.navItems === 5 && tc.navRect && (narrow
+    ? tc.navRect.width === w - 48 && tc.navRect.left === 24 && tc.navRect.bottomGap >= 6 && tc.navRect.bottomGap <= 12 && tc.navLabelsVisible === 0
+    : tc.navRect.left === 0 && tc.navRect.width === 208 && tc.navRect.top >= 40 && tc.navRect.height > 800 / 2 && tc.navLabelsVisible === 5);
+  if (!tc || tc.labels.length !== 5 || !tc.visible || !iconWidthsOk || tc.gaps.some((g) => g !== 4) || tc.logsCount !== 1 || tc.settingsCount !== 1 || !tc.closeVisible || !tc.edgeOwnership || !navOk) {
     failures++; console.log(`geometry FAIL topcluster-${w}: ${JSON.stringify(tc)}`);
-  } else console.log(`geometry OK topcluster-${w} (logs/settings once, uniform 4px gaps, edge ownership, close visible)`);
+  } else console.log(`geometry OK topcluster-${w} (logs/settings once, uniform 4px gaps, edge ownership, close visible, ONE nav ${narrow ? "bottom capsule full-width" : "left sidebar 208"})`);
 }
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
@@ -768,7 +805,7 @@ await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, dev
 await page("Page.navigate", { url: `${origin}/?v=sidebar#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const sideWide = await evalJson(`(() => {
-  const aside = document.querySelector(".mb-sidebar");
+  const aside = document.querySelector(".mb-main-nav");
   const header = document.querySelector(".mb-titlebar");
   const btn = header ? [...header.querySelectorAll("button")].find((b) => /1MCP/.test(b.getAttribute("aria-label") || "")) : null;
   const bar = header;
@@ -791,11 +828,33 @@ const sideWide = await evalJson(`(() => {
 await evalJson(`localStorage.setItem("mb-sidebar-collapsed", "1")`);
 await page("Page.navigate", { url: `${origin}/?v=sidebar-pref#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
-const sidePref = await evalJson(`Math.round(document.querySelector(".mb-sidebar")?.getBoundingClientRect().width || 0)`);
+const sidePref = await evalJson(`Math.round(document.querySelector(".mb-main-nav")?.getBoundingClientRect().width || 0)`);
 await evalJson(`localStorage.removeItem("mb-sidebar-collapsed")`);
 if (!sideWide || sideWide.asideW !== 208 || !sideWide.barShown || sideWide.barBtnHit < 44 || sidePref !== 64 || sideWide.topLabels.length !== 5 || !sideWide.topLabels.includes("日志") || !sideWide.topLabels.includes("设置") || sideWide.topWidths.slice(2).some((w)=>w!==32) || sideWide.topGaps.some((g)=>g!==4) || sideWide.logsCount !== 1 || sideWide.settingsCount !== 1 || sideWide.sidebarLogsSettings !== 0 || !sideWide.closeVisible) {
   failures++; console.log(`geometry FAIL sidebar-default: ${JSON.stringify({ sideWide, sidePref })}`);
 } else console.log("geometry OK sidebar-default (wide expanded 208, stored pref folds to 64, top conn+logs/settings/theme rendered once with uniform 4px gaps and close visible, no status bar, 44 hit)");
+// ---------- accent preset （主题库） ----------
+// Stored preset applies on load (data-accent + primary token
+// hue), and the theme menu lists every preset with a swatch.
+await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+await page("Page.navigate", { url: `${origin}/?v=accent#tasks` });
+await new Promise((r) => setTimeout(r, 1000));
+await evalJson(`localStorage.setItem("musebridge-accent", "violet")`);
+await page("Page.navigate", { url: `${origin}/?v=accent-violet#tasks` });
+await new Promise((r) => setTimeout(r, 1200));
+const accentState = await evalJson(`(() => ({
+  attr: document.documentElement.getAttribute("data-accent"),
+  primary: getComputedStyle(document.documentElement).getPropertyValue("--primary").trim(),
+  stopBg: (() => { const b=document.querySelector('[aria-label="停止"]'); return b ? getComputedStyle(b).backgroundColor : ""; })(),
+}))()`);
+await evalJson(`(() => { const b=document.querySelector('[aria-label="切换主题"]'); if(!b) return; for (const t of ["pointerdown","pointerup","click"]) b.dispatchEvent(new PointerEvent(t,{bubbles:true})); })()`);
+await new Promise((r) => setTimeout(r, 600));
+const accentMenu = await evalJson(`(() => [...document.querySelectorAll('[data-slot="dropdown-menu-item"],[role="menuitem"]')].map((el) => el.getAttribute("aria-label") || el.textContent.trim()))()`);
+await evalJson(`localStorage.removeItem("musebridge-accent")`);
+if (!accentState || accentState.attr !== "violet" || !accentState.primary.includes("300") ||
+    !accentMenu.some((l) => l.includes("强调色：紫")) || !accentMenu.some((l) => l.includes("强调色：桥蓝"))) {
+  failures++; console.log(`geometry FAIL accent-preset: ${JSON.stringify({ accentState, accentMenu })}`);
+} else console.log(`geometry OK accent-preset (stored violet applies data-accent + primary hue 300, theme menu lists presets)`);
 ws.close();
 proc.kill();
 server.close();

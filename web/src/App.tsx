@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { useEffect } from "react";
 import { cachedJson } from "./lib/api";
+import { NARROW_SHELL_QUERY } from "./lib/breakpoints";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   KeyRoundIcon,
@@ -37,15 +38,13 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import logoUrl from "@/assets/logo.png";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
-export type Page =
-  | "tasks"
-  | "dashboard"
-  | "accounts"
-  | "tools"
-  | "access"
-  | "logs"
-  | "settings"
-;
+const PAGES = [
+  "tasks", "dashboard", "accounts", "tools", "access", "logs", "settings",
+] as const;
+export type Page = (typeof PAGES)[number];
+function isPage(v: string): v is Page {
+  return (PAGES as readonly string[]).includes(v);
+}
 
 const NAV: { id: Page; label: string; icon: LucideIcon }[] = [
   { id: "tasks", label: "任务", icon: ListChecksIcon },
@@ -64,16 +63,8 @@ function Logo() {
   return <img src={logoUrl} alt="" className="size-6 shrink-0 rounded-lg" draggable={false} />;
 }
 
-type MyGoWindow = {
-  minimize: () => void;
-  toggleMaximize: () => void;
-  isMaximized: () => Promise<boolean> | boolean;
-  close: () => void;
-};
-
 function mygoWindow(): MyGoWindow | null {
-  const w = (window as unknown as { mygo?: { window?: MyGoWindow } }).mygo?.window;
-  return w ?? null;
+  return window.mygo?.window ?? null;
 }
 
 /* Window controls for the frameless shell. In a plain browser
@@ -113,46 +104,59 @@ function WindowControls() {
   );
 }
 
+/* ONE main-nav item, rendered once. Wide shell: sidebar row
+ * (icon + label, badge at the right edge; collapsed folds to
+ * icon over a small label, badge pinned to the corner). Narrow
+ * shell: bottom-capsule item (icon only inside the shared
+ * sliding indicator pill, label hidden, badge on the pill).
+ * All shape switching is CSS in index.css under the shell
+ * breakpoint — the old code rendered the whole nav twice
+ * (sidebar + bottom bar) and hid one copy per width, so every
+ * item existed twice in the DOM (duplicate accessible names,
+ * two badge/indicator implementations to keep in sync). */
 function NavButton({
   item,
   active,
   badge,
   onClick,
-  iconOnly = false,
+  reduceMotion,
 }: {
   item: { id: Page; label: string; icon: LucideIcon };
   active: boolean;
   badge?: number;
   onClick: () => void;
-  iconOnly?: boolean;
+  reduceMotion: boolean | null;
 }) {
   const Icon = item.icon;
   const showBadge = badge !== undefined && badge > 0;
-  const label = showBadge ? `${item.label}，${badge} 个任务等你确认` : item.label;
+  // Accessible name carries the waiting count, not just the
+  // visual badge: a screen-reader user must hear how many tasks
+  // are waiting, exactly as the badge shows it.
+  const label = showBadge ? `${item.label}，${badge} 个任务等待你确认` : item.label;
   return (
     <button
       onClick={onClick}
       title={label}
       aria-label={label}
       aria-current={active ? "page" : undefined}
-      className={cn(
-        "relative flex w-full items-center gap-3 rounded-full px-3 py-2 text-sm transition-colors",
-        iconOnly && "flex-col justify-center gap-1 px-0 py-2",
-        active
-          ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
-          : "text-muted-foreground hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-      )}
+      className={cn("mb-nav-item mb-hit mb-hit-y4", active && "mb-nav-active")}
     >
-      <Icon className="size-4 shrink-0" />
-      {iconOnly ? <span className="text-xs leading-none">{item.label}</span> : item.label}
-      {showBadge && (
-        <span className={cn(
-          "flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-2 text-xs font-semibold text-destructive-foreground",
-          iconOnly ? "absolute top-0 right-0 h-4 min-w-4 px-1" : "ml-auto",
-        )}>
-          {badge > 99 ? "99+" : badge}
+      <span className="mb-nav-pill">
+        {active && (
+          <motion.span
+            layoutId="mb-nav-indicator"
+            className="mb-nav-indicator"
+            transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34, mass: 0.7 }}
+          />
+        )}
+        <span className="mb-nav-icon">
+          <Icon className="size-4 shrink-0" />
         </span>
-      )}
+        {showBadge && (
+          <span className="mb-nav-badge">{badge > 99 ? "99+" : badge}</span>
+        )}
+      </span>
+      <span className="mb-nav-label">{item.label}</span>
     </button>
   );
 }
@@ -199,7 +203,7 @@ function Shell() {
     if (h === "tokens") return "accounts";
     if (h.startsWith("tools")) return "tools";
     if (h.startsWith("accounts")) return "accounts";
-    return (["tasks","dashboard","accounts","tools","access","logs","settings"].includes(h) ? h : "tasks") as Page;
+    return isPage(h) ? h : "tasks";
   });
   const [history, setHistory] = useState<Page[]>([]);
   const goPage = (p: Page) => { if (p !== page) { setHistory(h => [...h.slice(-20), page]); setPage(p); window.history.replaceState(null, "", `#${p}`); } };
@@ -207,19 +211,19 @@ function Shell() {
   useEffect(() => {
     const onHash = () => {
       const h = location.hash.replace("#", "");
-      if ((["tasks","dashboard","accounts","tools","access","logs","settings"] as string[]).includes(h)) setPage(h as Page);
+      if (isPage(h)) setPage(h);
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  // Default follows the same 767px breakpoint as the narrow
-  // shell: wide windows start expanded, narrow start folded
-  // (bottom nav). A manual toggle is stored and wins over the
-  // breakpoint on every later load.
+  // Default follows the narrow-shell breakpoint (lib/breakpoints
+  // is the one source; CSS switches at the same width): wide
+  // windows start expanded, narrow start folded. A manual toggle
+  // is stored and wins over the breakpoint on every later load.
   const [collapsed, setCollapsed] = useState(() => {
     const pref = localStorage.getItem("mb-sidebar-collapsed");
     if (pref !== null) return pref === "1";
-    return window.matchMedia("(max-width: 767px)").matches;
+    return window.matchMedia(NARROW_SHELL_QUERY).matches;
   });
   const toggleSidebar = () =>
     setCollapsed((v) => {
@@ -231,7 +235,7 @@ function Shell() {
   const waitingCount = (activity?.tasks ?? []).filter((t) => t.status === "waiting").length;
 
   return (
-    <div className="flex h-full flex-col bg-sidebar">
+    <div className="mb-shell h-full bg-sidebar">
       {/* Integrated title bar: full width, drag on blank areas only. */}
       <header className="mb-titlebar flex h-10 shrink-0 items-stretch select-none">
         <div className="app-drag flex items-center gap-2 pl-3">
@@ -275,24 +279,26 @@ function Shell() {
         <WindowControls />
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <aside className={cn("mb-sidebar flex shrink-0 flex-col px-3 pb-3 pt-1 text-sidebar-foreground transition-[width] duration-200", collapsed ? "w-16 px-2" : "w-52")}>
-          <nav className="flex flex-col gap-1">
-            {NAV.map((item) => (
-              <NavButton
-                key={item.id}
-                item={item}
-                active={page === item.id}
-                badge={item.id === "tasks" ? waitingCount : undefined}
-                iconOnly={collapsed}
-                onClick={() => goPage(item.id)}
-              />
-            ))}
-          </nav>
-          <div className="flex-1" />
-        </aside>
+      {/* The ONE main nav: grid area "nav" is the left sidebar on
+          wide shells and the bottom capsule on narrow shells
+          (index.css shell breakpoint). No second copy. */}
+      <nav
+        aria-label="主导航"
+        className={cn("mb-main-nav text-sidebar-foreground", collapsed && "mb-nav-collapsed")}
+      >
+        {NAV.map((item) => (
+          <NavButton
+            key={item.id}
+            item={item}
+            active={page === item.id}
+            badge={item.id === "tasks" ? waitingCount : undefined}
+            reduceMotion={reduceMotion}
+            onClick={() => goPage(item.id)}
+          />
+        ))}
+      </nav>
 
-        <div className="mb-content-wrap flex min-w-0 flex-1 flex-col pb-2 pr-2">
+      <div className="mb-content-wrap flex min-h-0 min-w-0 flex-col pb-2 pr-2">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-panel">
             <main className={cn("min-h-0 flex-1", page === "tasks" ? "overflow-hidden" : "overflow-y-auto")}>
               {/* mode="wait": old page leaves before new enters,
@@ -321,41 +327,7 @@ function Shell() {
             </main>
           </div>
         </div>
-      </div>
-      <nav className="mb-bottom-nav" aria-label="主导航">
-        {NAV.map((item) => {
-          const Icon = item.icon;
-          const active = page === item.id;
-          const badge = item.id === "tasks" ? waitingCount : 0;
-          const label = badge > 0 ? `${item.label}，${badge} 个任务等你确认` : item.label;
-          return (
-            <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item mb-hit mb-hit-y4", active && "mb-bottom-active")}>
-              <span className="mb-bottom-pill relative">
-                {active && (
-                  <motion.span
-                    layoutId="mb-bottom-pill"
-                    className="mb-bottom-indicator"
-                    transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34, mass: 0.7 }}
-                  />
-                )}
-                <motion.span
-                  className="mb-bottom-icon"
-                  animate={{ scale: active ? 1.04 : 1 }}
-                  transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 32 }}
-                >
-                  <Icon className="size-6" strokeWidth={active ? 2.2 : 1.9} />
-                </motion.span>
-                {badge > 0 && (
-                  <span className="absolute -top-1 -right-2 z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive/70 px-1 text-xs font-medium text-destructive-foreground">
-                    {badge > 99 ? "99+" : badge}
-                  </span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
-            <Toaster />
+      <Toaster />
     </div>
   );
 }
@@ -365,7 +337,7 @@ function PageSkeleton() {
 }
 
 export default function App() {
-  useEffect(() => { const id = setTimeout(() => { void cachedJson("/local/v1/market").catch(()=>{}); void cachedJson("/local/v1/tools").catch(()=>{}); }, 800); return () => clearTimeout(id); }, []); // mb-prefetch
+  useEffect(() => { const id = setTimeout(() => { void cachedJson<unknown>("/local/v1/market").catch(()=>{}); void cachedJson<unknown>("/local/v1/tools").catch(()=>{}); }, 800); return () => clearTimeout(id); }, []); // mb-prefetch
   const mini = new URLSearchParams(window.location.search).has("mini");
   return (
     <ThemeProvider>

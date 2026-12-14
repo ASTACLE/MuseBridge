@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
-import { getJson, postJson } from "@/lib/api";
+import { errorText, getJson, postJson, type OkResponse } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, StaleBanner } from "@/components/async-state";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -47,6 +47,7 @@ export default function Settings() {
     })),
   );
   const [linkSecretEdit, setLinkSecretEdit] = useState("");
+  const [linkPeersEdit, setLinkPeersEdit] = useState<string | null>(null);
   const [repoEdit, setRepoEdit] = useState<string | null>(null);
   const [osakaEdit, setOsakaEdit] = useState<string | null>(null);
   const repo = repoEdit ?? settingsLoad.data?.repo_url ?? "";
@@ -76,16 +77,56 @@ export default function Settings() {
       toast.success(osakaEntry.trim() ? "已保存，添加账号时提示词只带大阪网关入口和邀请码" : "已清空，添加账号时用内网地址版提示词");
     } catch { toast.error("保存失败：大阪网关入口要填 https 地址，没上线就留空"); }
   };
+  const linkPeers = linkPeersEdit ?? (settingsLoad.data?.link_peers ?? []).join(", ");
+  const parseLinkPeers = (): string[] | null => {
+    const peers = linkPeers.split(/[\s,，、]+/).map((x) => x.trim()).filter(Boolean);
+    return peers.length > 0 && peers.every((x) => /^(tcp|udp):\/\//.test(x)) ? peers : null;
+  };
   const saveLinkSecret = async (clear: boolean) => {
     if (!settingsReady) return;
+    /* Unsaved peers ride along in the same POST: saving the
+     * password alone used to persist it against the OLD peers
+     * (or be refused for "no peers" while peers sat typed but
+     * unsaved in the input above). Invalid unsaved peers abort
+     * the whole save instead of silently dropping the edit. */
+    const peersDirty = linkPeersEdit !== null &&
+      linkPeersEdit !== (settingsLoad.data?.link_peers ?? []).join(", ");
+    const peers = peersDirty ? parseLinkPeers() : null;
+    if (peersDirty && peers === null) {
+      toast.error("初始节点还没保存且格式不对：至少填一个 tcp:// 或 udp:// 开头的地址，改好再保存密码");
+      return;
+    }
     try {
-      const saved = await postJson<{ link_secret_set: boolean }>("/local/v1/settings/link-secret", {
+      const saved = await postJson<{ link_secret_set: boolean; link_network_name?: string; link_peers?: string[] }>("/local/v1/settings/link-secret", {
         link_secret: clear ? "" : linkSecretEdit,
+        ...(peers ? { link_peers: peers } : {}),
       });
-      if (settingsLoad.data) settingsLoad.setData({ ...settingsLoad.data, link_secret_set: saved.link_secret_set });
+      if (settingsLoad.data) settingsLoad.setData({ ...settingsLoad.data, link_secret_set: saved.link_secret_set, link_network_name: saved.link_network_name, link_peers: saved.link_peers });
       setLinkSecretEdit("");
+      if (peers) setLinkPeersEdit(null);
       toast.success(clear ? "已清空 Link 密码，新账号批准时不会下发组网配置" : "已保存 Link 密码（加密存本机，不会再显示），批准新账号时自动下发组网配置");
-    } catch { toast.error("保存失败"); }
+    } catch (e) { toast.error(`保存失败：${errorText(e)}`); }
+  };
+  /* Initial nodes (peers) the new node dials to join Link.
+   * Backend has no default node any more (hardcoded Osaka peer
+   * removed): empty means unconfigured and saving a secret is
+   * refused there, so the input lives here and empty state says
+   * so plainly instead of implying a default exists. */
+  const saveLinkPeers = async () => {
+    if (!settingsReady) return;
+    const peers = parseLinkPeers();
+    if (peers === null) {
+      toast.error("初始节点至少填一个 tcp:// 或 udp:// 开头的地址，多个用逗号隔开");
+      return;
+    }
+    try {
+      const saved = await postJson<{ link_secret_set: boolean; link_network_name?: string; link_peers?: string[] }>("/local/v1/settings/link-secret", {
+        link_peers: peers,
+      });
+      if (settingsLoad.data) settingsLoad.setData({ ...settingsLoad.data, link_secret_set: saved.link_secret_set, link_network_name: saved.link_network_name, link_peers: saved.link_peers });
+      setLinkPeersEdit(null);
+      toast.success("已保存初始节点，批准新账号时随组网配置下发");
+    } catch (e) { toast.error(`保存失败：${errorText(e)}`); }
   };
   const savePort = async () => {
     const n = Number(port);
@@ -94,7 +135,7 @@ export default function Settings() {
       return;
     }
     try {
-      await postJson("/local/v1/settings/port", { port: n });
+      await postJson<OkResponse>("/local/v1/settings/port", { port: n });
       toast.success(`已保存，重启 MuseBridge 后用 ${n} 端口`);
     } catch { toast.error("保存失败"); }
   };
@@ -134,7 +175,7 @@ export default function Settings() {
               onCheckedChange={async (next) => {
                 if (!autostartLoad.ready) return;
                 try {
-                  await postJson("/local/v1/onboard/autostart", { enabled: next });
+                  await postJson<OkResponse>("/local/v1/onboard/autostart", { enabled: next });
                   autostartLoad.setData({ autostart: next });
                   toast.success(next ? "已开启开机自启" : "已关闭开机自启");
                 } catch { toast.error("保存失败"); }
@@ -222,8 +263,30 @@ export default function Settings() {
           </label>
           <p className="text-muted-foreground">
             新 Muse 敲门批准后，MuseBridge 把组网配置（网络名 {settingsLoad.data?.link_network_name ?? "Link"}、
-            初始节点 {(settingsLoad.data?.link_peers ?? []).join("、") || "默认大阪节点"} 和这个密码）加密下发给它，
-            不用再手动填。密码加密存在这台电脑上，保存后不会再显示出来；改密码时重新填一遍保存即可。
+            下面填的初始节点和这个密码）加密下发给它，不用再手动填。没有默认节点：
+            初始节点没填时保存密码会被拒绝，新节点也组不了网。密码加密存在这台电脑上，
+            保存后不会再显示出来；改密码时重新填一遍保存即可。
+          </p>
+          <label htmlFor="mb-setting-link-peers" className="font-medium">
+            初始节点
+            {settingsReady && (settingsLoad.data?.link_peers ?? []).length === 0 && (
+              <span className="ml-2 text-xs font-normal text-warn-foreground">还没配置</span>
+            )}
+            {linkPeersEdit !== null && linkPeersEdit !== (settingsLoad.data?.link_peers ?? []).join(", ") && (
+              <span className="ml-2 text-xs font-normal text-warn-foreground">未保存</span>
+            )}
+          </label>
+          <div className="flex gap-2">
+            <Input id="mb-setting-link-peers" aria-label="Link 初始节点" value={linkPeers} disabled={!settingsReady}
+              onChange={(e) => setLinkPeersEdit(e.target.value)}
+              placeholder={settingsReady ? "比如 tcp://203.0.113.10:443，多个用逗号隔开" : "正在加载…"} className="max-w-md" />
+            <Button variant="outline" disabled={!settingsReady} onClick={saveLinkPeers}>保存节点</Button>
+          </div>
+          <p className="text-muted-foreground">
+            EasyTier 监听地址（extra_addr）：{connection?.easytier?.addr
+              ? `${connection.easytier.addr}${connection.easytier.listening ? "（监听中）" : "（未监听）"}`
+              : "还没配置"}。这一项没有设置页开关，在 config.json 写 extra_addr
+            或启动前设环境变量 MUSEBRIDGE_EXTRA_ADDR，重启后生效；没配时生成不了接入文本。
           </p>
           <div className="flex gap-2">
             <Input id="mb-setting-link-secret" aria-label="Link 组网密码" type="password" autoComplete="new-password"
@@ -325,7 +388,7 @@ export default function Settings() {
             <div className="flex items-center gap-2">
               <p className="flex-1 text-warn-foreground">独立审查连续拒绝 3 次，自动审查已暂停，批准请求都等你。</p>
               <Button variant="outline" onClick={async () => {
-                try { await postJson("/local/v1/auto-review/resume", {}); toast.success("自动审查已恢复"); statsLoad.reload?.(); }
+                try { await postJson<OkResponse>("/local/v1/auto-review/resume", {}); toast.success("自动审查已恢复"); statsLoad.reload?.(); }
                 catch { toast.error("恢复失败"); }
               }}>恢复自动审查</Button>
             </div>

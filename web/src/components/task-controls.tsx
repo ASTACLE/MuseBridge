@@ -3,7 +3,8 @@ import {
   ArrowUpIcon, CheckIcon, ChevronDownIcon, FolderIcon,
   PauseIcon, PlayIcon, PlusIcon, ShieldCheckIcon, SquareIcon, TimerIcon,
 } from "lucide-react";
-import { controlTask, getJson, postJson, type TaskInfo } from "@/lib/api";
+import { controlTask, getJson, postJson, type OkResponse, type TaskInfo } from "@/lib/api";
+import { errorText } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useConfirm } from "@/components/confirm-dialog";
 import { elapsedMs, useNow } from "@/components/task-stream";
@@ -21,9 +22,11 @@ import { Button } from "@/components/ui/button";
  * above the bar: Muse mobile has none there (composer sits
  * directly above the bottom nav), so the capsule is resident;
  * old three-dot fold and the bare chevron are both gone.
- * Stop solid primary, pause outlined weak. */
-export const FLOAT_ROUND_BTN =
-  "inline-flex size-11 shrink-0 items-center justify-center rounded-full border bg-card/80 text-muted-foreground shadow-float backdrop-blur-md transition hover:bg-card hover:text-foreground active:scale-95";
+ * Stop solid primary, pause outlined weak. Size/surface/
+ * shadow come from the floating-capsule tokens in index.css
+ * (--capsule-height/--capsule-btn/--float-surface/
+ * --shadow-float, Muse web composer size), shared with the
+ * bottom nav and the jump pill so edges align. */
 
 function clockElapsed(task: TaskInfo, toMs: number): string {
   const sec = Math.floor(elapsedMs(task, toMs) / 1000);
@@ -65,17 +68,17 @@ export function ControlBar({ task }: { task: TaskInfo }) {
         setMode(d.approval_mode === "auto" || d.approval_mode === "full" ? d.approval_mode : d.auto_continue ? "auto" : "ask");
         setLoadError("");
       })
-      .catch((e: Error) => setLoadError(`审批档位没读到：${e.message}`));
+      .catch((e: unknown) => setLoadError(`审批档位没读到：${errorText(e)}`));
     getJson<{ accounts?: { id: string; roots?: string[] }[]; workspace_base?: string }>("/local/v1/accounts")
       .then((d) => {
         const a = (d.accounts ?? []).find((x) => x.id === task.token_id);
         setRoots(a?.roots ?? []);
         if (d.workspace_base) setWorkspaceBase(d.workspace_base);
       })
-      .catch((e: Error) => setLoadError(`工作区没读到：${e.message}`));
+      .catch((e: unknown) => setLoadError(`工作区没读到：${errorText(e)}`));
     getJson<{ folders?: string[] }>("/local/v1/workspaces")
       .then((d) => setFolders(d.folders ?? []))
-      .catch((e: Error) => setLoadError(`项目文件夹没读到：${e.message}`));
+      .catch((e: unknown) => setLoadError(`项目文件夹没读到：${errorText(e)}`));
   }, [task.token_id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { if (menu) load(); }, [menu, load]);
@@ -94,7 +97,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const act = async (action: "pause" | "resume" | "stop" | "approve-waiting") => {
     setBusy(true); setMsg("");
     try { await controlTask(task.id, action, ""); }
-    catch (err) { flash(err instanceof Error ? err.message : "操作失败"); }
+    catch (err) { flash(errorText(err, "操作失败")); }
     finally { setBusy(false); }
   };
   const send = async (immediate: boolean) => {
@@ -105,7 +108,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
       await controlTask(task.id, immediate ? "directive-immediate" : "directive", t);
       setText("");
       flash(finished ? "后续指令已排队，Muse 下次汇报时送达" : immediate ? "已立即纠偏，正在跑的命令已取消" : "纠偏已排队，Muse 下次汇报或调工具时送达");
-    } catch (err) { flash(err instanceof Error ? err.message : "发送失败"); }
+    } catch (err) { flash(errorText(err, "发送失败")); }
     finally { setBusy(false); }
   };
   const setApprovalMode = async (next: "ask" | "auto" | "full") => {
@@ -117,27 +120,27 @@ export function ControlBar({ task }: { task: TaskInfo }) {
       confirmLabel: "开启完全允许", destructive: true,
     }))) return;
     try {
-      await postJson("/local/v1/settings", { approval_mode: next });
+      await postJson<OkResponse>("/local/v1/settings", { approval_mode: next });
       setMode(next);
       flash(next === "full" ? "完全允许已开：不再问，deny 硬线仍生效"
         : next === "auto" ? "自动审查：明确安全直接批，灰区独立审查，敏感等你"
         : "默认审批：越界都问你");
-    } catch (e) { flash((e as Error).message); }
+    } catch (e) { flash(errorText(e)); }
   };
   const setWorkspace = async (rel: string) => {
     try {
-      await postJson(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
+      await postJson<OkResponse>(`/local/v1/accounts/${task.token_id}/update`, { roots: rel ? [rel] : [] });
       flash(rel ? `这个账号的工作区已切到 ${rel}` : "这个账号的工作区已切到全部项目");
       setWsOpen(false); load();
-    } catch (e) { flash((e as Error).message); }
+    } catch (e) { flash(errorText(e)); }
   };
   const pickFolder = async () => {
     flash("已弹出文件夹选择框…");
     try {
-      const d = await postJson("/local/v1/workspaces/pick", {});
+      const d = await postJson<{ cancelled?: boolean; workspace?: string }>("/local/v1/workspaces/pick", {});
       if (d.cancelled) { flash("没选文件夹"); return; }
       await setWorkspace(d.workspace ?? "");
-    } catch (e) { flash((e as Error).message); }
+    } catch (e) { flash(errorText(e)); }
   };
   const rootLabel = roots === null
     ? loadError ? "读取失败" : "加载中…"
@@ -147,12 +150,13 @@ export function ControlBar({ task }: { task: TaskInfo }) {
     return norm.split(/[\\/]/).pop() || norm;
   }).join("、");
 
+  const pendingDirectives = task.directives?.filter((d) => d.source !== "stall-feedback").length ?? 0;
   const waiting = task.status === "waiting";
   const paused = task.status === "paused";
   const statusWord = TASK_STATUS_LABEL[task.status];
   const clock = clockElapsed(task, finished && task.finished_at ? new Date(task.finished_at).getTime() : waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
   const typing = text.trim().length > 0;
-  const iconBtn = "mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
+  const iconBtn = "mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-full px-3 py-2 text-left font-normal";
 
   return (
@@ -160,18 +164,18 @@ export function ControlBar({ task }: { task: TaskInfo }) {
       {!menu && msg && (
         <p className="pointer-events-none absolute -top-6 left-1/2 w-max max-w-xs -translate-x-1/2 text-center text-xs text-muted-foreground">{msg}</p>
       )}
-      {(task.directives?.filter((d) => d.source !== "stall-feedback").length ?? 0) > 0 && (
+      {pendingDirectives > 0 && (
         <p className="pointer-events-none absolute -top-6 left-1/2 w-max max-w-xs -translate-x-1/2 text-center text-xs text-warn-foreground">
-          有 {task.directives!.filter((d) => d.source !== "stall-feedback").length} 条{finished ? "后续指令" : "纠偏"}待送达
+          有 {pendingDirectives} 条{finished ? "后续指令" : "纠偏"}待送达
         </p>
       )}
       <div
         data-mb-capsule-bar=""
-        className="drop-shadow-float pointer-events-auto relative flex h-11 items-center gap-1 rounded-full bg-card/95 pr-2 pl-4 shadow-float backdrop-blur-md"
+        className="mb-capsule-bar pointer-events-auto relative flex items-center gap-1 rounded-full pr-2 pl-4"
       >
         <span className="flex shrink-0 items-center gap-2" title={`${statusWord} ${clock}`} aria-label={`${statusWord}，已用时 ${clock}`}>
           <StatusDot status={task.status} />
-          <span className="text-sm font-medium whitespace-nowrap tabular-nums">{clock}</span>
+          <span className="mb-capsule-clock-text text-sm font-medium whitespace-nowrap tabular-nums">{clock}</span>
         </span>
         <input
           value={text}
@@ -192,7 +196,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             disabled={busy}
             aria-label={finished ? "发送后续指令" : "发送纠偏（长按或按住 Shift 激活立即发送）"}
             title={finished ? "发送后续指令（排队送达）" : "发送（排队送达）；长按或 Shift+回车立即纠偏"}
-            className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+            className="mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
             onKeyDown={() => { suppressClick.current = false; }}
             onClick={(e) => {
               /* Keyboard Enter/Space and assistive tech land here
@@ -233,7 +237,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             {!finished && (<>
             <button
               type="button" disabled={busy} aria-label="停止" title="停止"
-              className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+              className="mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
               onClick={async () => {
                 if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝，正在跑的命令会被取消。任务记录保留。", confirmLabel: "停止", destructive: true })) void act("stop");
               }}
@@ -251,7 +255,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
                 <PlayIcon className="size-4 fill-current" />
               </button>
             ) : waiting ? (
-              <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground"
+              <span className="mb-capsule-btn inline-flex shrink-0 items-center justify-center text-muted-foreground"
                 title="自动审批已开，倒计时结束自动继续" aria-label="自动审批倒计时中">
                 <TimerIcon className="size-4" />
               </span>

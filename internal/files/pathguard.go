@@ -18,11 +18,25 @@ type Roots struct {
 	aliases map[string]string
 }
 
-// DefaultRoots returns the step 3 root map.
+// NewRoots builds the root map from the configured workspace
+// root (config.WorkspaceRoot: env or config.json, migrated from
+// existing token records on first start — see cmd/musebridge).
+// An empty root means unconfigured: the alias is absent and
+// file routes refuse it, rather than guessing one operator's
+// drive layout as every install's authorized directory.
+func NewRoots(workspaceRoot string) *Roots {
+	aliases := map[string]string{}
+	if strings.TrimSpace(workspaceRoot) != "" {
+		aliases["muse"] = workspaceRoot
+	}
+	return &Roots{aliases: aliases}
+}
+
+// DefaultRoots is NewRoots from the environment override only,
+// for tests and tools without a data directory. Production
+// wiring passes the fully resolved config value.
 func DefaultRoots() *Roots {
-	return &Roots{aliases: map[string]string{
-		"muse": `D:\Workspace\Muse`,
-	}}
+	return NewRoots(os.Getenv("MUSEBRIDGE_WORKSPACE_ROOT"))
 }
 
 // Aliases returns the configured alias names.

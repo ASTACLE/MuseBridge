@@ -1,5 +1,6 @@
 // api.ts: calls the local backend only. It never talks to 1MCP
 // directly, and never stores a token in plaintext.
+import { errorText } from "./errors";
 export interface TokenScopes {
   search: boolean;
   read: boolean;
@@ -17,6 +18,21 @@ export interface TokenInfo {
   updated_at: string;
 }
 
+export { errorText } from "./errors";
+
+/** Narrow unknown JSON/event detail to a record before reading fields. */
+export function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** Response of action endpoints whose body the caller does not
+ * read beyond success (postJson already throws on !ok). Naming it
+ * keeps postJson's generic mandatory without inventing fields. */
+export interface OkResponse {
+  ok?: boolean;
+  message?: string;
+}
+
 const inflight = new Map<string, Promise<unknown>>();
 
 /* Stale-while-revalidate cache for slow list endpoints (market /
@@ -32,6 +48,40 @@ const inflight = new Map<string, Promise<unknown>>();
  * - a per-path generation stops a slow background refresh from
  *   overwriting data a fresh fetch already landed. */
 export const CACHE_UPDATED_EVENT = "mb-cache-updated";
+export interface CacheUpdatedDetail<T = unknown> { path: string; data: T }
+export interface CacheErrorDetail { path: string; error: string }
+
+/* Typed cache-event subscription: the event detail crosses the
+ * DOM as unknown, so narrow it here once instead of every page
+ * force-casting CustomEvent<{...}>. Returns the unsubscribe fn.
+ * The data payload is asserted to T at this boundary (same
+ * caller-asserted contract as cachedJson<T> below). */
+export function subscribeCacheUpdated<T>(
+  path: string,
+  cb: (data: T) => void,
+): () => void {
+  const on = (e: Event) => {
+    if (!(e instanceof CustomEvent)) return;
+    const d: unknown = e.detail;
+    if (isRecord(d) && d.path === path) cb(d.data as T);
+  };
+  window.addEventListener(CACHE_UPDATED_EVENT, on);
+  return () => window.removeEventListener(CACHE_UPDATED_EVENT, on);
+}
+
+export function subscribeCacheError(
+  path: string,
+  cb: (error: string) => void,
+): () => void {
+  const on = (e: Event) => {
+    if (!(e instanceof CustomEvent)) return;
+    const d: unknown = e.detail;
+    if (isRecord(d) && d.path === path && typeof d.error === "string")
+      cb(d.error);
+  };
+  window.addEventListener(CACHE_ERROR_EVENT, on);
+  return () => window.removeEventListener(CACHE_ERROR_EVENT, on);
+}
 /* Background revalidation failed behind a stale cache paint: pages
  * showing that copy must mark it stale instead of presenting it as
  * current. Detail: { path, error }. */
@@ -49,7 +99,7 @@ function writeCache(path: string, data: unknown, notify: boolean) {
   }
 }
 
-export async function cachedJson<T = unknown>(
+export async function cachedJson<T>(
   path: string,
   opts?: { fresh?: boolean },
 ): Promise<T> {
@@ -76,25 +126,27 @@ export async function cachedJson<T = unknown>(
           .catch((e: unknown) => {
             if ((cacheGen.get(path) ?? 0) === gen && typeof window !== "undefined")
               window.dispatchEvent(new CustomEvent(CACHE_ERROR_EVENT, {
-                detail: { path, error: e instanceof Error ? e.message : String(e) },
+                detail: { path, error: errorText(e) },
               }));
           });
-        return JSON.parse(c) as T;
+        const parsed: unknown = JSON.parse(c);
+        return parsed as T; // boundary assertion: caller names T, cache holds that endpoint's JSON
       }
     } catch { /* cache unavailable */ }
   }
   cacheGen.set(path, (cacheGen.get(path) ?? 0) + 1);
-  const d = await localJson(path); // throws on !ok, so errors never cache
+  const d = await localJson<T>(path); // throws on !ok, so errors never cache
   writeCache(path, d, false);
-  return d as T;
+  return d;
 }
 // Backend errors all share one shape: {"error": msg, "code": stable}.
 // Show the human message; fall back to raw text for anything else.
 export async function errorMessage(res: Response): Promise<string> {
   const text = await res.text();
   try {
-    const body = JSON.parse(text) as { error?: string };
-    if (body.error) return body.error;
+    const body: unknown = JSON.parse(text);
+    if (isRecord(body) && typeof body.error === "string" && body.error)
+      return body.error;
   } catch { /* not JSON, use raw text */ }
   return text.trim() || res.statusText;
 }
@@ -102,43 +154,63 @@ export async function errorMessage(res: Response): Promise<string> {
 // postJson is THE way pages POST to /local/v1/*: one error shape,
  // one JSON parse. Pages used to each carry a private copy of this
  // because localJson was not exported — copies drift, errors differ.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- local API responses are untyped JSON; callers narrow what they use
-export async function postJson<T = Record<string, any>>(path: string, body?: unknown, method = "POST"): Promise<T> {
+ // The generic is MANDATORY (no default): the old default
+ // Record<string, any> let every caller read any field with zero
+ // checking, so a renamed backend field compiled fine and broke
+ // at runtime. Callers name the response shape they read, or
+ // OkResponse when they only care that it succeeded.
+export async function postJson<T>(path: string, body?: unknown, method = "POST"): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) throw new Error(await errorMessage(res));
-  return res.json().catch(() => ({})) as Promise<T>;
+  const data: unknown = await res.json().catch(() => ({}));
+  return data as T; // boundary assertion: caller names T (see cachedJson)
 }
 
 /* getJson is THE way pages GET /local/v1/*: throws on !ok with the
  * backend's human message. Raw fetch().then(r => r.json()) parsed
  * error bodies as if they were data (settings silently became
  * empty/off), which is how failures masqueraded as empty states. */
-export async function getJson<T = unknown>(path: string): Promise<T> {
-  return (await localJson(path)) as T;
+export async function getJson<T>(path: string): Promise<T> {
+  return localJson<T>(path);
 }
 
-async function localJson(path: string, init?: RequestInit): Promise<unknown> {
+/* The single JSON boundary: res.json() is untyped, so the parsed
+ * value is held as unknown and asserted to the caller's T exactly
+ * once, here. There is no runtime schema validation — T is the
+ * caller's contract with the local backend, and making it
+ * mandatory at every call site is what keeps that contract
+ * visible instead of dissolving into any. */
+async function localJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!init?.method || init.method === "GET") {
-    const hit = inflight.get(path); if (hit) return hit;
-    const pr = (async () => { const res = await fetch(path, init); if (!res.ok) throw new Error(await errorMessage(res)); return res.json(); })();
-    inflight.set(path, pr); try { return await pr; } finally { inflight.delete(path); }
+    const hit = inflight.get(path); if (hit) return hit as Promise<T>;
+    const pr = (async (): Promise<unknown> => { const res = await fetch(path, init); if (!res.ok) throw new Error(await errorMessage(res)); return res.json(); })();
+    inflight.set(path, pr); try { return (await pr) as T; } finally { inflight.delete(path); }
   }
   const res = await fetch(path, init);
   if (!res.ok) throw new Error(await errorMessage(res));
-  return (await res.json()) as unknown;
+  const data: unknown = await res.json();
+  return data as T;
 }
 
 export async function listTokens(): Promise<TokenInfo[]> {
-  const data = (await localJson("/local/v1/tokens")) as { tokens: TokenInfo[] };
+  const data = await localJson<{ tokens: TokenInfo[] }>("/local/v1/tokens");
   return data.tokens;
 }
 
-export type Mode = "strict" | "standard" | "loose";
-export type ToolTier = "allow" | "ask" | "block";
+export const MODES = ["strict", "standard", "loose"] as const;
+export type Mode = (typeof MODES)[number];
+export function isMode(v: string): v is Mode {
+  return (MODES as readonly string[]).includes(v);
+}
+export const TOOL_TIERS = ["allow", "ask", "block"] as const;
+export type ToolTier = (typeof TOOL_TIERS)[number];
+export function isToolTier(v: string): v is ToolTier {
+  return (TOOL_TIERS as readonly string[]).includes(v);
+}
 
 export interface ProgressReport {
   token_id: string;
@@ -242,35 +314,35 @@ export async function getTaskChanges(id: string): Promise<{
   changes: TaskChange[];
   diff?: string;
 }> {
-  return (await localJson(`/local/v1/tasks/${id}/changes`)) as {
+  return await localJson<{
     undoable: boolean;
     note?: string;
     changes: TaskChange[];
     diff?: string;
-  };
+  }>(`/local/v1/tasks/${id}/changes`);
 }
 
 export async function undoTask(id: string): Promise<{ note?: string }> {
-  return (await localJson(`/local/v1/tasks/${id}/undo`, { method: "POST" })) as {
+  return await localJson<{
     note?: string;
-  };
+  }>(`/local/v1/tasks/${id}/undo`, { method: "POST" });
 }
 
 export async function deleteTask(id: string): Promise<void> {
-  await localJson(`/local/v1/tasks/${id}/delete`, { method: "POST" });
+  await localJson<OkResponse>(`/local/v1/tasks/${id}/delete`, { method: "POST" });
 }
 
 export async function clearFinishedTasks(): Promise<number> {
-  const data = (await localJson("/local/v1/tasks-clear-finished", {
+  const data = await localJson<{ removed: number }>("/local/v1/tasks-clear-finished", {
     method: "POST",
-  })) as { removed: number };
+  });
   return data.removed;
 }
 
 export async function retryCheckpoint(id: string): Promise<{ ok: boolean; note?: string }> {
-  return (await localJson(`/local/v1/tasks/${id}/checkpoint`, {
+  return await localJson<{ ok: boolean; note?: string }>(`/local/v1/tasks/${id}/checkpoint`, {
     method: "POST",
-  })) as { ok: boolean; note?: string };
+  });
 }
 
 export async function controlTask(
@@ -278,7 +350,7 @@ export async function controlTask(
   action: "directive" | "directive-immediate" | "pause" | "resume" | "stop" | "approve-waiting",
   text = "",
 ): Promise<void> {
-  await localJson(`/local/v1/tasks/${id}/control`, {
+  await localJson<OkResponse>(`/local/v1/tasks/${id}/control`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, text }),
@@ -286,7 +358,7 @@ export async function controlTask(
 }
 
 export async function getActivity(): Promise<ActivitySnapshot> {
-  return (await localJson("/local/v1/activity")) as ActivitySnapshot;
+  return await localJson<ActivitySnapshot>("/local/v1/activity");
 }
 
 export interface GatewaySettings {
@@ -295,22 +367,22 @@ export interface GatewaySettings {
 }
 
 export async function setMode(mode: Mode): Promise<GatewaySettings> {
-  return (await localJson("/local/v1/settings", {
+  return localJson<GatewaySettings>("/local/v1/settings", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ mode }),
-  })) as GatewaySettings;
+  });
 }
 
 export async function setToolTier(
   tool: string,
   tier: ToolTier,
 ): Promise<GatewaySettings> {
-  return (await localJson("/local/v1/settings", {
+  return localJson<GatewaySettings>("/local/v1/settings", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ tool, tier }),
-  })) as GatewaySettings;
+  });
 }
 
 // Console (local UI only, /local/v1/): run a command under a token
@@ -337,11 +409,16 @@ export interface JobView {
 export async function listJobs(): Promise<{
   jobs: JobView[];
   version: number;
+  /* Present when live jobs exist but audit history could not be
+   * read: the list is then missing pre-restart runs, and the UI
+   * must say so instead of presenting a partial list as whole. */
+  history_error?: string;
 }> {
-  return (await localJson("/local/v1/jobs")) as {
+  return await localJson<{
     jobs: JobView[];
     version: number;
-  };
+    history_error?: string;
+  }>("/local/v1/jobs");
 }
 
 export interface AuditEntry {
@@ -356,10 +433,10 @@ export async function getLogs(limit = 200): Promise<{
   entries: AuditEntry[];
   count: number;
 }> {
-  return (await localJson(`/local/v1/logs?limit=${limit}`)) as {
+  return await localJson<{
     entries: AuditEntry[];
     count: number;
-  };
+  }>(`/local/v1/logs?limit=${limit}`);
 }
 
 export interface ToolInfo {
@@ -379,12 +456,12 @@ export async function listTools(): Promise<{
   groups: Record<string, number>;
   tools: ToolInfo[];
 }> {
-  return (await localJson("/local/v1/tools")) as {
+  return await localJson<{
     gateway: GatewayTool[];
     total: number;
     groups: Record<string, number>;
     tools: ToolInfo[];
-  };
+  }>("/local/v1/tools");
 }
 
 export interface ConnectionInfo {
@@ -403,7 +480,7 @@ export interface ConnectionInfo {
 }
 
 export async function getConnection(): Promise<ConnectionInfo> {
-  return (await localJson("/local/v1/connection")) as ConnectionInfo;
+  return await localJson<ConnectionInfo>("/local/v1/connection");
 }
 
 export interface OnboardStatus {
@@ -415,7 +492,7 @@ export interface OnboardStatus {
 }
 
 export async function getOnboardStatus(): Promise<OnboardStatus> {
-  return (await localJson("/local/v1/onboard/status")) as OnboardStatus;
+  return await localJson<OnboardStatus>("/local/v1/onboard/status");
 }
 
 

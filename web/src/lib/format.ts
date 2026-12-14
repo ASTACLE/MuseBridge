@@ -73,6 +73,10 @@ export function jobStatusLabel(status: string): string {
       return "失败";
     case "timeout":
       return "超时";
+    case "unknown":
+      // Audit history: a start with no terminal entry means the
+      // gateway restarted mid-run; outcome is genuinely unknown.
+      return "被重启打断";
     default:
       return status;
   }

@@ -8,7 +8,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { useConfirm } from "@/components/confirm-dialog";
-import { getJson, postJson } from "@/lib/api";
+import { errorText, getJson, isRecord, postJson, type OkResponse } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { StatusDot } from "@/components/status-dot";
@@ -228,10 +228,10 @@ function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: 
           onChange={(e) => setNewName(e.target.value)} />
         <Button size="sm" variant="outline" disabled={!newName.trim()} onClick={async () => {
           try {
-            await postJson("/local/v1/workspaces/create", { name: newName.trim() });
+            await postJson<OkResponse>("/local/v1/workspaces/create", { name: newName.trim() });
             setRoots(newName.trim()); setNewName(""); loadWs();
             toast.success("项目文件夹已建好并选为工作区");
-          } catch (e) { toast.error((e as Error).message); }
+          } catch (e) { toast.error(errorText(e)); }
         }}>新建并选它</Button>
       </div>
       {roots === null && <div className="text-sm text-warn-foreground">还没选工作区：点一个项目名，或者明确点「全部项目」。没选不能确认批准。</div>}
@@ -470,6 +470,15 @@ function ExecWhitelist({ accountName, mesh, busy, onSave }: {
 
 type FolderEntry = { name: string; dir: boolean; size?: number; mod?: string };
 
+/* Node-returned entries cross as unknown JSON: keep only rows
+ * whose fields really have the claimed types instead of casting
+ * the whole array and crashing on a malformed row later. */
+function isFolderEntry(v: unknown): v is FolderEntry {
+  return isRecord(v) && typeof v.name === "string" && typeof v.dir === "boolean"
+    && (v.size === undefined || typeof v.size === "number")
+    && (v.mod === undefined || typeof v.mod === "string");
+}
+
 function fmtSize(n?: number): string {
   if (n === undefined || n === null) return "";
   if (n < 1024) return `${n} B`;
@@ -532,17 +541,20 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
     if (job.status !== "done") {
       throw new Error(job.error ? humanJobError(job.error) : `操作没成功（状态 ${job.status}）`);
     }
-    try { return JSON.parse(job.result ?? "{}") as Record<string, unknown>; }
+    let parsed: unknown;
+    try { parsed = JSON.parse(job.result ?? "{}"); }
     catch { throw new Error("节点返回的结果解析不了，不当成空结果"); }
+    if (!isRecord(parsed)) throw new Error("节点返回的结果不是对象，不当成空结果");
+    return parsed;
   };
 
   const list = async (p: string) => {
     setBusy("list"); setError("");
     try {
       const out = parseResult(await runJob("folder_list", p));
-      setEntries(Array.isArray(out.entries) ? out.entries as FolderEntry[] : []);
+      setEntries(Array.isArray(out.entries) ? out.entries.filter(isFolderEntry) : []);
       setListedPath(p); setPath(p);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
 
@@ -551,7 +563,7 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
     try {
       const out = parseResult(await runJob("folder_read", p));
       setContent({ path: p, text: String(out.content ?? ""), truncated: out.truncated === true });
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
 
@@ -563,7 +575,7 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
       toast.success(`已写入 ${editing.path}`);
       setEditing(null);
       await list(listedPath);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
 
@@ -579,7 +591,7 @@ function RemoteFolder({ account, mesh }: { account: Account; mesh: MeshPerms }) 
       toast.success(`已删除 ${p}`);
       if (content?.path === p) setContent(null);
       await list(listedPath);
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(errorText(e)); }
     setBusy("");
   };
 
@@ -835,26 +847,26 @@ export default function Accounts() {
   const invite = async (replaceId?: string) => {
     setBusy(true);
     try {
-      const r = await postJson("/local/v1/accounts/add", {});
+      const r = await postJson<{ copy_text: string }>("/local/v1/accounts/add", {});
       // Clipboard can fail (focus/permission); never claim "已复制"
       // unless the write actually landed. The invite itself is
       // valid either way — the waiting row can re-copy it.
       let copied = true;
       try { await navigator.clipboard.writeText(r.copy_text); }
       catch { copied = false; }
-      if (replaceId) await postJson(`/local/v1/pairing/${replaceId}/cancel`).catch(() => {});
+      if (replaceId) await postJson<OkResponse>(`/local/v1/pairing/${replaceId}/cancel`).catch(() => {});
       if (copied) toast.success("接入提示词已复制，粘贴给要接入的 Muse 就行");
       else toast.error("邀请已生成，但接入提示词没复制上（剪贴板被拦）。在下面「等待加入」那一行点「重新复制接入提示词」");
       load();
-    } catch (e) { toast.error(`发邀请失败：${(e as Error).message}`); }
+    } catch (e) { toast.error(`发邀请失败：${errorText(e)}`); }
     setBusy(false);
   };
 
   const recopy = async (p: Pending) => {
     let r;
     try {
-      r = await postJson(`/local/v1/pairing/${p.id}/copy`);
-    } catch (e) { toast.error((e as Error).message); load(); return; }
+      r = await postJson<{ copy_text: string }>(`/local/v1/pairing/${p.id}/copy`);
+    } catch (e) { toast.error(errorText(e)); load(); return; }
     try {
       await navigator.clipboard.writeText(r.copy_text);
       toast.success("接入提示词已重新复制");
@@ -865,10 +877,10 @@ export default function Accounts() {
 
   const cancelInvite = async (p: Pending) => {
     try {
-      await postJson(`/local/v1/pairing/${p.id}/cancel`);
+      await postJson<OkResponse>(`/local/v1/pairing/${p.id}/cancel`);
       toast.success(TERMINAL.includes(p.stage) ? "已清除" : "邀请已取消");
       load();
-    } catch (e) { toast.error(`操作失败：${(e as Error).message}`); }
+    } catch (e) { toast.error(`操作失败：${errorText(e)}`); }
   };
 
   const decide = async (p: Pending, ok: boolean) => {
@@ -877,26 +889,26 @@ export default function Accounts() {
       return;
     }
     try {
-      await postJson(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
+      await postJson<OkResponse>(`/local/v1/pairing/${p.id}/${ok ? "approve" : "reject"}`,
         ok ? { ...approve.scopes, roots: rootsList(approve.roots ?? ""), network_enabled: approve.network } : undefined);
       toast.success(ok
         ? `已允许「${p.reported_name || p.name}」接入，在它那一行点复制接入密钥，填进它弹出的连接卡`
         : `已拒绝「${p.reported_name || p.name}」，没有建账号`);
       setOpenId(null);
       setTimeout(load, 1000); load();
-    } catch (e) { toast.error(`操作失败：${(e as Error).message}`); load(); }
+    } catch (e) { toast.error(`操作失败：${errorText(e)}`); load(); }
   };
 
   const saveEdit = async (a: Account) => {
     if (!edit) return;
     try {
-      await postJson(`/local/v1/accounts/${a.id}/update`, {
+      await postJson<OkResponse>(`/local/v1/accounts/${a.id}/update`, {
         name: edit.name.trim(), ...edit.scopes,
         roots: rootsList(edit.roots), network_enabled: edit.network,
       });
       toast.success("已保存，立刻生效");
       setOpenId(null); load();
-    } catch (e) { toast.error(`保存失败：${(e as Error).message}`); }
+    } catch (e) { toast.error(`保存失败：${errorText(e)}`); }
   };
 
   /* 矩阵权限整包保存：开关和白名单共用一条路——乐观更新、POST
@@ -909,13 +921,13 @@ export default function Accounts() {
     setMeshOverride((o) => ({ ...o, [a.id]: next }));
     setMeshBusy((b) => new Set(b).add(a.id));
     try {
-      await postJson(`/local/v1/accounts/${a.id}/mesh`, { mesh: next });
+      await postJson<OkResponse>(`/local/v1/accounts/${a.id}/mesh`, { mesh: next });
       toast.success(doneText);
       load(); setAuditKey((k) => k + 1);
       return true;
     } catch (e) {
       setMeshOverride((o) => ({ ...o, [a.id]: prev }));
-      toast.error(`矩阵权限保存失败，已恢复原样：${(e as Error).message}`);
+      toast.error(`矩阵权限保存失败，已恢复原样：${errorText(e)}`);
       return false;
     } finally {
       meshSaving.current.delete(a.id);
@@ -950,11 +962,11 @@ export default function Accounts() {
       confirmLabel: "拒绝", destructive: true,
     }))) return;
     try {
-      await postJson(`/local/v1/mesh/jobs/${j.id}/${ok ? "approve" : "reject"}`);
+      await postJson<OkResponse>(`/local/v1/mesh/jobs/${j.id}/${ok ? "approve" : "reject"}`);
       toast.success(ok ? "已批准，节点领走后执行" : "已拒绝，这条命令不会跑");
       jobsLoad.reload(); setAuditKey((k) => k + 1);
     } catch (e) {
-      toast.error(`操作失败：${(e as Error).message}`);
+      toast.error(`操作失败：${errorText(e)}`);
       jobsLoad.reload();
     }
   };
@@ -962,12 +974,12 @@ export default function Accounts() {
   const toggleDisabled = async (a: Account) => {
     const disabling = a.state !== "disabled";
     try {
-      await postJson(`/local/v1/accounts/${a.id}/${disabling ? "disable" : "enable"}`);
+      await postJson<OkResponse>(`/local/v1/accounts/${a.id}/${disabling ? "disable" : "enable"}`);
       toast.success(disabling
         ? `已停用「${a.name}」，它立刻不能再操作这台电脑，点启用可恢复`
         : `已启用「${a.name}」`);
       load();
-    } catch (e) { toast.error(`操作失败：${(e as Error).message}`); load(); }
+    } catch (e) { toast.error(`操作失败：${errorText(e)}`); load(); }
   };
 
   const removeAccount = async (a: Account) => {
@@ -977,18 +989,18 @@ export default function Accounts() {
       confirmLabel: "移除", destructive: true,
     }))) return;
     try {
-      await postJson(`/local/v1/accounts/${a.id}/remove`);
+      await postJson<OkResponse>(`/local/v1/accounts/${a.id}/remove`);
       toast.success(`已移除「${a.name}」`);
       setOpenId(null); load();
-    } catch (e) { toast.error(`移除失败：${(e as Error).message}`); load(); }
+    } catch (e) { toast.error(`移除失败：${errorText(e)}`); load(); }
   };
 
   const copyAccessKey = async (a: Account, reset = false) => {
     if (reset && !(await confirm({ key: "reset-key", title: `重置「${a.name}」的接入密钥？`, description: "旧密钥立刻失效，需要把新密钥重新填进它的连接器卡。", confirmLabel: "重置", destructive: true }))) return;
     let r;
     try {
-      r = await postJson(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
-    } catch (e) { toast.error((e as Error).message); load(); return; }
+      r = await postJson<{ access_key: string }>(`/local/v1/accounts/${a.id}/access-key${reset ? "/reset" : ""}`);
+    } catch (e) { toast.error(errorText(e)); load(); return; }
     try {
       await navigator.clipboard.writeText(r.access_key);
       toast.success("接入密钥已复制，粘贴到 Muse 弹出的连接卡里");

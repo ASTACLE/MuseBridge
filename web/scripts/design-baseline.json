@@ -61,10 +61,6 @@
    "token": "transition-[color,box-shadow]"
   },
   {
-   "reason": "sidebar collapse transition property",
-   "token": "transition-[width]"
-  },
-  {
    "reason": "tabs trigger inset (shadcn)",
    "token": "h-[calc(100%-1px)]"
   },
@@ -80,8 +76,8 @@
  "comment": "Design guard baseline (DESIGN.md). Every entry needs a reason. Counts may only shrink; adding an entry is a design decision, record it in DESIGN.md too.",
  "nativeButton": {
   "App.tsx": {
-   "count": 9,
-   "reason": "window controls / nav rows / icon buttons, no ui Button variant"
+   "count": 8,
+   "reason": "window controls / one responsive main nav / top icon buttons, no ui Button variant"
   },
   "components/ui/button.tsx": {
    "count": 1,
@@ -126,6 +122,10 @@
   "components/ui/list-row.tsx": {
    "count": 2,
    "reason": "the shared ListRowButton primitive itself (+1 in its doc comment)"
+  },
+  "components/jump-button.tsx": {
+   "count": 1,
+   "reason": "accent-tint jump pill, no ui Button variant carries the tint token form"
   }
  },
  "spacingExempt": [

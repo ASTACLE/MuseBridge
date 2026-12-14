@@ -92,6 +92,13 @@ func (s *Server) localOnboardTokenHandler(w http.ResponseWriter, r *http.Request
 	if name == "" {
 		name = "Muse"
 	}
+	if s.gatewayURL() == "" {
+		// The copied text embeds the gateway address; minting a
+		// token for a text pointing nowhere strands the new Muse
+		// and leaves an orphan credential. Refuse up front.
+		writeAPIError(w, http.StatusConflict, "还没配置 EasyTier 监听地址：先设 MUSEBRIDGE_EXTRA_ADDR 或 config.json 的 extra_addr，再生成接入文本")
+		return
+	}
 	// EasyTier (Link) is the only channel.
 	var roots []string
 	if dir, ok := s.roots.Dir("muse"); ok {

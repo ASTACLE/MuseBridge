@@ -3,6 +3,7 @@ package gateway
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,13 +12,31 @@ import (
 )
 
 func TestResolveTokenRootsRelative(t *testing.T) {
-	s := &Server{roots: files.DefaultRoots()}
+	// Inject the workspace explicitly. This used to ride on
+	// files.DefaultRoots() returning one operator's hardcoded
+	// drive layout; the root is configuration now (env/config.json,
+	// empty = unconfigured and refused, never guessed), so a test
+	// that wants a workspace must say which one — ambient env on
+	// the test machine must not decide the outcome.
+	workspace := filepath.Join(t.TempDir(), "Workspace", "Muse")
+	s := &Server{roots: files.NewRoots(workspace)}
 	got := s.resolveTokenRoots([]string{"MuseBridge-v03"})
-	if len(got) != 1 || !strings.HasSuffix(got[0], "MuseBridge-v03") || !strings.Contains(got[0], "Workspace") {
-		t.Fatalf("relative root not joined to workspace: %v", got)
+	if want := filepath.Join(workspace, "MuseBridge-v03"); len(got) != 1 || got[0] != want {
+		t.Fatalf("relative root not joined to workspace: %v want [%s]", got, want)
 	}
-	if got := s.resolveTokenRoots(nil); len(got) != 1 || !strings.HasSuffix(got[0], "Muse") {
+	if got := s.resolveTokenRoots(nil); len(got) != 1 || got[0] != workspace {
 		t.Fatalf("empty roots should mean whole workspace: %v", got)
+	}
+	// Unconfigured workspace: nothing is guessed. Relative input
+	// stays relative and empty stays empty, so ValidateCreate /
+	// validateTokenRoots refuse it instead of minting a token
+	// against an invented directory.
+	bare := &Server{roots: files.NewRoots("")}
+	if got := bare.resolveTokenRoots([]string{"MuseBridge-v03"}); len(got) != 1 || got[0] != "MuseBridge-v03" {
+		t.Fatalf("unconfigured workspace must not invent a root: %v", got)
+	}
+	if got := bare.resolveTokenRoots(nil); len(got) != 0 {
+		t.Fatalf("unconfigured workspace + empty roots must stay empty: %v", got)
 	}
 }
 
@@ -160,11 +179,12 @@ func TestGatewayURLPrefersEasyTier(t *testing.T) {
 	if got := s.gatewayURL(); got != "http://10.0.0.1:18080" {
 		t.Fatalf("gatewayURL with EasyTier listener = %q", got)
 	}
-	// No listener configured: the sentence still gets the default
-	// Link address, never an empty or tailnet address.
+	// No listener configured: honest empty, never a guessed
+	// address from one operator's subnet layout (callers surface
+	// "not configured" instead of knocking on a dead door).
 	s.cfg.ExtraAddr = ""
-	if got := s.gatewayURL(); got != "http://10.0.0.1:18080" {
-		t.Fatalf("gatewayURL fallback broken: %q", got)
+	if got := s.gatewayURL(); got != "" {
+		t.Fatalf("gatewayURL unconfigured = %q, want empty", got)
 	}
 }
 

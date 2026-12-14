@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { getJson, postJson } from "@/lib/api";
+import { getJson, postJson, type OkResponse } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, StaleBanner } from "@/components/async-state";
 import { toast } from "@/lib/toast";
@@ -125,7 +125,7 @@ export function ApprovalsPanel({
 
   const decide = async (a: Approval, approve: boolean, grantScope = "") => {
     try {
-      await postJson(`/local/v1/approvals/${a.id}/${approve ? "approve" : "reject"}`, {
+      await postJson<OkResponse>(`/local/v1/approvals/${a.id}/${approve ? "approve" : "reject"}`, {
         reason: reasons[a.id] ?? "",
         grant_scope: grantScope,
         grant_ttl_min: 120,

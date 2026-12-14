@@ -11,7 +11,7 @@ import (
 
 // Tool names the gateway uses (design doc section 2.1). All of them
 // are the files_* tools of the secure-filesystem backend inside 1MCP,
-// scoped to the allowed directory (D:\Workspace\Muse) by 1MCP itself.
+// scoped to the allowed directory by 1MCP itself.
 // The dc_* tools (Desktop Commander backend) are NOT usable from a
 // session started on this PC: they fail with -32000
 // interaction_capacity_exceeded, over loopback (and, historically,

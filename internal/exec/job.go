@@ -80,43 +80,61 @@ func (s *JobStore) Notify() {
 	}
 }
 
-// Add records a new job and returns it with its id assigned.
+// cloneJob deep-copies a job (Args/NetAllow slices included).
+// The store never hands out its own pointers and never keeps a
+// caller's: handlers marshal jobs outside the store lock while
+// other goroutines submit/cancel, so a shared *Job (or shared
+// slice backing) is a data race waiting for -race to find it.
+func cloneJob(j *Job) *Job {
+	if j == nil {
+		return nil
+	}
+	out := *j
+	out.Args = append([]string(nil), j.Args...)
+	out.NetAllow = append([]string(nil), j.NetAllow...)
+	return &out
+}
+
+// Add records a new job and returns a copy with its id assigned.
+// The store keeps its own clone; the caller's struct is not
+// retained or mutated.
 func (s *JobStore) Add(j *Job) (*Job, error) {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return nil, fmt.Errorf("random job id: %w", err)
 	}
-	j.ID = "job_" + hex.EncodeToString(b[:])
-	j.CreatedAt = time.Now().UTC()
-	if j.TimeoutSec <= 0 {
-		j.TimeoutSec = 60
+	stored := cloneJob(j)
+	stored.ID = "job_" + hex.EncodeToString(b[:])
+	stored.CreatedAt = time.Now().UTC()
+	if stored.TimeoutSec <= 0 {
+		stored.TimeoutSec = 60
 	}
 	s.mu.Lock()
-	s.jobs[j.ID] = j
-	s.order = append(s.order, j.ID)
+	s.jobs[stored.ID] = stored
+	s.order = append(s.order, stored.ID)
 	if len(s.order) > 200 {
 		delete(s.jobs, s.order[0])
 		s.order = s.order[1:]
 	}
 	s.version++
 	s.mu.Unlock()
-	return j, nil
+	return cloneJob(stored), nil
 }
 
-// Snapshot returns one job by id, or nil.
+// Snapshot returns a deep copy of one job by id, or nil.
 func (s *JobStore) Snapshot(id string) *Job {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.jobs[id]
+	return cloneJob(s.jobs[id])
 }
 
-// Recent returns the newest n jobs, newest first.
+// Recent returns deep copies of the newest n jobs, newest first.
 func (s *JobStore) Recent(n int) []*Job {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []*Job{}
 	for i := len(s.order) - 1; i >= 0 && len(out) < n; i-- {
-		out = append(out, s.jobs[s.order[i]])
+		out = append(out, cloneJob(s.jobs[s.order[i]]))
 	}
 	return out
 }
@@ -146,13 +164,19 @@ type Result struct {
 	FinishedAt        time.Time      `json:"finished_at,omitempty"`
 	cancelling        bool
 	timingOut         bool
+	// finishing claims the single terminal transition in
+	// Runner.finish; guarded by Runner.mu like every other
+	// Result field.
+	finishing bool
 	sandboxStatusFile string
 	stdout            *lockedBuffer
 	stderr            *lockedBuffer
 }
 
-// Snapshot returns a copy with only the public fields, safe to
-// hand to a handler.
+// Snapshot returns a deep copy with only the public fields,
+// safe to hand to a handler. Caller must hold Runner.mu (or own
+// the Result outright): every Result field is guarded by that
+// mutex, and copying outside it races finish/Cancel.
 func (r *Result) Snapshot() *Result {
 	if r == nil {
 		return nil
@@ -160,11 +184,19 @@ func (r *Result) Snapshot() *Result {
 	out := *r
 	out.cancelling = false
 	out.timingOut = false
+	out.finishing = false
+	out.sandboxStatusFile = ""
 	out.stdout = nil // live buffers stay with the runner, not snapshots
 	out.stderr = nil
 	if r.ExitCode != nil {
 		code := *r.ExitCode
 		out.ExitCode = &code
+	}
+	if r.Sandbox != nil {
+		sb := *r.Sandbox
+		sb.Enforced = append([]string(nil), r.Sandbox.Enforced...)
+		sb.NotEnforced = append([]string(nil), r.Sandbox.NotEnforced...)
+		out.Sandbox = &sb
 	}
 	return &out
 }

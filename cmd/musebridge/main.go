@@ -43,8 +43,48 @@ func main() {
 		log.Fatalf("musebridge: system WebView (WebView2 Runtime) is not available, cannot open the window")
 	}
 
-	roots := files.DefaultRoots()
 	tokens := token.NewStore(filepath.Join(cfg.DataDir, "tokens.json"))
+	// Authorized workspace root is configuration, not a compiled-in
+	// path from one machine. Existing deployments predate the
+	// setting: migrate the exact directory their tokens already
+	// authorize into config.json once, so upgrading never drops
+	// the root out from under a working install. Disagreement
+	// between tokens migrates nothing (no widened guess) and the
+	// operator sets MUSEBRIDGE_WORKSPACE_ROOT / workspace_root.
+	if cfg.WorkspaceRoot == "" {
+		pubs, err := tokens.List()
+		if err != nil {
+			log.Printf("musebridge: workspace root migration skipped: listing tokens failed: %v (set MUSEBRIDGE_WORKSPACE_ROOT or workspace_root in config.json)", err)
+		} else {
+			// Active tokens only: a disabled token's roots are
+			// not live authorization and must not steer or veto.
+			var tokenRoots [][]string
+			active := 0
+			for _, pub := range pubs {
+				if pub.Status != token.StatusActive {
+					continue
+				}
+				active++
+				tokenRoots = append(tokenRoots, pub.Roots)
+			}
+			migrated, why := config.CommonWorkspaceRoot(tokenRoots)
+			switch {
+			case migrated == "":
+				log.Printf("musebridge: workspace root migration skipped: %s (%d active token(s) checked); set MUSEBRIDGE_WORKSPACE_ROOT or workspace_root in config.json", why, active)
+			default:
+				cfg.WorkspaceRoot = migrated
+				if err := config.SaveWorkspaceRoot(cfg.DataDir, migrated); err != nil {
+					log.Printf("musebridge: workspace root migration save failed (root %q applies this run only): %v", migrated, err)
+				} else {
+					log.Printf("musebridge: workspace root migrated from %d active token(s) into config.json", active)
+				}
+			}
+		}
+	}
+	if cfg.WorkspaceRoot == "" {
+		log.Printf("musebridge: no workspace root configured (set MUSEBRIDGE_WORKSPACE_ROOT or workspace_root in config.json); file routes will refuse the root until then")
+	}
+	roots := files.NewRoots(cfg.WorkspaceRoot)
 	aud, err := audit.New(cfg.DataDir)
 	if err != nil {
 		log.Fatalf("musebridge: open audit log: %v", err)

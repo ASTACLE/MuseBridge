@@ -30,7 +30,12 @@
     "vite": "^7.0.0",
     "vitest": "^5.1.2"
   },
+  "engines": {
+    "node": "26.13.1",
+    "pnpm": "12.25.1"
+  },
   "name": "musebridge-web",
+  "packageManager": "pnpm@12.25.1",
   "private": true,
   "scripts": {
     "build": "node scripts/check-design.mjs && tsc -b && vite build",
@@ -43,5 +48,5 @@
     "geometry": "node scripts/geometry.mjs"
   },
   "type": "module",
-  "version": "0.7.10"
+  "version": "0.8.0"
 }
