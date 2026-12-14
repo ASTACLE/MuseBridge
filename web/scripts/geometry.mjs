@@ -70,7 +70,7 @@ const mocks = {
     events: [
       { id: 0, at: iso(5), token_id: "tok-demo", tool: "report", target: "正在落地改动：改任务页布局", detail: "让反馈流一眼看清在做什么、为什么做", duration_ms: 0, status: "ok", task_id: "t-demo" },
       { id: 1, at: iso(3), token_id: "tok-demo", tool: "read", target: "DESIGN.md", duration_ms: 40, status: "ok", task_id: "t-demo", category: "read" },
-      { id: 2, at: iso(2), token_id: "tok-demo", tool: "write", target: "web/src/index.css", duration_ms: 80, status: "ok", task_id: "t-demo", category: "write", lines_added: 3, lines_removed: 1 },
+      { id: 2, at: iso(2), token_id: "tok-demo", tool: "write", target: "MuseBridge-v03/internal/gateway/activity_handlers.go", duration_ms: 2000, status: "ok", task_id: "t-demo", category: "write", lines_added: 272, lines_removed: 71, bytes: 18944 },
       { id: 3, at: iso(1), token_id: "tok-demo", tool: "exec", target: "npm run build", duration_ms: 900, status: "ok", task_id: "t-demo", category: "command" },
       { id: 4, at: iso(1), token_id: "tok-demo", tool: "action", target: "截图验收宽窄两版", duration_ms: 0, status: "ok", task_id: "t-demo", category: "action" },
       { id: 5, at: iso(1), token_id: "tok-demo", tool: "list", target: ".", detail: "task_id missing", duration_ms: 0, status: "blocked", task_id: "t-demo", category: "blocked", reason_code: "no_task", next_step: "先报计划领任务编号，再带编号重试" },
@@ -460,7 +460,7 @@ const navState = await evalJson(`(() => {
     more: (balls.find((b) => b.textContent.trim().startsWith("+")) || {}).textContent?.trim() || "",
     ballTitles: balls.map((b) => b.title),
     current: nav.querySelector('[aria-current="true"]')?.textContent.trim() || "",
-    streamHasToolDetail: document.body.textContent.includes("验证通过 · 103 个测试 · 已部署 · 改动 2 个文件") && !document.body.textContent.includes("abc123def456") && (document.body.textContent.match(/我已经把反馈流质感整改做完/g)||[]).length===0 && document.body.textContent.includes("已运行 1 条命令") && document.body.textContent.includes("已改 1 个文件") && document.body.textContent.includes("已探索 1 个文件") && !document.body.textContent.includes("npm run build") && document.body.textContent.includes("已截图 1 张") && !document.body.textContent.includes("个动作") && document.body.textContent.includes("+3") && (document.body.textContent.match(/已运行 1 条命令/g)||[]).length===1,
+    streamHasToolDetail: document.body.textContent.includes("验证通过 · 103 个测试 · 已部署 · 改动 2 个文件") && !document.body.textContent.includes("abc123def456") && (document.body.textContent.match(/我已经把反馈流质感整改做完/g)||[]).length===0 && document.body.textContent.includes("已运行 1 条命令") && document.body.textContent.includes("已改 1 个文件") && document.body.textContent.includes("已探索 1 个文件") && !document.body.textContent.includes("npm run build") && document.body.textContent.includes("已截图 1 张") && !document.body.textContent.includes("个动作") && document.body.textContent.includes("+272") && (document.body.textContent.match(/已运行 1 条命令/g)||[]).length===1,
     streamHasCodexHeader: document.body.textContent.includes("进行中") && document.body.textContent.includes("已处理"),
     noPurposeLabel: !document.body.textContent.includes("目的："),
     noSearch: !document.body.textContent.includes("搜索或跳转"),
@@ -636,6 +636,46 @@ await new Promise((r) => setTimeout(r, 400));
   const s2 = await page("Page.captureScreenshot", { format: "png" });
   if (process.env.MB_SHOT_DIR) writeFileSync(join(process.env.MB_SHOT_DIR, "tasks-bubble-narrow.png"), Buffer.from(s2.data, "base64"));
   await visualCheck("tasks-bubble-narrow", s2.data);
+}
+// Narrow detail rows (2026-12-15): expanded tool details must
+// never squeeze the path label into one-char-per-line vertical
+// text. At 320/360/390 the stats group wraps to a second
+// right-aligned line, the rate hides, label stays >=120px and
+// nothing overflows the bubble. 320 expanded shot is a baseline.
+for (const w of [320, 360, 390]) {
+  await page("Emulation.setDeviceMetricsOverride", { width: w, height: 844, deviceScaleFactor: 1, mobile: true });
+  await page("Page.navigate", { url: `${origin}/?v=detail-${w}#tasks` });
+  await new Promise((r) => setTimeout(r, 1200));
+  await evalJson(`(() => { const b=[...document.querySelectorAll("[data-mb-bubble-tools] > button")].find((x)=>x.textContent.includes("已改")); b?.click(); return !!b; })()`);
+  await new Promise((r) => setTimeout(r, 500));
+  const d = await evalJson(`(() => {
+    const rows=[...document.querySelectorAll("[data-mb-detail-row]")];
+    const row=rows.find((r)=>r.textContent.includes("activity_handlers.go"));
+    if(!row) return { rows: rows.length };
+    const label=row.querySelector("[data-mb-detail-label]"), stats=row.querySelector("[data-mb-detail-stats]");
+    const bubble=row.closest("[data-mb-assistant-bubble]");
+    const lr=label.getBoundingClientRect(), sr=stats.getBoundingClientRect(), br=bubble.getBoundingClientRect();
+    const dot=row.firstElementChild.getBoundingClientRect(), rr=row.getBoundingClientRect();
+    row.scrollIntoView({block:"center"});
+    return { rows: rows.length, labelW: Math.round(lr.width), labelH: Math.round(lr.height),
+      dotSameLine: Math.abs(dot.top - lr.top) < 20, dotDy: Math.round(dot.top - lr.top), labelInRow: lr.right <= rr.right + 1 && lr.left >= rr.left - 1,
+      rateExists: !!stats.querySelector("[data-mb-detail-rate]"),
+      statsBelow: sr.top >= lr.top + 4, statsRight: Math.round(br.right - sr.right),
+      overflow: sr.right > br.right + 1 || lr.right > br.right + 1,
+      rateVisible: (()=>{ const s=stats.querySelector("[data-mb-detail-rate]"); return !!s && getComputedStyle(s).display!=="none" && s.getBoundingClientRect().width>0; })(),
+      hasSize: stats.textContent.includes("KB") };
+  })()`);
+  await new Promise((r) => setTimeout(r, 300));
+  if (!d || d.labelW < 120 || !d.dotSameLine || !d.labelInRow || !d.statsBelow || d.overflow || !d.rateExists || d.rateVisible || !d.hasSize || d.statsRight < 0 || d.statsRight > 20) {
+    failures++; console.log(`geometry FAIL detail-narrow-${w}: ${JSON.stringify(d)}`);
+  } else console.log(`geometry OK detail-narrow-${w} (label ${d.labelW}x${d.labelH} horizontal, stats wrapped right, rate hidden)`);
+  if (w === 320) {
+    await evalJson(`(() => { document.querySelector("[data-mb-control-pill]")?.remove(); document.querySelector("[data-mb-approval-card]")?.remove(); [...document.querySelectorAll("[data-mb-detail-row]")].find((r)=>r.textContent.includes("activity_handlers.go"))?.scrollIntoView({block:"center"}); })()`);
+    await new Promise((r) => setTimeout(r, 300));
+    const s3 = await page("Page.captureScreenshot", { format: "png" });
+    if (process.env.MB_SHOT_DIR) { mkdirSync(process.env.MB_SHOT_DIR, { recursive: true }); writeFileSync(join(process.env.MB_SHOT_DIR, "tasks-detail-narrow-320.png"), Buffer.from(s3.data, "base64")); }
+    await visualCheck("tasks-detail-narrow-320", s3.data);
+  }
 }
 // Wide screens keep the capsule resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

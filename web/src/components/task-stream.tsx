@@ -377,29 +377,43 @@ export function AssistantBubble({ children, wide = false }: { children: ReactNod
   );
 }
 
+/* Path labels break after "/" first (wbr), only falling back to
+ * anywhere-wrap for a single over-long segment — never one
+ * character per line. */
+function BreakablePath({ text }: { text: string }) {
+  const parts = text.split("/");
+  return <>{parts.map((p, i) => <span key={i}>{p}{i < parts.length - 1 ? <>/<wbr /></> : null}</span>)}</>;
+}
+
 function EventDetail({ e }: { e: ActivityEvent }) {
   return (
     <div className="py-1">
-      <div className="flex items-start gap-2 text-sm">
+      {/* Narrow bubbles: stats are unshrinkable, so the row wraps
+          and the whole stats group drops to a second right-aligned
+          line instead of squeezing the label into vertical text
+          (same fix the group summary line already had). */}
+      <div data-mb-detail-row="" className="flex flex-wrap items-start gap-x-2 gap-y-1 text-sm">
         <span
           className={cn(
             "mt-2 size-1.5 shrink-0 rounded-full",
             e.status === "ok" ? "bg-ok" : e.status === "running" ? "bg-primary animate-pulse" : "bg-bad",
           )}
         />
-        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] text-muted-foreground" title={e.detail || e.target}>
-          <span className="font-medium text-foreground/80">{eventLabel(e)}</span>
-          {e.detail && e.detail !== e.target ? <span>{` · ${e.detail}`}</span> : null}
+        <span data-mb-detail-label="" className="min-w-32 flex-1 text-xs [overflow-wrap:anywhere] text-muted-foreground" title={e.detail || e.target}>
+          <span className="font-medium text-foreground/80"><BreakablePath text={eventLabel(e)} /></span>
+          {e.detail && e.detail !== e.target ? <span>{` · `}<BreakablePath text={e.detail} /></span> : null}
         </span>
-        {(e.lines_added || e.lines_removed) ? (
-          <span className="shrink-0 text-xs tabular-nums">
-            <span className="text-ok-foreground">+{e.lines_added ?? 0}</span>{" "}
-            <span className="text-bad-foreground">-{e.lines_removed ?? 0}</span>
-          </span>
-        ) : null}
-        {e.bytes !== undefined && e.bytes > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{formatBytes(e.bytes)}{e.duration_ms > 0 ? ` · ${formatBytes(e.bytes / (e.duration_ms / 1000))}/s` : ""}</span>}
-        {e.duration_ms > 0 && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{durationWord(e.duration_ms)}</span>}
-        <span className="shrink-0 text-xs text-muted-foreground">{timeAgo(e.at)}</span>
+        <span data-mb-detail-stats="" className="ml-auto flex max-w-full flex-wrap justify-end gap-x-2 gap-y-1">
+          {(e.lines_added || e.lines_removed) ? (
+            <span className="text-xs whitespace-nowrap tabular-nums">
+              <span className="text-ok-foreground">+{e.lines_added ?? 0}</span>{" "}
+              <span className="text-bad-foreground">-{e.lines_removed ?? 0}</span>
+            </span>
+          ) : null}
+          {e.bytes !== undefined && e.bytes > 0 && <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground">{formatBytes(e.bytes)}{e.duration_ms > 0 ? <span data-mb-detail-rate="" className="hidden sm:inline">{` · ${formatBytes(e.bytes / (e.duration_ms / 1000))}/s`}</span> : null}</span>}
+          {e.duration_ms > 0 && <span className="text-xs whitespace-nowrap tabular-nums text-muted-foreground">{durationWord(e.duration_ms)}</span>}
+          <span className="text-xs whitespace-nowrap text-muted-foreground">{timeAgo(e.at)}</span>
+        </span>
       </div>
       {e.output && (
         <pre className="mt-1 ml-4 max-h-48 overflow-auto rounded-lg bg-muted/60 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap">
