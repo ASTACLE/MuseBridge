@@ -35,6 +35,10 @@ const (
 type PlanStep struct {
 	Title  string `json:"title"`
 	Status string `json:"status"` // pending | in_progress | done
+	// Scope: optional path prefixes this step declared it will
+	// touch. Tool targets outside it are annotated as deviation
+	// (item 1), never silently ignored.
+	Scope []string `json:"scope,omitempty"`
 }
 
 // CheckpointInfo describes the git save-point taken when the task
@@ -111,6 +115,16 @@ type Task struct {
 	HeartbeatPhase  string     `json:"heartbeat_phase,omitempty"`
 	HeartbeatDetail string     `json:"heartbeat_detail,omitempty"`
 	HeartbeatFiles  int        `json:"heartbeat_files,omitempty"`
+	// Multi-source liveness (signals.go): compute clock vs
+	// progress clock; stall needs BOTH stale.
+	LastComputeAt     *time.Time `json:"last_compute_at,omitempty"`
+	LastProgressAt    *time.Time `json:"last_progress_at,omitempty"`
+	HeartbeatCPUMs    int64      `json:"heartbeat_cpu_ms,omitempty"`
+	HeartbeatIOBytes  int64      `json:"heartbeat_io_bytes,omitempty"`
+	HeartbeatNetBytes int64      `json:"heartbeat_net_bytes,omitempty"`
+	// Churn since last completed step (high-change-low-progress).
+	ChurnFiles int `json:"churn_files,omitempty"`
+	ChurnLines int `json:"churn_lines,omitempty"`
 }
 
 // CategoryOf classifies a tool call for the grouped activity feed.

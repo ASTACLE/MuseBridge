@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/audit"
+	"github.com/ASTACLE/MuseBridge/internal/policy"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
 
@@ -76,6 +78,11 @@ type meshJob struct {
 	Error     string    `json:"error,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Approval binding (item 6): hash of the payload the user saw;
+	// re-verified at claim so a mutated job cannot ride an approval.
+	PayloadHash  string     `json:"payload_hash,omitempty"`
+	RejectReason string     `json:"reject_reason,omitempty"`
+	ApprovalExp  *time.Time `json:"approval_expires_at,omitempty"`
 }
 
 type meshStore struct {
@@ -183,8 +190,11 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	job.FromID, job.FromName = fromID, fromName
 	job.ToID, job.ToName = to.ID, to.Name
 	job.CreatedAt, job.UpdatedAt = time.Now(), time.Now()
+	job.PayloadHash = meshPayloadHash(job)
 	if job.Kind == meshKindExec && !to.Mesh.Whitelisted(job.Command) {
 		job.Status = meshPendingApproval
+		exp := time.Now().Add(30 * time.Minute)
+		job.ApprovalExp = &exp
 	} else {
 		job.Status = meshPending
 	}
@@ -225,6 +235,15 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	s.auditLog(fromID, op, fmt.Sprintf("%s %s -> %s %s %s", job.ID, fromName, to.Name, job.Kind, meshJobSubject(job)), job.Status)
 	cp := *job
 	return &cp, http.StatusOK, ""
+}
+
+// meshPayloadHash binds approval to the exact job payload.
+func meshPayloadHash(j *meshJob) string {
+	return policy.PayloadHash(policy.Request{
+		Tool: j.Kind, Command: j.Command, Target: j.Path,
+		TokenID: j.FromID, NodeID: j.ToID, CrossNode: true,
+		Args: []string{j.Title, j.Body, j.FileName, j.SHA256},
+	})
 }
 
 func meshJobSubject(j *meshJob) string {
@@ -883,6 +902,11 @@ func (s *Server) meshClaimHandler(w http.ResponseWriter, r *http.Request, tok *t
 		if j.Status != meshPending {
 			continue
 		}
+		if j.PayloadHash != "" && j.PayloadHash != meshPayloadHash(j) {
+			apply(j, meshRejected, "payload changed since approval (hash mismatch)")
+			rejected = append(rejected, *j)
+			continue
+		}
 		if !allowed[j.ID] {
 			apply(j, meshRejected, "permission switched off or account disabled before claim")
 			rejected = append(rejected, *j)
@@ -1072,6 +1096,12 @@ func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
 			writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
+		var decideReq struct {
+			Reason string `json:"reason"`
+		}
+		if r.ContentLength > 0 {
+			_ = json.NewDecoder(r.Body).Decode(&decideReq)
+		}
 		store := s.ensureMesh()
 		store.mu.Lock()
 		j, ok := store.jobs[r.PathValue("id")]
@@ -1083,6 +1113,15 @@ func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
 		if j.Status != meshPendingApproval {
 			store.mu.Unlock()
 			writeAPIError(w, http.StatusConflict, "job is not waiting for approval")
+			return
+		}
+		if j.ApprovalExp != nil && time.Now().After(*j.ApprovalExp) {
+			j.Status = meshRejected
+			j.Error = "approval expired before decision"
+			j.UpdatedAt = time.Now()
+			_ = store.persistLocked()
+			store.mu.Unlock()
+			writeAPIError(w, http.StatusGone, "approval expired; submit again")
 			return
 		}
 		// Every decision persists before it is reported (same pattern
@@ -1098,8 +1137,14 @@ func (s *Server) localMeshDecideHandler(approve bool) http.HandlerFunc {
 			j.Error = "permission switched off before approval"
 		case approve:
 			j.Status = meshPending
+			exp := time.Now().Add(30 * time.Minute)
+			j.ApprovalExp = &exp
 		default:
 			j.Status = meshRejected
+			j.RejectReason = decideReq.Reason
+			if decideReq.Reason != "" {
+				j.Error = "rejected by user: " + decideReq.Reason
+			}
 		}
 		j.UpdatedAt = time.Now()
 		subject, fromName, toName := meshJobSubject(j), j.FromName, j.ToName

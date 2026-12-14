@@ -49,6 +49,8 @@ type Job struct {
 	Cwd        string    `json:"cwd"`
 	Root       string    `json:"root"`
 	TimeoutSec int       `json:"timeout_sec"`
+	Sandbox    bool      `json:"sandbox,omitempty"`
+	NetAllow   []string  `json:"net_allow,omitempty"`
 	CreatedAt  time.Time `json:"created_at"`
 }
 
@@ -134,17 +136,19 @@ func (s *JobStore) Version() int64 {
 // from the stdout/stderr buffers); once finished it is the full
 // output recorded by finish.
 type Result struct {
-	JobID         string    `json:"job_id"`
-	Status        string    `json:"status"`
-	ExitCode      *int      `json:"exit_code,omitempty"`
-	Output        string    `json:"output"`
-	LauncherError bool      `json:"launcher_error"`
-	StartedAt     time.Time `json:"started_at"`
-	FinishedAt    time.Time `json:"finished_at,omitempty"`
-	cancelling    bool
-	timingOut     bool
-	stdout        *lockedBuffer
-	stderr        *lockedBuffer
+	JobID             string         `json:"job_id"`
+	Status            string         `json:"status"`
+	ExitCode          *int           `json:"exit_code,omitempty"`
+	Output            string         `json:"output"`
+	LauncherError     bool           `json:"launcher_error"`
+	Sandbox           *SandboxStatus `json:"sandbox,omitempty"`
+	StartedAt         time.Time      `json:"started_at"`
+	FinishedAt        time.Time      `json:"finished_at,omitempty"`
+	cancelling        bool
+	timingOut         bool
+	sandboxStatusFile string
+	stdout            *lockedBuffer
+	stderr            *lockedBuffer
 }
 
 // Snapshot returns a copy with only the public fields, safe to

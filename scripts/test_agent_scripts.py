@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Agent-side scripts guard: no machine-specific defaults, and a
-failed sentinel report must keep the baseline for retry.
+"""Agent-side scripts guard: no machine-specific defaults.
+(The standalone sentinel script retired 2026-12-14; the MuseMesh
+node's embedded sentinel is the only sentinel.)
 
 Run: python3 -m unittest scripts.test_agent_scripts (from repo
 root) or python3 scripts/test_agent_scripts.py
@@ -37,63 +38,11 @@ class NoHardcodedDefaults(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertIn("--mb-helper", r.stderr)
 
-    def test_sentinel_requires_mb_url(self):
-        r = self.run_script("mb-sentinel", ["--task", "t-1", "--dry-run"],
-                            env_drop=("MB_URL",))
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("--mb", r.stderr)
-
     def test_scripts_carry_no_author_paths(self):
-        for name in ("stall-watchdog", "mb-sentinel"):
+        for name in ("stall-watchdog",):
             src = open(os.path.join(ROOT, name + ".py")).read()
             self.assertNotIn("/home/", src, name)
             self.assertNotIn("10.0.0.1", src, name)
-
-
-class SentinelBaselineRetry(unittest.TestCase):
-    def test_failed_report_returns_none(self):
-        sentinel = load("mb-sentinel")
-        with tempfile.TemporaryDirectory() as d:
-            f = os.path.join(d, "a.txt")
-            open(f, "w").write("x")
-            with mock.patch.object(
-                    sentinel.urllib.request, "urlopen",
-                    side_effect=OSError("down")):
-                res = sentinel.report("http://mb.invalid", "tok", "t-1",
-                                      [f], d, dry_run=False)
-            self.assertIsNone(res)
-
-    def test_once_keeps_state_on_failure_and_advances_on_success(self):
-        sentinel = load("mb-sentinel")
-        with tempfile.TemporaryDirectory() as d:
-            state = os.path.join(d, "state.json")
-            target = os.path.join(d, "a.txt")
-            open(target, "w").write("x")
-            # Baseline: first --once records state, reports nothing.
-            argv = ["--dir", d, "--mb", "http://mb.invalid",
-                    "--task", "t-1", "--once", "--state", state,
-                    "--dry-run"]
-            self.assertEqual(self._main(sentinel, argv), 0)
-            base = self._load(state)
-            open(target, "w").write("changed longer")
-            os.utime(target, ns=(base[target] + 10**9,) * 2)
-            # Failure: state must stay at the old baseline.
-            with mock.patch.object(sentinel, "report", return_value=None):
-                self.assertEqual(self._main(sentinel, argv), 1)
-            self.assertEqual(self._load(state), base)
-            # Success (dry-run report): baseline advances.
-            self.assertEqual(self._main(sentinel, argv), 0)
-            self.assertNotEqual(self._load(state), base)
-
-    @staticmethod
-    def _load(path):
-        with open(path) as fh:
-            return json.load(fh)
-
-    @staticmethod
-    def _main(sentinel, argv):
-        with mock.patch.object(sys, "argv", ["mb-sentinel.py", *argv]):
-            return sentinel.main()
 
 
 if __name__ == "__main__":

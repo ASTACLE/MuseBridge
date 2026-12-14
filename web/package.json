@@ -43,5 +43,5 @@
     "geometry": "node scripts/geometry.mjs"
   },
   "type": "module",
-  "version": "0.4.96"
+  "version": "0.5.0"
 }

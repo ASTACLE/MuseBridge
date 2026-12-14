@@ -66,6 +66,14 @@ func (s *Server) heartbeatHandler(w http.ResponseWriter, r *http.Request, tok *t
 		Phase  string `json:"phase"`
 		Detail string `json:"detail"`
 		Files  int    `json:"files_changed"`
+		// Multi-source signals from the MuseMesh node sentinel
+		// (item 1). All optional; old nodes send files_changed only.
+		ChangedPaths   []string `json:"changed_paths"`
+		DiffLines      int      `json:"diff_lines"`
+		ChildCPUMs     int64    `json:"child_cpu_ms"`
+		ChildIOBytes   int64    `json:"child_io_bytes"`
+		NetBytes       int64    `json:"net_bytes"`
+		ToolCallsDelta int      `json:"tool_calls_delta"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
@@ -75,7 +83,18 @@ func (s *Server) heartbeatHandler(w http.ResponseWriter, r *http.Request, tok *t
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown task_id " + req.TaskID})
 		return
 	}
-	task, dirs, _ := s.act.Heartbeat(req.TaskID, req.Phase, req.Detail, req.Files)
+	sg := activity.Signals{
+		ChangedPaths: req.ChangedPaths, DiffLines: req.DiffLines,
+		ChildCPUMs: req.ChildCPUMs, ChildIOBytes: req.ChildIOBytes,
+		NetBytes: req.NetBytes, ToolCallsDelta: req.ToolCallsDelta,
+	}
+	if len(sg.ChangedPaths) == 0 && req.Files > 0 && sg.DiffLines == 0 {
+		// Legacy node: file count only. Treat as diff evidence of
+		// that many lines-minimum so old sentinels keep working,
+		// but path-level churn filtering needs changed_paths.
+		sg.LegacyFiles = req.Files
+	}
+	task, dirs, effective, _ := s.act.HeartbeatSignals(req.TaskID, req.Phase, req.Detail, sg)
 	texts := make([]string, 0, len(dirs))
 	for _, d := range dirs {
 		if d.Source != "stall-feedback" {
@@ -84,7 +103,7 @@ func (s *Server) heartbeatHandler(w http.ResponseWriter, r *http.Request, tok *t
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "task_id": task.ID, "pending_directives": texts,
-		"stall_feedback_count": task.StallFeedbackCount, "task_status": task.Status,
+		"stall_feedback_count": task.StallFeedbackCount, "task_status": task.Status, "effective_files": effective,
 	})
 }
 

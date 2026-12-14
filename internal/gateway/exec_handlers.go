@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ASTACLE/MuseBridge/internal/policy"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
 
@@ -28,6 +29,7 @@ type execRequest struct {
 	Reason     string   `json:"reason"`
 	TimeoutSec int      `json:"timeout_sec"`
 	WaitMs     int      `json:"wait_ms"`
+	ApprovalID string   `json:"approval_id"`
 	TaskID     string   `json:"-"`
 }
 
@@ -41,6 +43,13 @@ func (s *Server) execSubmitHandler(w http.ResponseWriter, r *http.Request, tok *
 		return
 	}
 	req.TaskID = taskIDFrom(r)
+	if !s.checkPolicy(w, tok, policy.Request{
+		Tool: "exec", Command: req.Command, Program: req.Program, Args: req.Args,
+		Dir: req.Root + "/" + req.Cwd, TokenID: tok.ID, TaskID: req.TaskID,
+	}, req.ApprovalID) {
+		return
+	}
+	s.act.MarkCompute(req.TaskID)
 	// Git snapshot BEFORE submitting: fast jobs finish inside
 	// submitExec's wait, a later snapshot would already contain
 	// their edits and the per-file lines would never appear.
@@ -100,6 +109,9 @@ func (s *Server) execView(jobID string) map[string]any {
 		}
 		m["output"] = res.Output
 		m["launcher_error"] = res.LauncherError
+		if res.Sandbox != nil {
+			m["sandbox"] = res.Sandbox
+		}
 	}
 	return m
 }

@@ -63,3 +63,25 @@ func TestVerifyDetectsDeletion(t *testing.T) {
 		t.Fatal("verify passed a log with a deleted line")
 	}
 }
+
+func TestStructuredEventRedactsAndChainVerifies(t *testing.T) {
+	dir := t.TempDir()
+	l, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	l.Log("tok1", OpTokenAuth, "POST /api/v1/exec", "ok") // legacy shape
+	l.LogEvent(Event{TokenID: "tok1", Op: OpPolicyDeny, Detail: "pipe to shell", Result: "denied",
+		TaskID: "t-1", Tool: "exec", Params: "curl x token=supersecretvalue", Policy: "deny:deny.pipe-shell", Security: true, DurationMs: 3})
+	if err := Verify(l.Path()); err != nil {
+		t.Fatalf("mixed legacy+structured chain must verify: %v", err)
+	}
+	entries, _ := l.Tail(10)
+	if len(entries) != 2 || entries[1].TaskID != "t-1" || !entries[1].Security {
+		t.Fatalf("structured fields lost: %+v", entries)
+	}
+	if entries[1].Params == "curl x token=supersecretvalue" {
+		t.Fatal("secret not redacted")
+	}
+}

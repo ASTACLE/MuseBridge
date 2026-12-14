@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -121,7 +122,17 @@ func (r *Runner) Start(job *Job) error {
 	if err != nil {
 		return fail(err.Error())
 	}
-	argv := []string{"--root", job.Root, "--cwd", job.Cwd, "--", program}
+	statusFile := ""
+	argv := []string{"--root", job.Root, "--cwd", job.Cwd}
+	if job.Sandbox {
+		if f, ferr := os.CreateTemp("", "mb-sandbox-*.json"); ferr == nil {
+			statusFile = f.Name()
+			_ = f.Close()
+		}
+		argv = append(argv, "--sandbox", "--net-allow", strings.Join(job.NetAllow, ","), "--sandbox-status", statusFile)
+	}
+	res.sandboxStatusFile = statusFile
+	argv = append(argv, "--", program)
 	argv = append(argv, args...)
 	cmd := exec.Command(r.launcherPath, argv...)
 	procwin.Hide(cmd) // launcher is a console exe; without this every job flashes a black window
@@ -257,6 +268,14 @@ func (r *Runner) wait(job *Job, res *Result, cmd *exec.Cmd, stdout, stderr *lock
 // copy that stays), evicts old terminal results past maxResults,
 // and wakes pollers so a waiting caller sees the job finish.
 func (r *Runner) finish(job *Job, res *Result, status string, code *int, output string, launcherError bool) {
+	if res.sandboxStatusFile != "" {
+		if st, ok := ReadSandboxStatus(res.sandboxStatusFile); ok {
+			stCopy := st
+			res.Sandbox = &stCopy
+		}
+		_ = os.Remove(res.sandboxStatusFile)
+		res.sandboxStatusFile = ""
+	}
 	r.mu.Lock()
 	res.Status = status
 	res.ExitCode = code

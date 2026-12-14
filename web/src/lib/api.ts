@@ -214,6 +214,8 @@ export interface ActivityEvent {
   reason_code?: string;
   source?: string;
   next_step?: string;
+  security?: boolean;
+  policy?: string;
 }
 
 export interface ActivitySnapshot {
@@ -224,6 +226,7 @@ export interface ActivitySnapshot {
   version: number;
   bytes_last_min: number;
   tasks: TaskInfo[];
+  security_events?: ActivityEvent[];
 }
 
 export interface TaskChange {

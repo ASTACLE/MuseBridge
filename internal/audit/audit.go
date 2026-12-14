@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -41,17 +42,50 @@ const (
 	OpMeshApprove   = "mesh_approve"
 	OpMeshPerms     = "mesh_perms"
 	OpMeshRevoke    = "mesh_revoke"
+	OpPolicyAllow   = "policy_allow"
+	OpPolicyAsk     = "policy_ask"
+	OpPolicyDeny    = "policy_deny"
+	OpApproval      = "approval"
+	OpSecurity      = "security_event"
 )
 
-// Entry is one audit line.
+// Entry is one audit line. The structured fields (item 5) are
+// omitempty so legacy lines stay byte-identical and Verify can
+// tell which hash formula a line used.
 type Entry struct {
 	Time    string `json:"time"`
 	TokenID string `json:"token_id"`
 	Op      string `json:"op"`
 	Detail  string `json:"detail"`
 	Result  string `json:"result"`
-	Prev    string `json:"prev"`
-	Hash    string `json:"hash"`
+	// Structured event fields: task/node/tool, redacted params,
+	// policy verdict, duration. Security marks pinned anchors.
+	TaskID     string `json:"task_id,omitempty"`
+	NodeID     string `json:"node_id,omitempty"`
+	Tool       string `json:"tool,omitempty"`
+	Params     string `json:"params,omitempty"`
+	Policy     string `json:"policy,omitempty"`
+	DurationMs int64  `json:"duration_ms,omitempty"`
+	Security   bool   `json:"security,omitempty"`
+	Prev       string `json:"prev"`
+	Hash       string `json:"hash"`
+}
+
+// Event is the structured input for LogEvent.
+type Event struct {
+	TokenID, Op, Detail, Result string
+	TaskID, NodeID, Tool        string
+	Params, Policy              string
+	DurationMs                  int64
+	Security                    bool
+}
+
+var secretPattern = regexp.MustCompile(`(?i)(token|password|passwd|secret|api[_-]?key|authorization|bearer)\s*[:=]?\s*\S+`)
+
+// RedactParams strips credential-looking values from audit params.
+// The audit log must never become a secret store.
+func RedactParams(s string) string {
+	return secretPattern.ReplaceAllString(s, "$1=<redacted>")
 }
 
 // Logger appends entries to one file. The file is opened with
@@ -179,8 +213,38 @@ func (l *Logger) Log(tokenID, op, detail, result string) {
 }
 
 func hashEntry(e Entry) string {
-	sum := sha256.Sum256([]byte(e.Prev + "|" + e.Time + "|" + e.TokenID + "|" + e.Op + "|" + e.Detail + "|" + e.Result))
+	base := e.Prev + "|" + e.Time + "|" + e.TokenID + "|" + e.Op + "|" + e.Detail + "|" + e.Result
+	if e.TaskID == "" && e.NodeID == "" && e.Tool == "" && e.Params == "" && e.Policy == "" && e.DurationMs == 0 && !e.Security {
+		// Legacy line: original formula, so old chains verify.
+		sum := sha256.Sum256([]byte(base))
+		return hex.EncodeToString(sum[:])
+	}
+	sum := sha256.Sum256([]byte(base + "|" + e.TaskID + "|" + e.NodeID + "|" + e.Tool + "|" + e.Params + "|" + e.Policy + "|" + fmt.Sprint(e.DurationMs) + "|" + fmt.Sprint(e.Security)))
 	return hex.EncodeToString(sum[:])
+}
+
+// LogEvent appends one structured entry (params redacted here so
+// no caller can accidentally log a credential).
+func (l *Logger) LogEvent(ev Event) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e := Entry{
+		Time: time.Now().UTC().Format(time.RFC3339), TokenID: ev.TokenID,
+		Op: ev.Op, Detail: ev.Detail, Result: ev.Result, TaskID: ev.TaskID,
+		NodeID: ev.NodeID, Tool: ev.Tool, Params: RedactParams(ev.Params),
+		Policy: ev.Policy, DurationMs: ev.DurationMs, Security: ev.Security,
+		Prev: l.prev,
+	}
+	e.Hash = hashEntry(e)
+	data, err := json.Marshal(e)
+	if err != nil {
+		return
+	}
+	data = append(data, '\n')
+	if _, err := l.f.Write(data); err != nil {
+		return
+	}
+	l.prev = e.Hash
 }
 
 // Verify replays the file and checks the hash chain: every line's

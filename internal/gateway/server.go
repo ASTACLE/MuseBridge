@@ -25,6 +25,7 @@ import (
 	"github.com/ASTACLE/MuseBridge/internal/mcp"
 	"github.com/ASTACLE/MuseBridge/internal/onboard"
 	"github.com/ASTACLE/MuseBridge/internal/plugins"
+	"github.com/ASTACLE/MuseBridge/internal/policy"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 	"sync"
 )
@@ -57,6 +58,7 @@ type Server struct {
 	extraLn   net.Listener
 	extraOff  bool
 	session   string
+	policy    *policy.Manager
 	// OpenMainWindow is set by main: the floating window's expand
 	// button asks the shell to show the main window.
 	OpenMainWindow func()
@@ -68,7 +70,7 @@ type Server struct {
 // The MCP client connects lazily on first use, so the backend starts
 // even when 1MCP is briefly down; file calls then answer 502.
 func NewServer(cfg config.Config, mcpClient *mcp.Client, roots *files.Roots, guard *files.Guard, tokens *token.Store, act *activity.Store, jobs *exec.JobStore, aud *audit.Logger, runner *exec.Runner) *Server {
-	s := &Server{cfg: cfg, mcp: mcpClient, roots: roots, guard: guard, tokens: tokens, act: act, jobs: jobs, audit: aud, runner: runner, plugins: plugins.NewStore(cfg.DataDir), elev: elevated.NewStoreAt(cfg.DataDir), pair: newPairStore(), nodes: newNodeStore(), cps: map[string]checkpoint.Info{}, ready: make(chan struct{}), session: loadSessionToken(cfg.DataDir)}
+	s := &Server{cfg: cfg, mcp: mcpClient, roots: roots, guard: guard, tokens: tokens, act: act, jobs: jobs, audit: aud, runner: runner, plugins: plugins.NewStore(cfg.DataDir), elev: elevated.NewStoreAt(cfg.DataDir), policy: policy.NewManager(), pair: newPairStore(), nodes: newNodeStore(), cps: map[string]checkpoint.Info{}, ready: make(chan struct{}), session: loadSessionToken(cfg.DataDir)}
 	s.installMarketGate()
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)

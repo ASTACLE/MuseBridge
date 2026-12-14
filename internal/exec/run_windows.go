@@ -18,12 +18,14 @@ import (
 // needs — a Job Object, CreateProcess — are not in the standard
 // syscall package.
 //
-// The sandbox was cut on 2026-12-08: there is no restricted token
-// and no Low integrity level any more. The child runs as the
-// gateway's own user; approval belongs to the Muse app. What stayed is the
-// Job Object with KILL_ON_JOB_CLOSE plus memory and process-count
-// caps: killing the launcher kills the whole tree, and a runaway
-// job cannot eat the machine.
+// Sandbox (re-enabled 2026-12-14, reversing the 2026-12-08 cut):
+// when enabled the child runs under a restricted token
+// (DISABLE_MAX_PRIVILEGE) inside a Job Object with KILL_ON_JOB_CLOSE,
+// memory/process caps and UI limits. Write confinement and egress
+// allowlisting are NOT system-enforced (see sandbox.go) and the
+// per-job status file says so plainly. If the restricted token
+// cannot be created/used, the job still runs job-only and the
+// status file records the degradation — never a fake "sandboxed".
 //
 // Order of operations: validate, create the Job Object, create
 // stdout/stderr pipes, start the child suspended, assign it to the
@@ -52,6 +54,21 @@ const (
 	infinite = 0xFFFFFFFF
 
 	jobObjectExtendedLimitInformation = 9
+	jobObjectBasicUIRestrictions      = 4
+	uiLimitHandles                    = 0x00000001
+	uiLimitReadClipboard              = 0x00000002
+	uiLimitWriteClipboard             = 0x00000004
+	uiLimitSystemParameters           = 0x00000008
+	uiLimitDisplaySettings            = 0x00000010
+	uiLimitGlobalAtoms                = 0x00000020
+	uiLimitDesktop                    = 0x00000040
+	uiLimitExitWindows                = 0x00000080
+	disableMaxPrivilege               = 0x00000001
+	tokenAssignPrimary                = 0x0001
+	tokenDuplicate                    = 0x0002
+	tokenQuery                        = 0x0008
+	securityImpersonation             = 2
+	tokenPrimary                      = 1
 
 	jobObjectLimitKillOnJobClose = 0x00002000
 	jobObjectLimitProcessMemory  = 0x00000100
@@ -76,6 +93,12 @@ var (
 	procCreatePipe               = kernel32.NewProc("CreatePipe")
 	procSetHandleInformation     = kernel32.NewProc("SetHandleInformation")
 	procCloseHandle              = kernel32.NewProc("CloseHandle")
+	advapi32                     = syscall.NewLazyDLL("advapi32.dll")
+	procOpenProcessToken         = advapi32.NewProc("OpenProcessToken")
+	procCreateRestrictedToken    = advapi32.NewProc("CreateRestrictedToken")
+	procDuplicateTokenEx         = advapi32.NewProc("DuplicateTokenEx")
+	procCreateProcessAsUserW     = advapi32.NewProc("CreateProcessAsUserW")
+	procGetCurrentProcess        = kernel32.NewProc("GetCurrentProcess")
 )
 
 type securityAttributes struct {
@@ -157,7 +180,36 @@ func closeHandle(h syscall.Handle) {
 // the child's exit code. A failure to start the child (bad
 // arguments, no job object, CreateProcess failing) is an error;
 // the caller turns it into exit 125 plus the marker line.
+// Run is the sandbox-off entry (kept for callers/tests).
 func Run(root, cwd string, program string, args []string, stdout, stderr io.Writer) (int, error) {
+	return RunSandboxed(root, cwd, program, args, stdout, stderr, SandboxOptions{})
+}
+
+// restrictedPrimaryToken builds a primary token with all privileges
+// disabled, derived from our own token.
+func restrictedPrimaryToken() (syscall.Handle, error) {
+	proc, _, _ := procGetCurrentProcess.Call()
+	var tok syscall.Handle
+	r1, _, e := procOpenProcessToken.Call(proc, uintptr(tokenAssignPrimary|tokenDuplicate|tokenQuery), uintptr(unsafe.Pointer(&tok)))
+	if err := callErr("OpenProcessToken", r1, e); err != nil {
+		return 0, err
+	}
+	defer closeHandle(tok)
+	var restricted syscall.Handle
+	r1, _, e = procCreateRestrictedToken.Call(uintptr(tok), uintptr(disableMaxPrivilege), 0, 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(&restricted)))
+	if err := callErr("CreateRestrictedToken", r1, e); err != nil {
+		return 0, err
+	}
+	defer closeHandle(restricted)
+	var primary syscall.Handle
+	r1, _, e = procDuplicateTokenEx.Call(uintptr(restricted), uintptr(tokenAssignPrimary|tokenDuplicate|tokenQuery), 0, uintptr(securityImpersonation), uintptr(tokenPrimary), uintptr(unsafe.Pointer(&primary)))
+	if err := callErr("DuplicateTokenEx", r1, e); err != nil {
+		return 0, err
+	}
+	return primary, nil
+}
+
+func RunSandboxed(root, cwd string, program string, args []string, stdout, stderr io.Writer, opts SandboxOptions) (int, error) {
 	if err := ValidateInvocation(root, cwd, program, args); err != nil {
 		return 0, err
 	}
@@ -183,6 +235,13 @@ func Run(root, cwd string, program string, args []string, stdout, stderr io.Writ
 		uintptr(unsafe.Sizeof(limits)))
 	if err := callErr("SetInformationJobObject", r1, callErrno); err != nil {
 		return 0, err
+	}
+	if opts.Enabled {
+		ui := uint32(uiLimitHandles | uiLimitReadClipboard | uiLimitWriteClipboard |
+			uiLimitSystemParameters | uiLimitDisplaySettings | uiLimitGlobalAtoms |
+			uiLimitDesktop | uiLimitExitWindows)
+		procSetInformationJobObject.Call(job, uintptr(jobObjectBasicUIRestrictions),
+			uintptr(unsafe.Pointer(&ui)), uintptr(unsafe.Sizeof(ui)))
 	}
 
 	// Pipes for the child's stdout/stderr. The write ends are
@@ -234,11 +293,47 @@ func Run(root, cwd string, program string, args []string, stdout, stderr io.Writ
 	// no console at all plus redirected std handles, the child and
 	// its console grandchildren stay invisible.
 	flags := uint32(createSuspended | createUnicodeEnvironment | createNoWindow)
-	r1, _, callErrno = procCreateProcessW.Call(0,
-		uintptr(unsafe.Pointer(cmdLine)),
-		0, 0, 1, uintptr(flags), 0,
-		uintptr(unsafe.Pointer(cwd16)),
-		uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	status := SandboxStatus{Enabled: opts.Enabled, Level: "off"}
+	if opts.Enabled {
+		status.Level = "job-only"
+		status.Enforced = []string{"作业对象：杀进程树、内存/进程数上限、UI 隔离"}
+		status.NotEnforced = sandboxNotEnforced()
+	}
+	var restrictedTok syscall.Handle
+	if opts.Enabled {
+		if tok, terr := restrictedPrimaryToken(); terr == nil {
+			restrictedTok = tok
+			defer closeHandle(restrictedTok)
+		} else {
+			status.Degraded = "受限令牌创建失败，降级为仅作业对象：" + terr.Error()
+		}
+	}
+	if restrictedTok != 0 {
+		r1, _, callErrno = procCreateProcessAsUserW.Call(uintptr(restrictedTok), 0,
+			uintptr(unsafe.Pointer(cmdLine)),
+			0, 0, 1, uintptr(flags), 0,
+			uintptr(unsafe.Pointer(cwd16)),
+			uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+		if r1 != 0 {
+			status.Level = "restricted-token"
+			status.Enforced = append([]string{"受限令牌：全部特权已禁用"}, status.Enforced...)
+		} else {
+			// Degrade honestly: retry as the plain user, record why.
+			status.Degraded = fmt.Sprintf("受限令牌启动被拒（%v），降级为仅作业对象", callErrno)
+			r1, _, callErrno = procCreateProcessW.Call(0,
+				uintptr(unsafe.Pointer(cmdLine)),
+				0, 0, 1, uintptr(flags), 0,
+				uintptr(unsafe.Pointer(cwd16)),
+				uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+		}
+	} else {
+		r1, _, callErrno = procCreateProcessW.Call(0,
+			uintptr(unsafe.Pointer(cmdLine)),
+			0, 0, 1, uintptr(flags), 0,
+			uintptr(unsafe.Pointer(cwd16)),
+			uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)))
+	}
+	writeSandboxStatus(opts.StatusFile, status)
 	// The parent's copies of the write ends close now: EOF on the
 	// read ends arrives when the job's processes are gone.
 	closeHandle(outWrite)

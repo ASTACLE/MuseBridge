@@ -87,6 +87,12 @@ type Event struct {
 	// feedback rendering as the user's own instruction card.
 	Source   string `json:"source,omitempty"`
 	NextStep string `json:"next_step,omitempty"`
+	// Security: approval rejection / 403 / sensitive-path anchor.
+	// Pinned at the top of the stream, never folded (item 5).
+	Security bool `json:"security,omitempty"`
+	// Policy: rule-table verdict that judged this call
+	// (allow|ask|deny + rule id), for audit/stats.
+	Policy string `json:"policy,omitempty"`
 }
 
 // FinishSummary is the structured completion report: conclusion,
@@ -113,6 +119,13 @@ type Settings struct {
 	// waits in an authorized workspace auto-release after a short
 	// visible countdown; sensitive waits still need the user.
 	AutoContinue bool `json:"auto_continue"`
+	// Sandbox (item 4, user re-enabled 2026-12-14): restricted
+	// token + job-object limits for exec children. Default ON;
+	// nil = default. NetAllowlist is recorded and shown; network
+	// enforcement degrades honestly where the platform cannot
+	// enforce it (see exec.SandboxStatus).
+	SandboxEnabled *bool    `json:"sandbox_enabled,omitempty"`
+	NetAllowlist   []string `json:"net_allowlist,omitempty"`
 }
 
 // Events are stored per task (2026-12-13 phase 2): a long task
@@ -185,6 +198,8 @@ func NewStore(dir string) *Store {
 			s.settings.RepoURL = loaded.RepoURL
 			s.settings.OsakaGatewayURL = loaded.OsakaGatewayURL
 			s.settings.AutoContinue = loaded.AutoContinue
+			s.settings.SandboxEnabled = loaded.SandboxEnabled
+			s.settings.NetAllowlist = loaded.NetAllowlist
 		}
 	}
 	return s
@@ -293,7 +308,7 @@ func (s *Store) Settings() Settings {
 	for k, v := range s.settings.Tiers {
 		tiers[k] = v
 	}
-	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, OsakaGatewayURL: s.settings.OsakaGatewayURL, AutoContinue: s.settings.AutoContinue}
+	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, OsakaGatewayURL: s.settings.OsakaGatewayURL, AutoContinue: s.settings.AutoContinue, SandboxEnabled: s.settings.SandboxEnabled, NetAllowlist: append([]string(nil), s.settings.NetAllowlist...)}
 }
 
 // SetRepoURL sets the published repo URL (may be empty) and persists.
@@ -329,6 +344,32 @@ func (s *Store) AutoContinueOn() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.settings.AutoContinue
+}
+
+// SandboxOn: default ON (2026-12-14 user re-enabled sandbox).
+func (s *Store) SandboxOn() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.settings.SandboxEnabled == nil || *s.settings.SandboxEnabled
+}
+
+// SetSandbox toggles the exec sandbox + net allowlist, persisted.
+func (s *Store) SetSandbox(on bool, netAllow []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.SandboxEnabled = &on
+	if netAllow != nil {
+		s.settings.NetAllowlist = netAllow
+	}
+	s.bumpLocked()
+	s.saveLocked()
+}
+
+// NetAllowlist returns the recorded egress allowlist.
+func (s *Store) NetAllowlist() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.settings.NetAllowlist...)
 }
 
 // SetMode changes the strictness mode and persists it.
@@ -437,6 +478,9 @@ type Snapshot struct {
 	Version  int64    `json:"version"`
 	BytesMin int64    `json:"bytes_last_min"`
 	Tasks    []Task   `json:"tasks"`
+	// SecurityEvents: pinned anchors (rejections/403/sensitive
+	// paths), newest first, never folded into the stream.
+	SecurityEvents []Event `json:"security_events,omitempty"`
 }
 
 // Snapshot returns reports (newest first), the last n events
@@ -471,9 +515,15 @@ func (s *Store) Snapshot(n int) Snapshot {
 		}
 	}
 	ttl := int(s.reportTTLLocked().Minutes())
+	var sec []Event
+	for i := len(all) - 1; i >= 0 && len(sec) < 20; i-- {
+		if all[i].Security {
+			sec = append(sec, all[i])
+		}
+	}
 	return Snapshot{
 		Mode: s.settings.Mode, TTLMin: ttl, Reports: reports,
 		Events: events, Version: s.version, BytesMin: bytesMin,
-		Tasks: s.tasksSnapshotLocked(),
+		Tasks: s.tasksSnapshotLocked(), SecurityEvents: sec,
 	}
 }

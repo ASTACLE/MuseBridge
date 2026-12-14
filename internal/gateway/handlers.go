@@ -14,6 +14,7 @@ import (
 	"github.com/ASTACLE/MuseBridge/internal/audit"
 	"github.com/ASTACLE/MuseBridge/internal/files"
 	"github.com/ASTACLE/MuseBridge/internal/mcp"
+	"github.com/ASTACLE/MuseBridge/internal/policy"
 	"github.com/ASTACLE/MuseBridge/internal/token"
 )
 
@@ -125,11 +126,12 @@ func (s *Server) readHandler(w http.ResponseWriter, r *http.Request, tok *token.
 
 // writeRequest is the POST /api/v1/write body.
 type writeRequest struct {
-	Root      string `json:"root"`
-	Path      string `json:"path"`
-	Content   string `json:"content"`
-	IfVersion string `json:"if_version"`
-	Append    bool   `json:"append"`
+	Root       string `json:"root"`
+	Path       string `json:"path"`
+	Content    string `json:"content"`
+	IfVersion  string `json:"if_version"`
+	Append     bool   `json:"append"`
+	ApprovalID string `json:"approval_id"`
 }
 
 func (s *Server) writeHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
@@ -147,6 +149,9 @@ func (s *Server) writeHandler(w http.ResponseWriter, r *http.Request, tok *token
 	}
 	if err := s.guard.CheckWrite(abs); err != nil {
 		writeError(w, err)
+		return
+	}
+	if !s.checkPolicy(w, tok, policy.Request{Tool: "write", Target: abs, Dir: abs, TokenID: tok.ID, TaskID: taskIDFrom(r)}, req.ApprovalID) {
 		return
 	}
 	if owner, ok := s.act.ClaimFile(taskIDFrom(r), abs); !ok {
@@ -189,8 +194,9 @@ func (s *Server) writeHandler(w http.ResponseWriter, r *http.Request, tok *token
 
 // mkdirRequest is the POST /api/v1/mkdir body.
 type mkdirRequest struct {
-	Root string `json:"root"`
-	Path string `json:"path"`
+	Root       string `json:"root"`
+	Path       string `json:"path"`
+	ApprovalID string `json:"approval_id"`
 }
 
 func (s *Server) mkdirHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
@@ -208,6 +214,9 @@ func (s *Server) mkdirHandler(w http.ResponseWriter, r *http.Request, tok *token
 	}
 	if err := s.guard.CheckWrite(abs); err != nil {
 		writeError(w, err)
+		return
+	}
+	if !s.checkPolicy(w, tok, policy.Request{Tool: "mkdir", Target: abs, Dir: abs, TokenID: tok.ID, TaskID: taskIDFrom(r)}, req.ApprovalID) {
 		return
 	}
 	start := time.Now()

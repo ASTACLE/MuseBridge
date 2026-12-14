@@ -289,12 +289,14 @@ func (s *Server) localActivityHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsRequest struct {
-	Mode            string  `json:"mode"`
-	Tool            string  `json:"tool"`
-	Tier            string  `json:"tier"`
-	RepoURL         *string `json:"repo_url"`
-	OsakaGatewayURL *string `json:"osaka_gateway_url"`
-	AutoContinue    *bool   `json:"auto_continue"`
+	Mode            string   `json:"mode"`
+	Tool            string   `json:"tool"`
+	Tier            string   `json:"tier"`
+	RepoURL         *string  `json:"repo_url"`
+	OsakaGatewayURL *string  `json:"osaka_gateway_url"`
+	AutoContinue    *bool    `json:"auto_continue"`
+	SandboxEnabled  *bool    `json:"sandbox_enabled"`
+	NetAllowlist    []string `json:"net_allowlist"`
 }
 
 // settingsResponse is the activity settings plus the Link config
@@ -347,6 +349,13 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.AutoContinue != nil {
 			s.act.SetAutoContinue(*req.AutoContinue)
+		}
+		if req.SandboxEnabled != nil || req.NetAllowlist != nil {
+			on := s.act.SandboxOn()
+			if req.SandboxEnabled != nil {
+				on = *req.SandboxEnabled
+			}
+			s.act.SetSandbox(on, req.NetAllowlist)
 		}
 		if req.Tool != "" && !s.act.SetTier(req.Tool, req.Tier) {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "unknown tool or tier (allow, ask, block)"})

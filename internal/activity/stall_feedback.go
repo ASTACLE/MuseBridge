@@ -83,8 +83,10 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 			}
 			continue
 		}
-		silentFor := now.Sub(t.LastSeenAt())
-		if silentFor <= StallFeedbackAfter {
+		// Dual-clock (item 1): stall only when BOTH compute and
+		// progress clocks are stale. A long local build (compute
+		// fresh, no report) is working, not stalled.
+		if !dualClockStale(t, now, StallFeedbackAfter) {
 			if clearStallFeedbackLocked(t) {
 				changed = true
 			}

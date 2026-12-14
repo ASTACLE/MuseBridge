@@ -16,6 +16,15 @@ type SettingsData = {
   link_secret_set?: boolean;
   link_network_name?: string;
   link_peers?: string[];
+  sandbox_enabled?: boolean;
+  net_allowlist?: string[];
+};
+
+type SecurityStats = {
+  policy: { allowed: number; asked: number; denied: number; granted: number; approved: number; rejected: number; replayed: number };
+  approval_pass_rate: number;
+  stall_false_alarm_rate: number;
+  stall: { episodes: number; false_alarms: number };
 };
 
 /* Settings: real facts only, no fake switches. Mode and tool tiers
@@ -39,6 +48,8 @@ export default function Settings() {
   const repo = repoEdit ?? settingsLoad.data?.repo_url ?? "";
   const osakaEntry = osakaEdit ?? settingsLoad.data?.osaka_gateway_url ?? "";
   const autoContinue = settingsLoad.data?.auto_continue ?? false;
+  const sandboxOn = settingsLoad.data?.sandbox_enabled ?? true;
+  const statsLoad = useLoad<SecurityStats>(() => getJson<SecurityStats>("/local/v1/security-stats"));
   const autostart = autostartLoad.data?.autostart ?? false;
   const settingsReady = settingsLoad.ready;
   const saveRepo = async () => {
@@ -247,6 +258,44 @@ export default function Settings() {
         </CardContent>
       </Card>
 
+
+      <h2 className="text-sm font-semibold">沙箱与安全统计</h2>
+      <Card>
+        <CardContent className="flex flex-col gap-2 text-sm">
+          <div className="flex items-center justify-between gap-4">
+            <div className="font-medium">执行沙箱（默认开）</div>
+            <Switch
+              checked={sandboxOn}
+              disabled={!settingsReady}
+              aria-label="执行沙箱"
+              onCheckedChange={async (next) => {
+                if (!settingsReady) return;
+                try {
+                  const saved = await postJson<SettingsData>("/local/v1/settings", { sandbox_enabled: next });
+                  settingsLoad.setData(saved);
+                  toast.success(next ? "沙箱已开：命令在受限令牌里跑" : "沙箱已关：命令直接以你的身份跑");
+                } catch { toast.error("保存失败"); }
+              }}
+            />
+          </div>
+          <p className="text-muted-foreground">
+            开启后，Muse 执行的命令跑在受限令牌（全部特权禁用）+ 作业对象（杀进程树、内存/进程数上限、界面隔离）里。
+            如实说明降级：写范围和出网白名单目前不是系统强制的——写靠规则表和受保护路径把关，联网命令走审批；
+            每条命令的实际沙箱级别会记在执行结果里，降级了会写明原因，不假装生效。
+          </p>
+          {statsLoad.data?.policy ? (
+            <p className="text-muted-foreground">
+              规则表：放行 {statsLoad.data.policy.allowed} · 要审批 {statsLoad.data.policy.asked} ·
+              作用域授权放行 {statsLoad.data.policy.granted} · 硬拒绝 {statsLoad.data.policy.denied} ·
+              审批通过率 {Math.round(statsLoad.data.approval_pass_rate * 100)}%（批 {statsLoad.data.policy.approved} / 拒 {statsLoad.data.policy.rejected}）·
+              静默误判率 {Math.round(statsLoad.data.stall_false_alarm_rate * 100)}%（{statsLoad.data.stall.false_alarms}/{statsLoad.data.stall.episodes} 次）·
+              审批重放拦截 {statsLoad.data.policy.replayed} 次
+            </p>
+          ) : (
+            <p className="text-muted-foreground">安全统计加载中…</p>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="flex flex-col gap-2 text-sm">

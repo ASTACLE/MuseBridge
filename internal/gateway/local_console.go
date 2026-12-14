@@ -105,6 +105,7 @@ func (s *Server) submitExec(tok *token.Token, req execRequest) (*exec.Job, int, 
 	job, err := s.jobs.Add(&exec.Job{
 		TokenID: tok.ID, TaskID: req.TaskID, Mode: mode, Program: req.Program, Args: req.Args,
 		Command: req.Command, Cwd: cwd, Root: rootAbs, TimeoutSec: timeout,
+		Sandbox: s.act.SandboxOn(), NetAllow: s.act.NetAllowlist(),
 	})
 	if err != nil {
 		return nil, http.StatusBadRequest, err.Error()

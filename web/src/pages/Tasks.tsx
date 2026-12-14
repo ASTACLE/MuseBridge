@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { LoadError, LoadSkeleton, StaleBanner } from "@/components/async-state";
 import { TASK_STATUS_LABEL as STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
+import { ApprovalsPanel } from "@/components/approvals-panel";
 
 /* Feedback-stream task page: pick a task, read its narrative
  * ledger, pause/stop it from the bottom bar. The switcher labels each
@@ -171,6 +172,7 @@ export default function Tasks() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
+      <ApprovalsPanel securityEvents={activity?.security_events} />
       {waiting > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm"

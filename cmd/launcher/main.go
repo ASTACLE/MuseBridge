@@ -1,5 +1,6 @@
-// Command musebridge-launcher is the process runner (the sandbox
-// was cut on 2026-12-08; this binary stayed as the plain runner).
+// Command musebridge-launcher is the process runner. With
+// --sandbox it runs the child under a restricted token + job UI
+// limits and writes an honest status file (see internal/exec).
 // The gateway starts it directly; it starts one child process
 // inside a Job Object and forwards the child's output byte for
 // byte. It does nothing else: no network, no files, no 1MCP, no
@@ -29,6 +30,9 @@ func main() {
 	fs.SetOutput(io.Discard)
 	root := fs.String("root", "", "this job's authorized root (absolute path)")
 	cwd := fs.String("cwd", "", "working directory (absolute path, inside root)")
+	sandbox := fs.Bool("sandbox", false, "restricted token + job UI limits")
+	netAllow := fs.String("net-allow", "", "comma-separated egress allowlist (recorded; see sandbox status)")
+	statusFile := fs.String("sandbox-status", "", "write sandbox status JSON here")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		fail(fmt.Sprintf("bad flags: %v", err))
 	}
@@ -42,7 +46,12 @@ func main() {
 	if err := exec.ValidateInvocation(*root, *cwd, program, args); err != nil {
 		fail(err.Error())
 	}
-	code, err := exec.Run(*root, *cwd, program, args, os.Stdout, os.Stderr)
+	var allow []string
+	if *netAllow != "" {
+		allow = strings.Split(*netAllow, ",")
+	}
+	code, err := exec.RunSandboxed(*root, *cwd, program, args, os.Stdout, os.Stderr,
+		exec.SandboxOptions{Enabled: *sandbox, NetAllow: allow, StatusFile: *statusFile})
 	if err != nil {
 		fail(err.Error())
 	}

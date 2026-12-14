@@ -243,6 +243,12 @@ func (s *Store) UpdateTask(id string, planTitles []string, currentStep, doneStep
 	}
 	t.LastReportAt = now
 	t.LastActivityAt = now
+	t.LastProgressAt = &now
+	if doneStep >= 1 || t.CurrentStep != oldStep || finish {
+		// A completed step resets the churn window: change volume
+		// is judged per step, not per task lifetime.
+		t.ChurnFiles, t.ChurnLines = 0, 0
+	}
 	clearStallFeedbackLocked(t)
 	// Completion gate: last step ticked must come with finish.
 	// All steps done but no finish report = system催收尾.
