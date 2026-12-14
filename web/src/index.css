@@ -304,7 +304,6 @@
 .mb-hit::after{content:"";position:absolute;top:calc(-1*var(--hit-t,4px));bottom:calc(-1*var(--hit-b,4px));left:calc(-1*var(--hit-l,4px));right:calc(-1*var(--hit-r,4px))}
 .mb-hit-6{--hit-t:6px;--hit-b:6px;--hit-l:6px;--hit-r:6px}
 .mb-hit-y8{--hit-t:8px;--hit-b:8px;--hit-l:2px;--hit-r:2px}
-.mb-hit-y14{--hit-t:14px;--hit-b:14px;--hit-l:2px;--hit-r:2px}
 .mb-hit-y4{--hit-t:4px;--hit-b:4px;--hit-l:0px;--hit-r:0px}
 .mb-hit-switch{--hit-t:12px;--hit-b:12px;--hit-l:4px;--hit-r:4px}
 .mb-hit-check{--hit-t:14px;--hit-b:14px;--hit-l:14px;--hit-r:14px}
@@ -349,6 +348,14 @@
   button,input,select,textarea{min-height:44px}
   button{min-width:44px}
   [data-mb-control-pill] button,#mb-task-tabs>button,#mb-task-tabs>div:not([role="menu"]) button,[role="switch"],[role="checkbox"],button.mb-hit{min-height:0;min-width:0}
+  /* Capsule is ONE size at every width (2026-12-14 Xiaowen:
+     wide/narrow capsules differed). The global 44px floor +
+     16px input rule above stretched the narrow capsule to
+     52px/16px while wide stayed 40px/14px. The bar carries
+     its own fixed h-11; its input keeps text-sm and no floor
+     (tap area is the full-height input inside the 44px bar,
+     buttons reach 44 via .mb-hit expansion). */
+  .mb-page [data-mb-capsule-bar] input{min-height:0}
   [role="menuitem"],[role="option"]{min-height:44px}
   [data-mb-pill-menu] button{min-height:44px;min-width:44px}
   .mb-titlebar>div{flex-shrink:0}
@@ -395,3 +402,9 @@
 /* Muse mobile icons: thicker round strokes everywhere. */
 .lucide{stroke-width:2.2}
 .mb-bottom-nav .lucide{stroke-width:2;width:22px;height:22px}
+
+/* Capsule input font fixed 14px at every width (2026-12-14):
+   text-sm loses to form-control inheritance on wide (15px),
+   narrow global rule forced 16px. Unlayered + last so it wins
+   over both; narrow query above only drops the 44px floor. */
+.mb-page [data-mb-capsule-bar] input{font-size:14px}

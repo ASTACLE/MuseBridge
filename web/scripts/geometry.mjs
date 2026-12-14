@@ -502,24 +502,30 @@ if (!navState || navState.overflowX === "auto" || navState.overflowX === "scroll
 }
 // ---------- Muse-form capsule (2026-12-14 final) ----------
 // Full-width input bar: clock left, correction input middle,
-// stop/pause/auto/workspace right; centered chevron above
-// collapses. Typing swaps right side to send only.
+// stop/pause/auto/workspace right; NO centered chevron above
+// (Muse mobile has none there; capsule resident, sits directly
+// above bottom nav). Typing swaps right side to send only.
 await page("Page.navigate", { url: `${origin}/?v=pill#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const capsuleState = () => evalJson(`(() => {
   const bar = document.querySelector("[data-mb-capsule-bar]");
-  const toggle = document.querySelector("[data-mb-capsule-toggle]");
   const pill = document.querySelector("[data-mb-control-pill]");
-  if (!pill || !toggle) return null;
+  if (!pill) return null;
   const pr = pill.parentElement.getBoundingClientRect();
-  const tr = toggle.getBoundingClientRect();
   const byLabel = (l) => pill.querySelector('[aria-label="' + l + '"]');
   return {
     bar: !!bar,
     barW: bar ? Math.round(bar.getBoundingClientRect().width) : 0,
+    // One capsule size at every width: height, button size,
+    // input/clock font and side insets must match wide vs narrow.
+    barH: bar ? Math.round(bar.getBoundingClientRect().height) : 0,
+    btnH: byLabel("停止") ? Math.round(byLabel("停止").getBoundingClientRect().height) : 0,
+    btnW: byLabel("停止") ? Math.round(byLabel("停止").getBoundingClientRect().width) : 0,
+    inputFont: byLabel("纠偏输入") ? parseFloat(getComputedStyle(byLabel("纠偏输入")).fontSize) : 0,
+    insetL: bar ? Math.round(bar.getBoundingClientRect().left - pr.left) : -1,
+    insetR: bar ? Math.round(pr.right - bar.getBoundingClientRect().right) : -1,
     parentW: Math.round(pr.width),
-    toggleCentered: Math.abs((tr.left + tr.width / 2) - (pr.left + pr.width / 2)) <= 2,
-    toggleAboveBar: bar ? tr.bottom <= bar.getBoundingClientRect().top + 1 : false,
+    noToggle: !document.querySelector("[data-mb-capsule-toggle]"),
     hasInput: !!byLabel("纠偏输入"),
     hasStop: !!byLabel("停止"), hasPause: !!byLabel("暂停"),
     hasAuto: !!byLabel("审批档位和工作区"), hasWs: !!byLabel("工作区"),
@@ -563,28 +569,23 @@ await evalJson(`(() => { const i = document.querySelector('[aria-label="纠偏�
 await new Promise((r) => setTimeout(r, 400));
 const capTyping = await capsuleState();
 await shot("tasks-narrow-capsule-typing.png");
-// Clear, then collapse via chevron and re-expand.
+// Clear; capsule stays resident (no chevron to collapse it).
 await evalJson(`(() => { const i = document.querySelector('[aria-label="纠偏输入"]'); const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set; s.call(i, ""); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
 await new Promise((r) => setTimeout(r, 300));
-await evalJson(`(() => { document.querySelector("[data-mb-capsule-toggle]")?.click(); })()`);
-await new Promise((r) => setTimeout(r, 400));
-const capFolded = await capsuleState();
-await evalJson(`(() => { document.querySelector("[data-mb-capsule-toggle]")?.click(); })()`);
-await new Promise((r) => setTimeout(r, 400));
 const capBack = await capsuleState();
 if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.hasAuto || !cap0.hasWs || cap0.hasSend ||
-    !cap0.toggleCentered || !cap0.toggleAboveBar || cap0.barW < cap0.parentW - 16 ||
+    !cap0.noToggle || !capBack?.noToggle || cap0.barW < cap0.parentW - 16 ||
     cap0.stopBg !== cap0.primaryBg ||
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
     cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || cap0.connLabelsVisible !== 0 || cap0.closeOccluded || !cap0.sameEdges ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
     !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
     cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
-    capFolded?.bar || !capBack?.bar) {
+    !capBack?.bar) {
   failures++;
-  console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capFolded, capBack })}`);
+  console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capBack })}`);
 } else {
-  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, collapse/expand)");
+  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, no bare chevron, resident)");
 }
 // Bubble stream visual: hide the floating approval/capsule
 // stack and scroll to stream top so narration+tools+finish+
@@ -608,11 +609,16 @@ await page("Page.navigate", { url: `${origin}/?v=pill-wide#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const capWide = await capsuleState();
 await shot("tasks-wide-capsule.png");
-if (!capWide?.bar || !capWide.hasInput) {
+const capSameSize = cap0 && capWide &&
+  cap0.barH === 44 && capWide.barH === cap0.barH &&
+  capWide.btnH === cap0.btnH && capWide.btnW === cap0.btnW && cap0.btnH === 32 &&
+  capWide.inputFont === cap0.inputFont && cap0.inputFont === 14 &&
+  capWide.insetL === cap0.insetL && capWide.insetR === cap0.insetR;
+if (!capWide?.bar || !capWide.hasInput || !capSameSize) {
   failures++;
-  console.log(`geometry FAIL tasks-capsule-wide: ${JSON.stringify(capWide)}`);
+  console.log(`geometry FAIL tasks-capsule-wide: ${JSON.stringify({ cap0, capWide })}`);
 } else {
-  console.log("geometry OK tasks-capsule-wide (resident on wide screens)");
+  console.log(`geometry OK tasks-capsule-wide (resident; capsule same size both widths h=${cap0.barH} btn=${cap0.btnW}x${cap0.btnH} font=${cap0.inputFont} insets=${cap0.insetL}/${cap0.insetR})`);
 }
 // Auto/workspace menu from capsule buttons.
 await evalJson(`(() => { document.querySelector('[aria-label="审批档位和工作区"]')?.click(); })()`);

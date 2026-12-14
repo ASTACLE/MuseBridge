@@ -30,7 +30,7 @@ describe("胶囊 Muse 形态（2026-12-14 定版）", () => {
     expect(screen.getByRole("button", { name: "暂停" }).className).toContain("border");
     expect(screen.getByRole("button", { name: "审批档位和工作区" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "工作区" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "收起控制胶囊" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /控制胶囊/ })).not.toBeInTheDocument();
   });
 
   it("打字时停止暂停自动工作区消失，发送出现；清空恢复", async () => {
@@ -44,11 +44,9 @@ describe("胶囊 Muse 形态（2026-12-14 定版）", () => {
     expect(screen.getByRole("button", { name: "停止" })).toBeInTheDocument();
   });
 
-  it("下拉按钮收起展开胶囊", async () => {
-    renderBar();
-    await userEvent.click(screen.getByRole("button", { name: "收起控制胶囊" }));
-    expect(screen.queryByLabelText("纠偏输入")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "展开控制胶囊" }));
+  it("无居中裸箭头，胶囊常驻（Muse 手机端同位置无此件）", () => {
+    const { container } = renderBar();
+    expect(container.querySelector("[data-mb-capsule-toggle]")).toBeNull();
     expect(screen.getByLabelText("纠偏输入")).toBeInTheDocument();
   });
 });
