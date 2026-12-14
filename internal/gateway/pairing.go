@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -177,6 +176,22 @@ func (s *Server) exchangeAllowed(ip string) bool {
 	now := time.Now()
 	s.pair.mu.Lock()
 	defer s.pair.mu.Unlock()
+	// Bound the bucket table: forget sources idle past the window
+	// once it grows (per-source buckets otherwise accumulate).
+	if len(s.pair.attempts) > 4096 {
+		for k, ts := range s.pair.attempts {
+			fresh := false
+			for _, at := range ts {
+				if now.Sub(at) < time.Minute {
+					fresh = true
+					break
+				}
+			}
+			if !fresh {
+				delete(s.pair.attempts, k)
+			}
+		}
+	}
 	kept := s.pair.attempts[ip][:0]
 	for _, t := range s.pair.attempts[ip] {
 		if now.Sub(t) < time.Minute {
@@ -466,11 +481,7 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if ip == "" {
-		ip = r.RemoteAddr
-	}
-	if !s.exchangeAllowed(ip) {
+	if !s.exchangeAllowed(exchangeClientIP(r)) {
 		writeAPIError(w, http.StatusTooManyRequests, "尝试太频繁了，等一分钟再试")
 		return
 	}

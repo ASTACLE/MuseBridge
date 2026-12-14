@@ -40,7 +40,13 @@ import (
 // Wire contract (shared with the node tool, do not drift):
 //   POST /api/v2/pairing/exchange
 //   req  {code,name,avatar,device,node_pubkey(b64 std,32B),protocol:2}
-//   200  {approved:true,ephemeral_pubkey,nonce,ciphertext} (b64 std)
+//   200  {approved:true,ephemeral_pubkey,nonce,ciphertext,
+//         key_id,issued_at,bundle_nonce,signature} (b64 std)
+//   signature = ed25519 by MB's bundle key (pinned in the node
+//   tool, active+backup) over bundleSignedBytes (signing.go);
+//   the node verifies BEFORE decrypting and enforces the
+//   issued_at window (anti-replay). Old nodes ignore the extra
+//   fields; new nodes refuse unsigned bundles (upgrade MB first).
 //   bundle plaintext JSON {access_key,account_id,account_name,
 //     link_network_name,link_secret,virtual_ip,peers,
 //     mb_virtual_ip,mb_port}
@@ -59,6 +65,12 @@ type sealedBundle struct {
 	EphemeralPubKey string
 	Nonce           string
 	Ciphertext      string
+	// Signature envelope (signing.go): the node verifies this
+	// against its pinned MB public keys BEFORE decrypting.
+	KeyID       string
+	IssuedAt    int64
+	BundleNonce string
+	Signature   string
 }
 
 const pairingUniformError = "接入内容不对或已过期，让用户在 MuseBridge 重新添加账号"
@@ -97,11 +109,7 @@ func (s *Server) pairingExchangeV2Handler(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusBadRequest, "接入请求格式不对（节点公钥无效）")
 		return
 	}
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if ip == "" {
-		ip = r.RemoteAddr
-	}
-	if !s.exchangeAllowed(ip) {
+	if !s.exchangeAllowed(exchangeClientIP(r)) {
 		writeAPIError(w, http.StatusTooManyRequests, "尝试太频繁了，等一分钟再试")
 		return
 	}
@@ -238,6 +246,10 @@ func writeSealedBundle(w http.ResponseWriter, b *sealedBundle) {
 		"ephemeral_pubkey": b.EphemeralPubKey,
 		"nonce":            b.Nonce,
 		"ciphertext":       b.Ciphertext,
+		"key_id":           b.KeyID,
+		"issued_at":        b.IssuedAt,
+		"bundle_nonce":     b.BundleNonce,
+		"signature":        b.Signature,
 	})
 }
 
@@ -311,6 +323,15 @@ func (s *Server) mintBundle(pr *pairRequest, canon string) (*sealedBundle, error
 	}
 	bundle, err := sealBundle(plain, canon, pr.NodePubKey)
 	if err != nil {
+		return nil, err
+	}
+	// Sign before the bundle can leave: new nodes refuse an
+	// unsigned bundle outright, old nodes ignore the extra fields.
+	signing, err := s.ensureSigning()
+	if err != nil {
+		return nil, err
+	}
+	if err := signing.signBundle(bundle, canon, pr.NodePubKey); err != nil {
 		return nil, err
 	}
 	s.pair.mu.Lock()

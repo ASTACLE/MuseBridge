@@ -276,37 +276,44 @@ describe("Accounts MuseMesh node control (step 4)", () => {
     expect(screen.queryByText(/心跳/)).not.toBeInTheDocument();
   });
 
-  it("matrix switches save instantly; write/delete need remote folder first", async () => {
+  it("mesh role tiers save instantly; folder write/delete need file tier first", async () => {
     setup();
     await userEvent.click(await screen.findByText("测试账号"));
-    const writeBox = await screen.findByRole("checkbox", { name: "文件夹写入" });
+    // Default tier is report-only; folder switches are disabled.
+    expect(await screen.findByRole("button", { name: "只汇报" }))
+      .toHaveAttribute("aria-pressed", "true");
+    const writeBox = screen.getByRole("checkbox", { name: "文件夹写入" });
     expect(writeBox).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("checkbox", { name: "文件夹删除" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText(/每次都要你在这里批准，或命令在白名单里才放行/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: "远程文件夹" }));
+    await userEvent.click(screen.getByRole("button", { name: "可传文件" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0].url).toBe("/local/v1/accounts/tok_test/mesh");
     expect(posts[0].body).toMatchObject({
-      mesh: { remote_folder: true, folder_write: false, cross_exec: false },
+      mesh: { role: "file", file_transfer: true, remote_folder: true,
+        folder_write: false, cross_exec: false },
     });
     await waitFor(() => expect(writeBox).not.toHaveAttribute("aria-disabled", "true"));
-    await userEvent.click(screen.getByRole("checkbox", { name: "传文件" }));
+    await userEvent.click(screen.getByRole("button", { name: "可执行" }));
     await waitFor(() => expect(posts).toHaveLength(2));
     expect(posts[1].body).toMatchObject({
-      mesh: { file_transfer: true, remote_folder: true },
+      mesh: { role: "exec", file_transfer: true, remote_folder: true, cross_exec: true },
+    });
+    expect(screen.getByText(/每次都要你在这里批准，或命令在白名单里才放行/)).toBeInTheDocument();
+    // Downgrading to report forces every switch off in one save.
+    await userEvent.click(screen.getByRole("button", { name: "只汇报" }));
+    await waitFor(() => expect(posts).toHaveLength(3));
+    expect(posts[2].body).toMatchObject({
+      mesh: { role: "report", file_transfer: false, remote_folder: false,
+        folder_write: false, folder_delete: false, cross_exec: false },
     });
   });
 
-  it("matrix switches default all off for a fresh account", async () => {
+  it("legacy mesh switches derive the tier without a role field", async () => {
+    accountsList = [{ ...account, mesh: { cross_exec: true, exec_whitelist: [] } }];
     setup();
     await userEvent.click(await screen.findByText("测试账号"));
-    for (const name of ["传文件", "远程文件夹", "文件夹写入", "文件夹删除", "跨账号执行（实验）"]) {
-      expect(await screen.findByRole("checkbox", { name }))
-        .toHaveAttribute("aria-checked", "false");
-    }
-    // Approve defaults: write/exec scopes off too.
-    expect(screen.getByRole("checkbox", { name: "写" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("checkbox", { name: "执行" })).toHaveAttribute("aria-checked", "false");
+    expect(await screen.findByRole("button", { name: "可执行" }))
+      .toHaveAttribute("aria-pressed", "true");
   });
 
   it("remote folder share_dir error is humanized, not raw English", async () => {
@@ -405,7 +412,7 @@ describe("Accounts exec whitelist editing", () => {
     setup();
     await userEvent.click(await screen.findByText("测试账号"));
     expect(await screen.findByText(/还没有白名单条目/)).toBeInTheDocument();
-    expect(screen.getByText(/现在跨账号执行没开，白名单填了也不生效/)).toBeInTheDocument();
+    expect(screen.getByText(/现在没选「可执行」档，白名单填了也不生效/)).toBeInTheDocument();
     expect(screen.getByText(/逐词完全一致/)).toBeInTheDocument();
   });
 

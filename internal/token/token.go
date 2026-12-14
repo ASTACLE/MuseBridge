@@ -78,7 +78,7 @@ func (t *Token) Public() Public {
 	copy(roots, t.Roots)
 	return Public{
 		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
-		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, VirtualIP: t.VirtualIP, Mesh: t.Mesh, CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
+		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, VirtualIP: t.VirtualIP, Mesh: t.Mesh.Normalized(), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
 
@@ -152,11 +152,28 @@ func insidePath(abs, base string) bool {
 	return len(abs) > len(base) && strings.EqualFold(abs[:len(base)], base)
 }
 
-// MeshPerms are the per-node MuseMesh matrix switches, toggled by the
-// user in the node console. FolderWrite/FolderDelete only take effect
-// while RemoteFolder is on; the gateway enforces that, the UI merely
-// mirrors it.
+// Mesh roles: one tier per node instead of five independent
+// switches that were easy to mis-set (e.g. cross_exec on while
+// file transfer off, folder_delete without remote_folder).
+//   - report: heartbeat/report/task descriptions only (default)
+//   - file:   + file transfer and remote-folder read; folder
+//     write/delete stay separate opt-ins inside this tier
+//   - exec:   + cross-node execution (still per-call approval
+//     unless whitelisted)
+const (
+	MeshRoleReport = "report"
+	MeshRoleFile   = "file"
+	MeshRoleExec   = "exec"
+)
+
+// MeshPerms are the per-node MuseMesh matrix permissions. Role is
+// the tier the user picks in the node console; the booleans are
+// the enforced switches kept in sync by Normalize (and kept for
+// backward compatibility with records written before roles: a
+// record with no role derives its tier from the switches, and
+// the Can* helpers preserve the exact legacy switch semantics).
 type MeshPerms struct {
+	Role          string   `json:"role,omitempty"`
 	FileTransfer  bool     `json:"file_transfer"`
 	RemoteFolder  bool     `json:"remote_folder"`
 	FolderWrite   bool     `json:"folder_write"`
@@ -164,6 +181,72 @@ type MeshPerms struct {
 	CrossExec     bool     `json:"cross_exec"`
 	ExecWhitelist []string `json:"exec_whitelist,omitempty"`
 }
+
+// EffectiveRole returns the node's tier: the stored role when
+// valid, else derived from the legacy switches (migration path
+// for pre-role records — nothing is silently widened: exec only
+// if cross_exec was on, file only if a file switch was on).
+func (m MeshPerms) EffectiveRole() string {
+	switch m.Role {
+	case MeshRoleReport, MeshRoleFile, MeshRoleExec:
+		return m.Role
+	}
+	switch {
+	case m.CrossExec:
+		return MeshRoleExec
+	case m.FileTransfer || m.RemoteFolder:
+		return MeshRoleFile
+	default:
+		return MeshRoleReport
+	}
+}
+
+// Normalize validates the role and syncs the switches to it.
+// A stored role wins over the switches (the console edits the
+// role; switches are its projection). FolderWrite/FolderDelete
+// are preserved inside file/exec tiers and forced off in report.
+// With no role (legacy client/record) the role is filled in from
+// the switches without changing any switch.
+func (m *MeshPerms) Normalize() error {
+	if m.Role == "" {
+		m.Role = m.EffectiveRole()
+		return nil
+	}
+	switch m.Role {
+	case MeshRoleReport:
+		m.FileTransfer, m.RemoteFolder = false, false
+		m.FolderWrite, m.FolderDelete, m.CrossExec = false, false, false
+	case MeshRoleFile:
+		m.FileTransfer, m.RemoteFolder, m.CrossExec = true, true, false
+	case MeshRoleExec:
+		m.FileTransfer, m.RemoteFolder, m.CrossExec = true, true, true
+	default:
+		return fmt.Errorf("mesh role %q invalid (report|file|exec)", m.Role)
+	}
+	return nil
+}
+
+// Normalized returns a normalized copy (for display/API output so
+// the console always sees a role, even for pre-role records).
+func (m MeshPerms) Normalized() MeshPerms {
+	_ = m.Normalize()
+	return m
+}
+
+func (m MeshPerms) roleAtLeast(role string) bool {
+	rank := map[string]int{MeshRoleReport: 0, MeshRoleFile: 1, MeshRoleExec: 2}
+	return rank[m.EffectiveRole()] >= rank[role]
+}
+
+// CanFileTransfer / CanFolder* / CanCrossExec are the single
+// enforcement predicates the gateway uses: tier AND switch, so a
+// legacy record keeps its exact old behavior and a role record
+// can never exceed its tier even if switches drift.
+func (m MeshPerms) CanFileTransfer() bool { return m.roleAtLeast(MeshRoleFile) && m.FileTransfer }
+func (m MeshPerms) CanFolderRead() bool   { return m.roleAtLeast(MeshRoleFile) && m.RemoteFolder }
+func (m MeshPerms) CanFolderWrite() bool  { return m.CanFolderRead() && m.FolderWrite }
+func (m MeshPerms) CanFolderDelete() bool { return m.CanFolderRead() && m.FolderDelete }
+func (m MeshPerms) CanCrossExec() bool    { return m.roleAtLeast(MeshRoleExec) && m.CrossExec }
 
 // shellMetaChars can never appear in a whitelisted command or entry:
 // matching is exact argv words, there is no shell to interpret them,

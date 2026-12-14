@@ -133,6 +133,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/pairing/exchange", s.pairingExchangeHandler)
 	mux.HandleFunc("/api/v2/pairing/exchange", s.pairingExchangeV2Handler)
 	mux.HandleFunc("/local/v1/settings/link-secret", s.localLinkSecretHandler)
+	mux.HandleFunc("/local/v1/signing-keys", s.localSigningKeysHandler)
 	mux.HandleFunc("/local/v1/plugins/remove", s.localPluginRemoveHandler)
 	mux.HandleFunc("/local/v1/market", s.localMarketHandler)
 	mux.HandleFunc("/local/v1/market/switch", s.localMarketSwitchHandler)
@@ -254,6 +255,14 @@ func (s *Server) frontendHandler(w http.ResponseWriter, r *http.Request) {
 		path = "index.html"
 	}
 	if path == "index.html" {
+		// index.html carries the /local/ session token: only serve
+		// it to sources allowed on /local/ (loopback + Osaka relay
+		// member). Any other Link node fetching the page must not
+		// walk away with the local-console credential.
+		if !localSourceAllowed(r) {
+			writeAPIError(w, http.StatusForbidden, "local UI is loopback only")
+			return
+		}
 		b, err := fs.ReadFile(frontendFS, "index.html")
 		if err != nil {
 			http.NotFound(w, r)

@@ -120,15 +120,15 @@ func (s *Server) meshJobStillAllowed(j *meshJob) bool {
 	switch j.Kind {
 	case meshKindFile:
 		from, err := s.tokens.Get(j.FromID)
-		return err == nil && from.Status == token.StatusActive && from.Mesh.FileTransfer && to.Mesh.FileTransfer
+		return err == nil && from.Status == token.StatusActive && from.Mesh.CanFileTransfer() && to.Mesh.CanFileTransfer()
 	case meshKindFolderList, meshKindFolderRead:
-		return to.Mesh.RemoteFolder
+		return to.Mesh.CanFolderRead()
 	case meshKindFolderWrite:
-		return to.Mesh.RemoteFolder && to.Mesh.FolderWrite
+		return to.Mesh.CanFolderWrite()
 	case meshKindFolderDelete:
-		return to.Mesh.RemoteFolder && to.Mesh.FolderDelete
+		return to.Mesh.CanFolderDelete()
 	case meshKindExec:
-		return to.Mesh.CrossExec
+		return to.Mesh.CanCrossExec()
 	default:
 		return true
 	}
@@ -161,26 +161,26 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	}
 	switch job.Kind {
 	case meshKindFile:
-		if from == nil || !from.Mesh.FileTransfer || !to.Mesh.FileTransfer {
+		if from == nil || !from.Mesh.CanFileTransfer() || !to.Mesh.CanFileTransfer() {
 			return nil, http.StatusForbidden, "file transfer switch is off for sender or receiver"
 		}
 	case meshKindFolderList, meshKindFolderRead:
-		if !to.Mesh.RemoteFolder {
+		if !to.Mesh.CanFolderRead() {
 			return nil, http.StatusForbidden, "remote folder switch is off for this node"
 		}
 	case meshKindFolderWrite:
-		if !to.Mesh.RemoteFolder || !to.Mesh.FolderWrite {
+		if !to.Mesh.CanFolderWrite() {
 			return nil, http.StatusForbidden, "folder write is not authorized for this node"
 		}
 	case meshKindFolderDelete:
-		if !to.Mesh.RemoteFolder || !to.Mesh.FolderDelete {
+		if !to.Mesh.CanFolderDelete() {
 			return nil, http.StatusForbidden, "folder delete is not authorized for this node"
 		}
 	case meshKindTask:
 		// Task descriptions are the default cross-node channel; the
 		// receiving Muse decides what to do with it.
 	case meshKindExec:
-		if !to.Mesh.CrossExec {
+		if !to.Mesh.CanCrossExec() {
 			return nil, http.StatusForbidden, "cross-node execution is off for this node (experimental, default off)"
 		}
 	default:
@@ -329,7 +329,7 @@ func (s *Server) meshSendFileHandler(w http.ResponseWriter, r *http.Request, tok
 	}
 	// Permission precheck BEFORE spooling a single byte: a
 	// switched-off node must not be able to fill the disk.
-	if !tok.Mesh.FileTransfer || !to.Mesh.FileTransfer || tok.ID == to.ID {
+	if !tok.Mesh.CanFileTransfer() || !to.Mesh.CanFileTransfer() || tok.ID == to.ID {
 		s.auditLog(tok.ID, audit.OpMeshFile, "upload -> "+to.Name, "refused: file transfer switch off or self")
 		writeAPIError(w, http.StatusForbidden, "file transfer switch is off for sender or receiver")
 		return
@@ -1051,6 +1051,10 @@ func (s *Server) localMeshPermsHandler(w http.ResponseWriter, r *http.Request) {
 	// console UI pre-checks, but the API must not trust it): shell
 	// metacharacters and empty entries are refused, duplicates
 	// dropped, so what is stored is exactly what can match.
+	if err := req.Mesh.Normalize(); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	whitelist, err := token.ValidateExecWhitelist(req.Mesh.ExecWhitelist)
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, err.Error())
@@ -1062,8 +1066,8 @@ func (s *Server) localMeshPermsHandler(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	s.auditLog("local", audit.OpMeshPerms, id, fmt.Sprintf("file=%v folder=%v write=%v delete=%v exec=%v whitelist=%d",
-		req.Mesh.FileTransfer, req.Mesh.RemoteFolder, req.Mesh.FolderWrite, req.Mesh.FolderDelete, req.Mesh.CrossExec, len(req.Mesh.ExecWhitelist)))
+	s.auditLog("local", audit.OpMeshPerms, id, fmt.Sprintf("role=%s file=%v folder=%v write=%v delete=%v exec=%v whitelist=%d",
+		req.Mesh.Role, req.Mesh.FileTransfer, req.Mesh.RemoteFolder, req.Mesh.FolderWrite, req.Mesh.FolderDelete, req.Mesh.CrossExec, len(req.Mesh.ExecWhitelist)))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

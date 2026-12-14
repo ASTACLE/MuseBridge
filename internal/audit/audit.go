@@ -42,6 +42,7 @@ const (
 	OpMeshApprove   = "mesh_approve"
 	OpMeshPerms     = "mesh_perms"
 	OpMeshRevoke    = "mesh_revoke"
+	OpSigningKeys   = "signing_keys"
 	OpPolicyAllow   = "policy_allow"
 	OpPolicyAsk     = "policy_ask"
 	OpPolicyDeny    = "policy_deny"

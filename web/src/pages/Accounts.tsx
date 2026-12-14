@@ -27,7 +27,9 @@ import { StatusDot } from "@/components/status-dot";
 type Scopes = { search: boolean; read: boolean; write: boolean; exec: boolean };
 /* MuseMesh 矩阵权限（账号 mesh 字段，缺失 = 全关）与节点真数据。
  * 节点字段只有装了节点工具的账号才有，没有就不显示、不造假。 */
+type MeshRole = "report" | "file" | "exec";
 type MeshPerms = {
+  role: MeshRole;
   file_transfer: boolean; remote_folder: boolean;
   folder_write: boolean; folder_delete: boolean;
   cross_exec: boolean; exec_whitelist: string[];
@@ -49,9 +51,30 @@ type MeshAuditEntry = {
   time: string; token_id: string; op: string; detail: string; result: string;
 };
 const MESH_OFF: MeshPerms = {
+  role: "report",
   file_transfer: false, remote_folder: false, folder_write: false,
   folder_delete: false, cross_exec: false, exec_whitelist: [],
 };
+/* 旧记录没有 role：按开关推导档位（与后端 EffectiveRole 一致，
+ * 不放大权限）。 */
+function meshRoleOf(m: Partial<MeshPerms>): MeshRole {
+  if (m.role === "report" || m.role === "file" || m.role === "exec") return m.role;
+  if (m.cross_exec) return "exec";
+  if (m.file_transfer || m.remote_folder) return "file";
+  return "report";
+}
+/* 选档位时开关的投影（与后端 Normalize 一致）：文件夹写入/删除
+ * 是 file/exec 档内的单独 opt-in，降到只汇报时一并关掉。 */
+function meshWithRole(prev: MeshPerms, role: MeshRole): MeshPerms {
+  if (role === "report") {
+    return { ...prev, role, file_transfer: false, remote_folder: false,
+      folder_write: false, folder_delete: false, cross_exec: false };
+  }
+  if (role === "file") {
+    return { ...prev, role, file_transfer: true, remote_folder: true, cross_exec: false };
+  }
+  return { ...prev, role, file_transfer: true, remote_folder: true, cross_exec: true };
+}
 type Account = {
   id: string; name: string; scopes: Scopes; roots: string[];
   state: "online" | "offline" | "disabled";
@@ -218,8 +241,10 @@ function WorkspacePicker({ roots, setRoots }: { roots: string | null; setRoots: 
 }
 
 function meshOf(a: Account, override?: MeshPerms): MeshPerms {
-  return override ?? { ...MESH_OFF, ...(a.mesh ?? {}),
+  if (override) return override;
+  const merged = { ...MESH_OFF, ...(a.mesh ?? {}),
     exec_whitelist: a.mesh?.exec_whitelist ?? [] };
+  return { ...merged, role: meshRoleOf(a.mesh ?? {}) };
 }
 
 /* 心跳相对时间（不带「活动」后缀，节点行用） */
@@ -248,25 +273,47 @@ function nodeLine(node?: MeshNode): string | null {
   return parts.join(" · ");
 }
 
-type MeshKey = "file_transfer" | "remote_folder" | "folder_write" | "folder_delete" | "cross_exec";
-const MESH_SWITCHES: { key: MeshKey; label: string; desc: string; needsFolder?: boolean }[] = [
-  { key: "file_transfer", label: "传文件", desc: "允许它和其他账号之间传文件" },
-  { key: "remote_folder", label: "远程文件夹", desc: "允许浏览它那台机器上的文件夹（只读起步）" },
-  { key: "folder_write", label: "文件夹写入", desc: "允许往它的远程文件夹里写文件", needsFolder: true },
-  { key: "folder_delete", label: "文件夹删除", desc: "允许删它远程文件夹里的文件，删前二次确认", needsFolder: true },
-  { key: "cross_exec", label: "跨账号执行（实验）", desc: "默认关。开着也每次都要你在这里批准，或命令在白名单里才放行" },
+type MeshKey = "folder_write" | "folder_delete";
+const MESH_ROLES: { key: MeshRole; label: string; desc: string }[] = [
+  { key: "report", label: "只汇报", desc: "只能报计划、心跳和接收任务描述，不能传文件、不能被远程看文件夹、不能被跨账号执行" },
+  { key: "file", label: "可传文件", desc: "在只汇报之上：能和其他账号传文件，能被浏览远程文件夹（只读起步，写入/删除在下面单独开）" },
+  { key: "exec", label: "可执行", desc: "在可传文件之上：能被其他账号跨账号执行命令。开着也每次都要你在这里批准，或命令在白名单里才放行" },
+];
+const MESH_FOLDER_SWITCHES: { key: MeshKey; label: string; desc: string }[] = [
+  { key: "folder_write", label: "文件夹写入", desc: "允许往它的远程文件夹里写文件" },
+  { key: "folder_delete", label: "文件夹删除", desc: "允许删它远程文件夹里的文件，删前二次确认" },
 ];
 
-/* 矩阵开关区：改动即时 POST mesh 接口（和工具页开关一个路数），
- * 不混进下面「保存，立刻生效」的整行编辑；失败由父级回滚+toast。 */
-function MeshPicker({ mesh, busy, onToggle }: {
-  mesh: MeshPerms; busy: boolean; onToggle: (key: MeshKey, value: boolean) => void;
+/* 节点权限分档：选一档代替五个独立开关（容易开错组合），
+ * 文件夹写入/删除保留为档内单独开关。改动即时 POST mesh
+ * 接口，失败由父级回滚+toast。 */
+function MeshPicker({ mesh, busy, onRole, onToggle }: {
+  mesh: MeshPerms; busy: boolean;
+  onRole: (role: MeshRole) => void;
+  onToggle: (key: MeshKey, value: boolean) => void;
 }) {
+  const role = meshRoleOf(mesh);
   return (
     <div className="flex flex-col gap-2">
-      <label className="text-sm font-medium">矩阵权限（MuseMesh，改动立刻生效）</label>
-      {MESH_SWITCHES.map((s) => {
-        const disabled = busy || (!!s.needsFolder && !mesh.remote_folder);
+      <label className="text-sm font-medium">节点权限（MuseMesh，改动立刻生效）</label>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="节点权限档位">
+        {MESH_ROLES.map((r) => (
+          <Button key={r.key} size="sm" disabled={busy}
+            variant={role === r.key ? "default" : "outline"}
+            aria-pressed={role === r.key}
+            className="min-h-11"
+            onClick={() => onRole(r.key)}>
+            {r.label}
+          </Button>
+        ))}
+      </div>
+      <div className="text-sm text-muted-foreground">
+        {MESH_ROLES.find((r) => r.key === role)?.desc}
+        {role === "exec" && mesh.exec_whitelist.length > 0 &&
+          `（白名单已有 ${mesh.exec_whitelist.length} 条）`}
+      </div>
+      {MESH_FOLDER_SWITCHES.map((s) => {
+        const disabled = busy || role === "report";
         return (
           <div key={s.key} className="flex flex-col gap-1">
             <label className={`flex min-h-11 items-center gap-2 text-sm ${disabled ? "text-muted-foreground" : "cursor-pointer"}`}>
@@ -274,15 +321,10 @@ function MeshPicker({ mesh, busy, onToggle }: {
                 aria-label={s.label}
                 onCheckedChange={(z) => onToggle(s.key, z === true)} />
               {s.label}
-              {s.key === "cross_exec" && mesh.exec_whitelist.length > 0 && (
-                <span className="text-xs text-muted-foreground">
-                  白名单已有 {mesh.exec_whitelist.length} 条
-                </span>
-              )}
             </label>
             <div className="text-sm text-muted-foreground">
               {s.desc}
-              {s.needsFolder && !mesh.remote_folder ? "（先开远程文件夹才能开这个）" : ""}
+              {role === "report" ? "（先选「可传文件」或「可执行」才能开这个）" : ""}
             </div>
           </div>
         );
@@ -359,7 +401,7 @@ function ExecWhitelist({ accountName, mesh, busy, onSave }: {
         不再检查：像 find、git 这类能靠参数旗标执行别的程序的工具
         （如 find 的 -exec、git 的 -c），只填程序名等于把旗标也一起放行，
         尽量把子命令一起填上（如 git status），拿不准就别加。
-        {!mesh.cross_exec && " 现在跨账号执行没开，白名单填了也不生效，可以先填好再开开关。"}
+        {meshRoleOf(mesh) !== "exec" && " 现在没选「可执行」档，白名单填了也不生效，可以先填好再升档。"}
       </div>
       {list.length === 0 ? (
         <div className="text-sm text-muted-foreground">
@@ -884,12 +926,16 @@ export default function Accounts() {
   const toggleMesh = async (a: Account, key: MeshKey, value: boolean) => {
     const prev = meshOf(a, meshOverride[a.id]);
     const next: MeshPerms = { ...prev, [key]: value };
-    // 关远程文件夹时写入/删除一并关，不留悬空权限
-    if (key === "remote_folder" && !value) {
-      next.folder_write = false; next.folder_delete = false;
-    }
-    const label = MESH_SWITCHES.find((s) => s.key === key)?.label ?? key;
+    const label = MESH_FOLDER_SWITCHES.find((s) => s.key === key)?.label ?? key;
     await saveMesh(a, next, `「${a.name}」${label}已${value ? "开" : "关"}，立刻生效`);
+  };
+
+  const setMeshRole = async (a: Account, role: MeshRole) => {
+    const prev = meshOf(a, meshOverride[a.id]);
+    if (meshRoleOf(prev) === role) return;
+    const label = MESH_ROLES.find((r) => r.key === role)?.label ?? role;
+    await saveMesh(a, meshWithRole(prev, role),
+      `「${a.name}」节点权限已设为「${label}」，立刻生效`);
   };
 
   const saveWhitelist = async (a: Account, list: string[], doneText: string): Promise<boolean> => {
@@ -1210,12 +1256,13 @@ export default function Accounts() {
                       setEnabled={(v) => setEdit({ ...edit, network: v })} />
                     <MeshPicker mesh={meshOf(a, meshOverride[a.id])}
                       busy={meshBusy.has(a.id)}
+                      onRole={(role) => setMeshRole(a, role)}
                       onToggle={(key, value) => toggleMesh(a, key, value)} />
                     <ExecWhitelist accountName={a.name}
                       mesh={meshOf(a, meshOverride[a.id])}
                       busy={meshBusy.has(a.id)}
                       onSave={(list, doneText) => saveWhitelist(a, list, doneText)} />
-                    {meshOf(a, meshOverride[a.id]).remote_folder && (
+                    {meshRoleOf(meshOf(a, meshOverride[a.id])) !== "report" && (
                       nodeById.get(a.id)?.online ? (
                         <RemoteFolder account={a}
                           mesh={meshOf(a, meshOverride[a.id])} />

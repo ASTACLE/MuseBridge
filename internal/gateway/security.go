@@ -97,10 +97,90 @@ func (s *Server) sessionOK(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(s.session)) == 1
 }
 
+// defaultLocalRelayIP is the Osaka EasyTier member that forwards
+// the owner's phone UI (and the knock relay) into Link. It is the
+// ONLY non-loopback source allowed on /local/ routes: previously
+// the whole Link /24 was allowed, which meant any joined node
+// that obtained the session token (it was injected into
+// index.html served to the whole /24) could drive the local
+// console. Now index.html is gated the same way (router.go) and
+// /local/ accepts loopback + this one address. Operators with a
+// different relay address set MUSEBRIDGE_LOCAL_RELAY_IP (exact IP,
+// or "none" to disable); MUSEBRIDGE_LOCAL_ALLOW_IPS adds further
+// exact IPs (comma-separated) for e.g. a phone app member —
+// explicit opt-in, never a subnet.
+const defaultLocalRelayIP = "10.0.0.10"
+
+func localRelayIP() string {
+	if v := strings.TrimSpace(os.Getenv("MUSEBRIDGE_LOCAL_RELAY_IP")); v != "" {
+		if strings.EqualFold(v, "none") {
+			return ""
+		}
+		return v
+	}
+	return defaultLocalRelayIP
+}
+
+// localSourceAllowed reports whether a request source may use
+// /local/ routes and receive the session-bearing index.html.
+func localSourceAllowed(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	if relay := localRelayIP(); relay != "" {
+		if rip := net.ParseIP(relay); rip != nil && rip.Equal(ip) {
+			return true
+		}
+	}
+	for _, extra := range strings.Split(os.Getenv("MUSEBRIDGE_LOCAL_ALLOW_IPS"), ",") {
+		if eip := net.ParseIP(strings.TrimSpace(extra)); eip != nil && eip.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// exchangeClientIP is the rate-limit bucket key for pairing
+// exchanges. Knocks arriving through the Osaka knock relay all
+// share the relay's Link source address, so bucketing by
+// RemoteAddr alone put every real knock in one shared bucket (an
+// attacker could exhaust it and lock out the owner's invite).
+// The relay forwards the real client in X-Forwarded-For; that
+// header is trusted ONLY when the direct source is the relay
+// member itself — a node knocking directly over Link cannot spoof
+// its bucket by sending the header.
+func exchangeClientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	host = strings.Trim(host, "[]")
+	if relay := localRelayIP(); relay != "" && host == relay {
+		xff := r.Header.Get("X-Forwarded-For")
+		parts := strings.Split(xff, ",")
+		for i := len(parts) - 1; i >= 0; i-- {
+			cand := strings.TrimSpace(parts[i])
+			if net.ParseIP(cand) != nil {
+				return "relay:" + cand
+			}
+		}
+	}
+	return host
+}
+
 // securityGuard wraps the whole mux: Host allowlist everywhere,
-// plus loopback-or-Link-peer + Origin + session token on /local/
-// routes. The phone UI path arrives from the Link /24 (see
-// linkPeer) and still needs the session token.
+// plus loopback-or-Osaka-relay + Origin + session token on
+// /local/ routes. The phone UI path arrives from the Osaka
+// member (10.0.0.10) and still needs the session token; other
+// Link members (nodes) are refused even with a token.
 func (s *Server) securityGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.hostAllowed(r.Host) {
@@ -108,11 +188,7 @@ func (s *Server) securityGuard(next http.Handler) http.Handler {
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/local/") {
-			host, _, err := net.SplitHostPort(r.RemoteAddr)
-			if err != nil {
-				host = r.RemoteAddr
-			}
-			if ip := net.ParseIP(host); ip == nil || (!ip.IsLoopback() && !s.linkPeer(ip)) {
+			if !localSourceAllowed(r) {
 				writeJSON(w, http.StatusForbidden, map[string]any{"error": "local routes are loopback only"})
 				return
 			}
@@ -130,25 +206,4 @@ func (s *Server) securityGuard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// linkPeer reports whether ip sits in the same /24 as the EasyTier
-// listener (ExtraAddr, e.g. 10.0.0.1). The phone reaches the UI
-// through the Osaka node, so /local/ requests arrive from the Osaka
-// member (10.0.0.10), not loopback; the session token and Origin
-// checks below still gate every such request.
-func (s *Server) linkPeer(ip net.IP) bool {
-	if s.cfg.ExtraAddr == "" {
-		return false
-	}
-	h, _, err := net.SplitHostPort(s.cfg.ExtraAddr)
-	if err != nil {
-		return false
-	}
-	base := net.ParseIP(h).To4()
-	peer := ip.To4()
-	if base == nil || peer == nil {
-		return false
-	}
-	return base[0] == peer[0] && base[1] == peer[1] && base[2] == peer[2]
 }

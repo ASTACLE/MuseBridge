@@ -274,3 +274,66 @@ func TestCreateMeshDefaultsOff(t *testing.T) {
 		t.Fatalf("fresh token mesh must be all off: %+v", m)
 	}
 }
+
+// Mesh roles: legacy switches derive a tier without widening,
+// a stored role projects onto switches, and enforcement helpers
+// require tier AND switch.
+func TestMeshRoles(t *testing.T) {
+	legacy := []struct {
+		perms MeshPerms
+		role  string
+	}{
+		{MeshPerms{}, MeshRoleReport},
+		{MeshPerms{FileTransfer: true}, MeshRoleFile},
+		{MeshPerms{RemoteFolder: true, FolderDelete: true}, MeshRoleFile},
+		{MeshPerms{CrossExec: true}, MeshRoleExec},
+	}
+	for _, c := range legacy {
+		if got := c.perms.EffectiveRole(); got != c.role {
+			t.Errorf("%+v role=%s want %s", c.perms, got, c.role)
+		}
+		n := c.perms.Normalized()
+		if n.Role != c.role || n.FileTransfer != c.perms.FileTransfer ||
+			n.CrossExec != c.perms.CrossExec {
+			t.Errorf("legacy normalize changed switches: %+v -> %+v", c.perms, n)
+		}
+	}
+	// Legacy exactness: folder-only node still cannot transfer files.
+	folderOnly := MeshPerms{RemoteFolder: true}
+	if folderOnly.CanFileTransfer() || !folderOnly.CanFolderRead() {
+		t.Error("legacy folder-only semantics changed")
+	}
+	// Role projection.
+	report := MeshPerms{Role: MeshRoleReport, FileTransfer: true, CrossExec: true, FolderDelete: true}
+	if err := report.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if report.CanFileTransfer() || report.CanCrossExec() || report.CanFolderDelete() {
+		t.Errorf("report role must force all switches off: %+v", report)
+	}
+	file := MeshPerms{Role: MeshRoleFile, FolderWrite: true}
+	if err := file.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if !file.CanFileTransfer() || !file.CanFolderRead() || !file.CanFolderWrite() ||
+		file.CanFolderDelete() || file.CanCrossExec() {
+		t.Errorf("file role projection wrong: %+v", file)
+	}
+	exec := MeshPerms{Role: MeshRoleExec}
+	if err := exec.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	if !exec.CanCrossExec() || !exec.CanFileTransfer() {
+		t.Errorf("exec role projection wrong: %+v", exec)
+	}
+	bad := MeshPerms{Role: "admin"}
+	if err := bad.Normalize(); err == nil {
+		t.Error("invalid role accepted")
+	}
+	// Tier caps drifted switches: role=file with cross_exec=true
+	// in a hand-edited record still cannot exec.
+	drift := MeshPerms{Role: MeshRoleFile, FileTransfer: true, RemoteFolder: true, CrossExec: true}
+	if drift.CanCrossExec() {
+		t.Error("file tier must cap cross_exec")
+	}
+}

@@ -83,7 +83,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 			"id": a.ID, "name": a.Name, "scopes": a.Scopes, "roots": a.Roots,
 			"state": state, "running_tasks": running[a.ID],
 			"created_at": a.CreatedAt, "has_access_key": hasKey[a.ID],
-			"network_enabled": a.NetworkEnabled, "mesh": a.Mesh,
+			"network_enabled": a.NetworkEnabled, "mesh": a.Mesh.Normalized(),
 		}
 		if a.Device != "" {
 			row["device"] = a.Device

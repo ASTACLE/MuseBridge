@@ -32,33 +32,36 @@ import (
 
 // Server is the loopback-only HTTP server.
 type Server struct {
-	cfg       config.Config
-	mcp       *mcp.Client
-	roots     *files.Roots
-	guard     *files.Guard
-	tokens    *token.Store
-	act       *activity.Store
-	jobs      *exec.JobStore
-	audit     *audit.Logger
-	runner    *exec.Runner
-	plugins   *plugins.Store
-	elev      *elevated.Store
-	cpMu      sync.Mutex
-	cps       map[string]checkpoint.Info
-	execSlots map[string]chan struct{}
-	unauth    unauthLimiter
-	pair      *pairStore
-	nodes     *nodeStore
-	nodesOnce sync.Once
-	mesh      *meshStore
-	meshOnce  sync.Once
-	http      *http.Server
-	ln        net.Listener
-	extraMu   sync.Mutex
-	extraLn   net.Listener
-	extraOff  bool
-	session   string
-	policy    *policy.Manager
+	cfg         config.Config
+	mcp         *mcp.Client
+	roots       *files.Roots
+	guard       *files.Guard
+	tokens      *token.Store
+	act         *activity.Store
+	jobs        *exec.JobStore
+	audit       *audit.Logger
+	runner      *exec.Runner
+	plugins     *plugins.Store
+	elev        *elevated.Store
+	cpMu        sync.Mutex
+	cps         map[string]checkpoint.Info
+	execSlots   map[string]chan struct{}
+	unauth      unauthLimiter
+	pair        *pairStore
+	nodes       *nodeStore
+	nodesOnce   sync.Once
+	signing     *signingStore
+	signingErr  error
+	signingOnce sync.Once
+	mesh        *meshStore
+	meshOnce    sync.Once
+	http        *http.Server
+	ln          net.Listener
+	extraMu     sync.Mutex
+	extraLn     net.Listener
+	extraOff    bool
+	session     string
+	policy      *policy.Manager
 	// OpenMainWindow is set by main: the floating window's expand
 	// button asks the shell to show the main window.
 	OpenMainWindow func()
