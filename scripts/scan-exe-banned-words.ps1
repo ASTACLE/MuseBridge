@@ -21,6 +21,9 @@ if ($Path.Count -eq 0) {
               "musebridge-elevated.exe", "musebridge-console.exe") |
         ForEach-Object { Join-Path $root $_ }
 }
+# -File invocation joins array arguments into one comma string;
+# split it back so both calling forms work.
+$Path = @($Path | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $needles = @("mimi|katz", "sekur|lsa", "l|sass", "ntds|util", "vss|admin") |
     ForEach-Object { $_ -replace '\|', '' }
 
