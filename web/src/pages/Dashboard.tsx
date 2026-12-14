@@ -48,6 +48,8 @@ export default function Dashboard({
   const jobs = jobsLoad.data;
   const [peek, setPeek] = useState<JobView | null>(null);
   const [showAllEvents, setShowAllEvents] = useState(false);
+  const [openSecurity, setOpenSecurity] = useState<number | null>(null);
+  const securityEvents = activity?.security_events ?? [];
 
   const report = activity?.reports[0];
   const events = activity?.events ?? [];
@@ -152,6 +154,37 @@ export default function Dashboard({
           onClick={() => onNavigate("access")}
         />
       </div>
+
+      {securityEvents.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">安全事件</h2>
+          <Card variant="list">
+            <CardContent className="flex flex-col">
+              {securityEvents.slice(0, 10).map((e) => (
+                <div key={e.id} className="flex flex-col">
+                  <ListRowButton
+                    aria-expanded={openSecurity === e.id}
+                    onClick={() => setOpenSecurity(openSecurity === e.id ? null : e.id)}
+                  >
+                    <StatusDot tone="bad" />
+                    <span className="min-w-0 flex-1 truncate text-sm">
+                      {e.detail || e.target}
+                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                      {new Date(e.at).toLocaleTimeString()} · {timeAgo(e.at)}
+                    </span>
+                  </ListRowButton>
+                  {openSecurity === e.id && (
+                    <p className="px-3 pb-2 font-mono text-xs break-all text-muted-foreground">
+                      {TOOL_LABEL[e.tool] ?? e.tool} · {e.target}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </section>
+      )}
 
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold">实时活动</h2>

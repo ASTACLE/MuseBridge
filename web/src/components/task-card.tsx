@@ -331,9 +331,9 @@ export function TaskCard({
         <div ref={pillAreaRef} className="relative min-h-0 flex-1">
           <div ref={streamRef} onScroll={onStreamScroll}
             className="h-full overflow-y-auto pr-1">
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-3 px-1">
             {task.instruction && (
-              <div className="my-2 ml-auto w-fit max-w-md rounded-xl bg-secondary px-4 py-2 text-sm leading-relaxed">
+              <div className="my-1 ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                 {task.instruction}
               </div>
             )}
@@ -347,7 +347,7 @@ export function TaskCard({
                     ? item.detail
                     : "";
                   return (
-                    <p key={item.key} className="py-1 text-sm leading-relaxed">
+                    <p key={item.key} className="max-w-prose px-1 py-1 text-sm leading-relaxed">
                       {item.text}
                       {detail && <span className="text-muted-foreground"> {detail}</span>}
                     </p>
@@ -363,13 +363,13 @@ export function TaskCard({
                   );
                 case "directive":
                   return (
-                    <div key={item.key} className="my-2 ml-auto w-fit max-w-md rounded-xl bg-secondary px-4 py-2 text-sm leading-relaxed">
+                    <div key={item.key} className="my-1 ml-auto w-fit max-w-5/6 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                       {item.text}
                     </div>
                   );
                 case "blocked":
                   return (
-                    <p key={item.key} className="rounded-xl bg-bad-bg/60 px-3 py-2 text-sm leading-relaxed">
+                    <p key={item.key} className="max-w-prose rounded-xl bg-bad-bg/50 px-4 py-3 text-sm leading-relaxed">
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );

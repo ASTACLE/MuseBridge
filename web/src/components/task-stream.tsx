@@ -374,7 +374,7 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
   return (
     <div>
       <button
-        className="flex w-full items-start gap-2 rounded-full px-2 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:bg-muted/50"
+        className="flex w-full items-start gap-2 rounded-full px-1 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:bg-muted/50"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >

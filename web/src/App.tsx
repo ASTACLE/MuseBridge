@@ -342,7 +342,7 @@ function Shell() {
           return (
             <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item", active && "mb-bottom-active")}>
               <span className="mb-bottom-pill relative">
-                <Icon className="size-5" />
+                <Icon className="size-6" />
                 {badge > 0 && (
                   <span className="absolute -top-2 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
                     {badge > 99 ? "99+" : badge}

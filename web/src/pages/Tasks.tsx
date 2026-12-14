@@ -172,7 +172,7 @@ export default function Tasks() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
-      <ApprovalsPanel securityEvents={activity?.security_events} />
+      <ApprovalsPanel />
       {waiting > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm"

@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { ShieldAlertIcon } from "lucide-react";
+import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { getJson, postJson } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
-/* Approvals panel (items 2/5/6): ask-tier requests park here with
- * the FULL command/target (never truncated), why it needs approval,
- * and whether it can be undone. Reject carries a reason back to the
- * agent. Approve can mint a scoped grant (this task / this dir,
- * TTL-bound) so repeats stop nagging. Security anchors (rejections,
- * 403s, sensitive paths) pin above the stream, never folded. */
+/* Approvals panel, Muse approval-card form (2026-12-14, user
+ * approved the Muse reference screenshots): one plain-language
+ * question as the title, the exact payload in a small grey block,
+ * Allow / Deny as the only two primary buttons. Scoped grants and
+ * the reject reason live behind 更多选项， never spread open.
+ * The payload is still shown in full (wrapped, scrollable) —
+ * what you see is exactly what the approval hash binds. */
 
 export type Approval = {
   id: string;
@@ -30,25 +31,59 @@ export type Approval = {
   };
 };
 
-export type SecurityEvent = {
-  id: number;
-  at: string;
-  tool: string;
-  target: string;
-  detail?: string;
-  security?: boolean;
-};
+/** One plain-language question, Muse-card style. */
+export function approvalTitle(a: Approval): string {
+  const hosts = [...new Set(
+    [...a.full_text.matchAll(/https?:\/\/([^/\s'"`);]+)/g)].map((m) => m[1]),
+  )];
+  switch (a.decision.rule) {
+    case "ask.network":
+      if (hosts.length === 1) return `允许 Muse 联网访问 ${hosts[0]} 吗`;
+      if (hosts.length > 1) return `允许 Muse 联网访问 ${hosts[0]} 等 ${hosts.length} 个地址吗`;
+      return "允许 Muse 联网或往外发数据吗";
+    case "ask.git-push":
+      return "允许 Muse 把代码推到远端仓库吗";
+    case "ask.delete":
+      return "允许 Muse 删除文件吗";
+    case "ask.perm":
+      return "允许 Muse 改文件权限吗";
+    case "ask.install":
+      return "允许 Muse 安装软件吗";
+    case "ask.service":
+      return "允许 Muse 注册服务或计划任务吗";
+    case "ask.registry":
+      return "允许 Muse 改注册表吗";
+    case "ask.nested-shell":
+      return "允许 Muse 套一层 shell 执行吗";
+    case "ask.substitution":
+      return "允许 Muse 执行这条藏了联网或删除的命令吗";
+    case "ask.kill":
+      return "允许 Muse 结束进程吗";
+    default:
+      return a.decision.exfil
+        ? "允许 Muse 联网或往外发数据吗"
+        : a.decision.perm_change
+          ? "允许 Muse 改权限吗"
+          : "允许 Muse 执行这条命令吗";
+  }
+}
 
 const LEVEL_LABEL: Record<string, string> = {
-  readonly: "只读",
-  reversible: "可回滚",
-  sensitive: "敏感",
-  critical: "高危",
+  readonly: "只读", reversible: "可回滚", sensitive: "敏感", critical: "高危",
 };
 
-export function ApprovalsPanel({ securityEvents }: { securityEvents?: SecurityEvent[] }) {
+function expiryText(expiresAt: string): string {
+  const ms = new Date(expiresAt).getTime() - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "已过期";
+  const min = Math.ceil(ms / 60000);
+  return min <= 1 ? "1 分钟内有效" : `${min} 分钟内有效`;
+}
+
+export function ApprovalsPanel() {
   const [pending, setPending] = useState<Approval[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [moreOpen, setMoreOpen] = useState<Record<string, boolean>>({});
+  const [rejectArmed, setRejectArmed] = useState<Record<string, boolean>>({});
   const load = () =>
     getJson<{ pending: Approval[] }>("/local/v1/approvals")
       .then((d) => setPending(d.pending ?? []))
@@ -74,64 +109,91 @@ export function ApprovalsPanel({ securityEvents }: { securityEvents?: SecurityEv
     }
   };
 
-  if (pending.length === 0 && !(securityEvents && securityEvents.length > 0)) return null;
+  if (pending.length === 0) return null;
   return (
     <div className="flex shrink-0 flex-col gap-2">
       {pending.map((a) => (
-        <Card key={a.id} className="border-warn-foreground/40">
+        <Card key={a.id}>
           <CardContent className="flex flex-col gap-2 text-sm">
-            <div className="flex items-center gap-2 font-medium">
-              <ShieldAlertIcon className="size-4" />
-              等你审批 · {LEVEL_LABEL[a.decision.level] ?? a.decision.level}
-              {a.decision.exfil ? " · 要联网/外发" : ""}
-              {a.decision.perm_change ? " · 改权限" : ""}
+            <div className="flex items-center gap-2">
+              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
+                <ShieldAlertIcon className="size-4" />
+              </span>
+              <span className="font-semibold">{approvalTitle(a)}</span>
             </div>
-            <p className="text-muted-foreground">{a.decision.reasons.join("；")}</p>
-            {/* Full payload, wrapped, never truncated: what you see
-                is exactly what the hash binds. */}
-            <pre className="max-h-40 overflow-auto rounded-lg bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-all">
+            {/* Full payload, wrapped, never truncated. */}
+            <pre className="max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all">
               {a.full_text}
             </pre>
-            {(a.request.target || a.request.dir) && (
-              <p className="text-xs text-muted-foreground break-all">
-                目标：{a.request.target || a.request.dir}
-              </p>
-            )}
             <p className="text-xs text-muted-foreground">
-              {a.decision.reversible ? "能撤销：可通过任务撤销回滚。" : "不能撤销：执行后找不回来，确认再点。"}
-              审批绑定这条完整载荷，改一个字都要重新批；10 分钟内有效，只能用一次。
+              {LEVEL_LABEL[a.decision.level] ?? a.decision.level}
+              {a.decision.reasons.length > 0 && ` · ${a.decision.reasons.join("；")}`} ·{" "}
+              {a.decision.reversible ? "能撤销" : "不能撤销"} · {expiryText(a.expires_at)} ·
+              改一个字都要重新批
+              {a.request.dir ? (
+                <span className="break-all"> · 在 {a.request.dir}</span>
+              ) : a.request.target ? (
+                <span className="break-all"> · 目标：{a.request.target}</span>
+              ) : null}
             </p>
-            <Input
-              placeholder="拒绝理由（可选，会回传给 Muse）"
-              aria-label="拒绝理由"
-              value={reasons[a.id] ?? ""}
-              onChange={(e) => setReasons((p) => ({ ...p, [a.id]: e.target.value }))}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => void decide(a, true)}>批准这一次</Button>
-              <Button size="sm" variant="outline" onClick={() => void decide(a, true, "task")}>
-                本任务内同类都批（2 小时）
+            <div className="flex flex-col gap-2">
+              <Button className="w-full" onClick={() => void decide(a, true)}>
+                批准
               </Button>
-              <Button size="sm" variant="outline" onClick={() => void decide(a, true, "dir")}>
-                本目录同类都批（2 小时）
+              <Button
+                variant="secondary"
+                className="w-full"
+                onClick={() => {
+                  // First tap opens the reason box (never send an
+                  // empty-reason reject by accident); second confirms.
+                  if (!rejectArmed[a.id]) {
+                    setRejectArmed((p) => ({ ...p, [a.id]: true }));
+                    setMoreOpen((p) => ({ ...p, [a.id]: true }));
+                    requestAnimationFrame(() =>
+                      document.getElementById(`reject-reason-${a.id}`)?.focus(),
+                    );
+                    return;
+                  }
+                  void decide(a, false);
+                }}
+              >
+                {rejectArmed[a.id] ? "确认拒绝（理由可不填）" : "拒绝"}
               </Button>
-              <Button size="sm" variant="destructive-outline" onClick={() => void decide(a, false)}>拒绝</Button>
             </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start px-1 text-xs text-muted-foreground"
+              aria-expanded={!!moreOpen[a.id]}
+              onClick={() => setMoreOpen((p) => ({ ...p, [a.id]: !p[a.id] }))}
+            >
+              更多选项
+              <ChevronDownIcon
+                className={`size-3.5 transition-transform ${moreOpen[a.id] ? "rotate-180" : ""}`}
+              />
+            </Button>
+            {moreOpen[a.id] && (
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void decide(a, true, "task")}>
+                    本任务内同类都批（2 小时）
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void decide(a, true, "dir")}>
+                    本目录同类都批（2 小时）
+                  </Button>
+                </div>
+                <Input
+                  id={`reject-reason-${a.id}`}
+                  placeholder="拒绝理由（可选，会回传给 Muse）"
+                  aria-label="拒绝理由"
+                  value={reasons[a.id] ?? ""}
+                  onChange={(e) => setReasons((p) => ({ ...p, [a.id]: e.target.value }))}
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
       ))}
-      {securityEvents && securityEvents.length > 0 && (
-        <Card>
-          <CardContent className="flex flex-col gap-1 text-xs">
-            <div className="font-medium">安全事件（置顶，不折叠）</div>
-            {securityEvents.slice(0, 5).map((e) => (
-              <p key={e.id} className="break-all text-muted-foreground">
-                {new Date(e.at).toLocaleTimeString()} · {e.detail || e.target}
-              </p>
-            ))}
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }
