@@ -2,15 +2,13 @@
 #
 #   scripts\deploy.ps1
 #
-# Pipeline (fail-fast: the first failure stops the deploy and the
-# app is left stopped; fix the cause and re-run):
+# Pipeline (fail-fast; build runs before stopping the old version,
+# so a build failure leaves the old version serving):
 #   1. preflight  - resolve paths/version, optional proxy
-#   2. stop       - stop the running musebridge.exe (only the one
-#                   under the deploy dirs; a musebridge running
-#                   from elsewhere aborts the deploy, because the
-#                   health check would otherwise pass against the
-#                   old instance on the same port)
-#   3. build      - scripts/build.ps1 (frontend + Go + package)
+#   2. build      - scripts/build.ps1 (frontend + Go + package);
+#                   old version stays up during the slow build
+#   3. stop       - stop the running musebridge.exe (only the one
+#                   under the deploy dirs)
 #   4. deploy     - copy musebridge.exe + musebridge-launcher.exe
 #                   to BOTH the v03 root and the release runtime
 #                   dir (release/MuseBridge-<version>/)
@@ -115,7 +113,28 @@ Write-Host "repo root:  $RepoRoot"
 Write-Host "deploy to:  $DeployRoot"
 Write-Host "release dir: $ReleaseDir"
 
-# --- 2. stop the running instance ---------------------------------
+# --- 2. build FIRST (old version stays up during the slow
+# pnpm/go build; stopping first left MB offline for minutes and
+# the scheduled task revived the old release mid-build) -------------------------------------------------------
+if ($SkipBuild) {
+    Step "build skipped (-SkipBuild)"
+} else {
+    Step "build (scripts/build.ps1)"
+    Push-Location $RepoRoot
+    try {
+        & $buildScript
+    } finally {
+        Pop-Location
+    }
+}
+foreach ($name in $exeNames) {
+    $src = Join-Path $RepoRoot $name
+    if (-not (Test-Path $src)) {
+        throw "built exe missing: $src"
+    }
+}
+
+# --- 3. stop the running instance ---------------------------------
 Step "stop running musebridge"
 # A locked launcher means a job is running through it; abort
 # before touching anything rather than half-deploying.
@@ -158,25 +177,6 @@ if ($toStop.Count -gt 0) {
     Start-Sleep -Seconds 1
 } else {
     Write-Host "no running instance"
-}
-
-# --- 3. build -------------------------------------------------------
-if ($SkipBuild) {
-    Step "build skipped (-SkipBuild)"
-} else {
-    Step "build (scripts/build.ps1)"
-    Push-Location $RepoRoot
-    try {
-        & $buildScript
-    } finally {
-        Pop-Location
-    }
-}
-foreach ($name in $exeNames) {
-    $src = Join-Path $RepoRoot $name
-    if (-not (Test-Path $src)) {
-        throw "built exe missing: $src"
-    }
 }
 
 # --- 4. deploy to both places ---------------------------------------
