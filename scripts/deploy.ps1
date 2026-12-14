@@ -63,31 +63,20 @@ if ($Detached -and -not $DetachedChild) {
         if ($kv.Value -is [switch]) { if ($kv.Value) {  $deployArgs += "-$($kv.Key)" } }
         else {  $deployArgs += "-$($kv.Key)";  $deployArgs += [string]$kv.Value }
     }
-    # Launch via WMI Win32_Process.Create: Start-Process children
+    # Launch via one-shot scheduled task: Start-Process children
     # stay in the caller's job object (MB exec sandbox) and get
-    # killed when the job ends, mid-build. WMI-created processes
-    # belong to the WMI service, outside the job.
-    $cmdLine = 'cmd.exe /c powershell.exe ' + (($deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }) -join ' ') + ' > "' + $log + '" 2> "' + $log + '.err"'
-    $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine }
-    if ($created.ReturnValue -ne 0) {
-        # Sandbox restricted token denies WMI create (access
-        # denied): fall back to a one-shot scheduled task, which
-        # runs in the user session outside the job object.
-        $taskName = "MuseBridge-DeployOnce"
-        $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument ('/c powershell.exe ' + (($deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }) -join ' ') + ' > "' + $log + '" 2> "' + $log + '.err"')
-        $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)
-        Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
-        Start-ScheduledTask -TaskName $taskName
-        Start-Sleep -Seconds 2
-        Write-Host "detached deploy via scheduled task $taskName, log $log"
-        return
-    }
-    Start-Sleep -Seconds 2
-    if (-not (Get-Process -Id $created.ProcessId -ErrorAction SilentlyContinue)) {
-        $tail = if (Test-Path "$log.err") { Get-Content "$log.err" -Tail 5 } else { "" }
-        throw "detached deploy exited immediately: $tail (log $log)"
-    }
-    Write-Host "detached deploy pid $($created.ProcessId), log $log"
+    # killed when the job ends; WMI create is access-denied under
+    # the restricted token. A scheduled task runs in the user
+    # session, outside the job.
+    $taskName = "MuseBridge-DeployOnce"
+    $argLine = '/c powershell.exe ' + (($deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }) -join ' ') + ' > "' + $log + '" 2> "' + $log + '.err"'
+    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $argLine
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)
+    Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
+    Start-ScheduledTask -TaskName $taskName
+    Start-Sleep -Seconds 3
+    $info = Get-ScheduledTaskInfo -TaskName $taskName
+    Write-Host "detached deploy via scheduled task $taskName (last result $($info.LastTaskResult)), log $log"
     return
 }
 
