@@ -136,6 +136,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v2/pairing/exchange", s.pairingExchangeV2Handler)
 	mux.HandleFunc("/local/v1/settings/link-secret", s.localLinkSecretHandler)
 	mux.HandleFunc("/local/v1/signing-keys", s.localSigningKeysHandler)
+	mux.HandleFunc("/local/v1/self-update/verify", s.localSelfUpdateVerifyHandler)
 	mux.HandleFunc("/local/v1/plugins/remove", s.localPluginRemoveHandler)
 	mux.HandleFunc("/local/v1/market", s.localMarketHandler)
 	mux.HandleFunc("/local/v1/market/switch", s.localMarketSwitchHandler)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon, EyeIcon, FilePenIcon, SearchIcon, TerminalIcon, Undo2Icon, WrenchIcon } from "lucide-react";
 import { controlTask, getTaskChanges, retryCheckpoint, undoTask, type ActivityEvent, type TaskChange, type TaskInfo } from "@/lib/api";
 import { formatBytes, timeAgo } from "@/lib/format";
@@ -344,6 +344,21 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
   return items;
 }
 
+/* Single semantic bubble renderer (2026-12-14): narration, tool
+ * groups, finish evidence and the change summary all render
+ * INSIDE one assistant bubble — nothing hangs under it. Radius
+ * is explicit 24px on all corners (Muse mobile sample); width
+ * floors when the bubble carries folded rows so the summary
+ * label can never be squeezed into vertical text. */
+export function AssistantBubble({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+  return (
+    <div data-mb-assistant-bubble="" className={cn(
+      "mr-auto max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md",
+      wide ? "w-full" : "w-fit",
+    )}>{children}</div>
+  );
+}
+
 function EventDetail({ e }: { e: ActivityEvent }) {
   return (
     <div className="py-1">
@@ -354,7 +369,7 @@ function EventDetail({ e }: { e: ActivityEvent }) {
             e.status === "ok" ? "bg-ok" : e.status === "running" ? "bg-primary animate-pulse" : "bg-bad",
           )}
         />
-        <span className="min-w-0 flex-1 text-xs break-all text-muted-foreground" title={e.detail || e.target}>
+        <span className="min-w-0 flex-1 text-xs [overflow-wrap:anywhere] text-muted-foreground" title={e.detail || e.target}>
           <span className="font-medium text-foreground/80">{eventLabel(e)}</span>
           {e.detail && e.detail !== e.target ? <span>{` · ${e.detail}`}</span> : null}
         </span>
@@ -392,12 +407,12 @@ export function GroupLine({ category, events, now, defaultOpen = false, bare = f
   return (
     <div data-mb-bubble-tools="" className={bare ? "" : "mt-2 border-t border-foreground/10 pt-2"}>
       <button
-        className="flex w-full items-start gap-2 rounded-full px-1 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:text-foreground"
+        className="flex w-full flex-wrap items-start gap-x-2 gap-y-1 rounded-lg px-1 py-1 text-left text-xs leading-relaxed text-muted-foreground hover:text-foreground"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
         <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse", hasError && !running && "text-bad-foreground")} />
-        <span className={cn("min-w-0 flex-1 break-all", running && "text-foreground/80")}>{groupLabel(category, events)}</span>
+        <span data-mb-tool-label="" className={cn("min-w-40 flex-1 [overflow-wrap:anywhere]", running && "text-foreground/80")}>{groupLabel(category, events)}</span>
         {(added > 0 || removed > 0) && (
           <span className="shrink-0 text-xs tabular-nums"><span className="text-ok-foreground">+{added}</span> <span className="text-bad-foreground">-{removed}</span></span>
         )}
@@ -421,11 +436,11 @@ export function GroupLine({ category, events, now, defaultOpen = false, bare = f
  * the narrative flow (no big card), then one grey summary line
  * （验证通过 · N 个测试 · 已部署 · 改动 N 个文件） that expands
  * to the evidence/file detail on click. */
-export function FinishLine({ e, groups = [], now }: { e: ActivityEvent; groups?: ToolGroup[]; now?: number }) {
+export function FinishLine({ e, groups = [], now, children }: { e: ActivityEvent; groups?: ToolGroup[]; now?: number; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { conclusion, line, details } = finishSummary(e);
   return (
-    <div data-mb-assistant-bubble="" className="mr-auto w-fit max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 sm:max-w-md">
+    <AssistantBubble wide={groups.length > 0 || !!children}>
       <p className="flex items-start gap-2 text-sm leading-relaxed">
         <CheckIcon className="mt-1 size-4 shrink-0 text-ok-foreground" />
         <span className="min-w-0 flex-1">{conclusion}</span>
@@ -434,7 +449,7 @@ export function FinishLine({ e, groups = [], now }: { e: ActivityEvent; groups?:
         <Button
           variant="ghost"
           size="sm"
-          className="mt-1 h-7 gap-1 px-2 text-xs font-normal text-muted-foreground"
+          className="mt-1 h-auto min-h-7 gap-1 px-2 py-1 text-left text-xs font-normal whitespace-normal text-muted-foreground"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
         >
@@ -445,14 +460,15 @@ export function FinishLine({ e, groups = [], now }: { e: ActivityEvent; groups?:
       {open && details.length > 0 && (
         <ul className="mt-1 ml-2 flex flex-col gap-1 border-l pl-3">
           {details.map((d) => (
-            <li key={d} className="text-xs leading-relaxed break-all text-muted-foreground">{d}</li>
+            <li key={d} className="text-xs leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{d}</li>
           ))}
         </ul>
       )}
       {groups.map((g, i) => (
         <GroupLine key={i} category={g.category} events={g.events} now={now} />
       ))}
-    </div>
+      {children}
+    </AssistantBubble>
   );
 }
 
@@ -531,7 +547,7 @@ export function Changes({ task }: { task: TaskInfo }) {
     // this PC); repeating the full explanation every render
     //spammed the stream end. Details live in the title tooltip.
     return (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div data-mb-changes="" className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-foreground/10 pt-2">
         <p className="text-xs text-muted-foreground"
           title="现在补留的话，存档点是此刻的状态，之后撤销只退回补留这一刻，退不回任务开始前。">
           {checkpointNoteOnce(task.checkpoint?.note ?? "未留存档点，改动不可撤销。", task.id)}
@@ -564,7 +580,7 @@ export function Changes({ task }: { task: TaskInfo }) {
   const removed = (changes ?? []).reduce((a, c) => a + c.removed, 0);
   const files = splitDiff(diff);
   return (
-    <div className="flex flex-col gap-1">
+    <div data-mb-changes="" className="mt-2 flex flex-col gap-1 border-t border-foreground/10 pt-2">
       <div className="flex flex-wrap items-center gap-2">
         <button
           className="inline-flex items-center gap-2 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted/50"

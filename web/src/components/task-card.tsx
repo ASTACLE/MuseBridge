@@ -4,7 +4,7 @@ import { ArrowDownIcon, CheckIcon, ChevronDownIcon,
 import type { ActivityEvent, TaskInfo } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { blockedText, buildStream, Changes, elapsed, FinishLine, GroupLine } from "@/components/task-stream";
+import { AssistantBubble, blockedText, buildStream, Changes, elapsed, FinishLine, GroupLine } from "@/components/task-stream";
 import { lastActionText, silenceState, silentWord, stallFeedbackText, TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { useStatus } from "@/lib/status";
@@ -37,6 +37,14 @@ export function TaskCard({
     : task.finished_at ? new Date(task.finished_at).getTime() : now;
   const doneCount = task.plan.filter((s) => s.status === "done").length;
   const stream = buildStream(events);
+  // Change summary is part of the assistant's last bubble
+  // (semantic unification), never a bare row under the stream.
+  const changesHost = (() => {
+    for (let i = stream.length - 1; i >= 0; i--) {
+      if (stream[i].kind === "narration" || stream[i].kind === "finish") return i;
+    }
+    return -1;
+  })();
   const statusWord =
     task.status === "stalled" ? "已停滞（超过 5 分钟没心跳，不再计入进行中）"
     : task.status === "closeable" ? "可关闭（空闲超过 1 小时）"
@@ -253,32 +261,33 @@ export function TaskCard({
         <div className="relative min-h-0 flex-1">
           <div ref={streamRef} onScroll={onStreamScroll}
             className="h-full overflow-y-auto pr-1">
-          <div className="flex flex-col gap-3 px-1">
+          <div className="flex flex-col gap-3 px-1 pt-2">
             {task.instruction && (
               <div className="ml-auto w-fit max-w-3/4 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                 {task.instruction}
               </div>
             )}
             {stream.length === 0 && (
-              <div data-mb-assistant-bubble="" className="mr-auto w-fit max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed">{task.doing || "等待第一次汇报…"}</div>
+              <AssistantBubble>{task.doing || "等待第一次汇报…"}<Changes task={task} /></AssistantBubble>
             )}
-            {stream.map((item) => {
+            {stream.map((item, idx) => {
               switch (item.kind) {
                 case "narration": {
                   const detail = item.detail && item.detail !== item.text && item.detail !== "task started" && !item.text.includes(item.detail)
                     ? item.detail
                     : "";
                   return (
-                    <div key={item.key} data-mb-assistant-bubble="" className="mr-auto w-fit max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+                    <AssistantBubble key={item.key} wide={item.groups.length > 0 || idx === changesHost}>
                       {item.text && <span>{item.text}{detail && <span className="text-muted-foreground"> {detail}</span>}</span>}
                       {item.groups.map((g, i) => (
                         <GroupLine key={i} category={g.category} events={g.events} now={now} bare={!item.text && i === 0} />
                       ))}
-                    </div>
+                      {idx === changesHost && <Changes task={task} />}
+                    </AssistantBubble>
                   );
                 }
                 case "finish":
-                  return <FinishLine key={item.key} e={item.e} groups={item.groups} now={now} />;
+                  return <FinishLine key={item.key} e={item.e} groups={item.groups} now={now}>{idx === changesHost && <Changes task={task} />}</FinishLine>;
                 case "system":
                   return (
                     <p key={item.key} className="px-1 text-xs leading-relaxed text-muted-foreground">
@@ -299,10 +308,11 @@ export function TaskCard({
                   );
               }
             })}
+            {changesHost === -1 && stream.length > 0 && (
+              <AssistantBubble wide><Changes task={task} /></AssistantBubble>
+            )}
           </div>
 
-
-          <Changes task={task} />
           {/* Spacer so the last stream items can scroll clear of
               the floating pill and the jump button instead of
               hiding behind them: 128px spacer > jump top offset

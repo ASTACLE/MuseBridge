@@ -45,8 +45,34 @@ param(
     # direct Start-Process of the release-dir exe.
     [string]$TaskName = "MuseBridge-Launch",
     # Re-deploy the exes already built in RepoRoot (no rebuild).
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    # Relaunch detached (own process, log file) and return at
+    # once. Root fix: when deploy runs as an MB exec job, stopping
+    # MB killed the deploy child mid-switch. Detached survives.
+    [switch]$Detached,
+    [switch]$DetachedChild
 )
+
+if ($Detached -and -not $DetachedChild) {
+    $logDir = Join-Path $env:TEMP "musebridge-deploy"
+    New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+    $log = Join-Path $logDir ("deploy-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID.log")
+    $deployArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-DetachedChild")
+    foreach ($kv in $PSBoundParameters.GetEnumerator()) {
+        if ($kv.Key -eq "Detached") { continue }
+        if ($kv.Value -is [switch]) { if ($kv.Value) {  $deployArgs += "-$($kv.Key)" } }
+        else {  $deployArgs += "-$($kv.Key)";  $deployArgs += [string]$kv.Value }
+    }
+    $quoted = $deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }
+    $proc = Start-Process powershell.exe -ArgumentList $quoted -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
+    Start-Sleep -Seconds 2
+    if ($proc.HasExited) {
+        $tail = if (Test-Path "$log.err") { Get-Content "$log.err" -Tail 5 } else { "" }
+        throw "detached deploy exited immediately (code $($proc.ExitCode)): $tail (log $log)"
+    }
+    Write-Host "detached deploy pid $($proc.Id), log $log"
+    return
+}
 
 $ErrorActionPreference = "Stop"
 
@@ -134,6 +160,55 @@ foreach ($name in $exeNames) {
     }
 }
 
+# --- 2.5 stage new release dir + manifest + pointer (atomic) ---
+Step "stage release dir (atomic)"
+$releaseRoot = Split-Path -Parent $ReleaseDir
+New-Item -ItemType Directory -Path $releaseRoot -Force | Out-Null
+$staging = Join-Path $releaseRoot ".staging-$version"
+if (Test-Path $staging) { Remove-Item $staging -Recurse -Force }
+New-Item -ItemType Directory -Path $staging -Force | Out-Null
+$manifestFiles = @()
+foreach ($name in $exeNames) {
+    Copy-Item (Join-Path $RepoRoot $name) (Join-Path $staging $name) -Force
+    $h = (Get-FileHash (Join-Path $staging $name) -Algorithm SHA256).Hash.ToLower()
+    $srcH = (Get-FileHash (Join-Path $RepoRoot $name) -Algorithm SHA256).Hash.ToLower()
+    if ($h -ne $srcH) { throw "staging hash mismatch: $name" }
+    $manifestFiles += [ordered]@{ name = $name; sha256 = $h; size = (Get-Item (Join-Path $staging $name)).Length }
+}
+$manifest = [ordered]@{ version = $version; files = $manifestFiles; issued_at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+$manifest | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $staging "update-manifest.json") -Encoding UTF8
+$prevPointer = $null
+$pointerFile = Join-Path $DeployRoot "current.json"
+if (Test-Path $pointerFile) { try { $prevPointer = Get-Content $pointerFile -Raw | ConvertFrom-Json } catch {} }
+$prevExe = $null
+if ($prevPointer -and $prevPointer.prev) { $prevExe = Join-Path $prevPointer.prev "musebridge.exe" }
+if ((-not $prevExe -or -not (Test-Path $prevExe)) -and $prevPointer -and $prevPointer.dir -and $prevPointer.dir -ne $ReleaseDir) {
+    $prevExe = Join-Path $prevPointer.dir "musebridge.exe"
+}
+if (-not $prevExe -or -not (Test-Path $prevExe)) {
+    # First pointer-era deploy: previous version is whatever is
+    # running now (its dir survives; new version stages beside it).
+    $runningNow = Get-Process musebridge -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($runningNow -and $runningNow.Path -and (Split-Path -Parent $runningNow.Path) -ne $ReleaseDir) {
+        $prevExe = $runningNow.Path
+    }
+}
+if ($prevExe -and -not (Test-Path $prevExe)) {
+    throw "recorded previous version missing: $prevExe; aborting before touching the running version"
+}
+$stagedInPlace = $false
+if ((Test-Path $ReleaseDir) -and -not (Test-SamePath $ReleaseDir $RepoRoot)) {
+    $backup = "$ReleaseDir.prev-" + [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    try { Move-Item $ReleaseDir $backup -ErrorAction Stop; Write-Host "previous release backed up: $backup" }
+    catch { Write-Host "release dir in use, deploying over it after stop: $($_.Exception.Message)" }
+}
+if (-not (Test-Path $ReleaseDir)) {
+    Move-Item $staging $ReleaseDir
+    $stagedInPlace = $true
+}
+$pointerTmp = "$pointerFile.tmp"
+Write-Host "staged: $ReleaseDir (stagedInPlace=$stagedInPlace); pointer flips after health passes"
+
 # --- 3. stop the running instance ---------------------------------
 Step "stop running musebridge"
 # A locked launcher means a job is running through it; abort
@@ -177,6 +252,14 @@ if ($toStop.Count -gt 0) {
     Start-Sleep -Seconds 1
 } else {
     Write-Host "no running instance"
+}
+
+if (-not $stagedInPlace -and (Test-Path $staging)) {
+    New-Item -ItemType Directory -Path $ReleaseDir -Force | Out-Null
+    foreach ($name in $exeNames + @("update-manifest.json")) {
+        Copy-Item (Join-Path $staging $name) (Join-Path $ReleaseDir $name) -Force
+    }
+    Remove-Item $staging -Recurse -Force
 }
 
 # --- 4. deploy to both places ---------------------------------------
@@ -278,6 +361,9 @@ while ((Get-Date) -lt $deadline) {
                     $paths = (Get-Process musebridge -ErrorAction SilentlyContinue).Path -join ', '
                     throw "health ok but running musebridge is not $wantExe (running: $paths)"
                 }
+                $pointer = [ordered]@{ version = $version; dir = $ReleaseDir; prev = $(if ($prevExe) { Split-Path -Parent $prevExe } else { "" }); at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+                $pointer | ConvertTo-Json | Set-Content $pointerTmp -Encoding UTF8
+                Move-Item $pointerTmp $pointerFile -Force
                 Write-Host "health ok: $($r.Content)"
                 Write-Host "deploy complete: $version -> $DeployRoot + $ReleaseDir"
                 return
@@ -291,4 +377,37 @@ while ((Get-Date) -lt $deadline) {
     }
     Start-Sleep -Seconds 2
 }
-throw "health check failed after ${HealthTimeoutSec}s ($lastError); the new exe was deployed and started - check the musebridge process and its log"
+# Health gate failed: roll back to the previous version and
+# restart it, so a bad build never leaves MB offline.
+Write-Host "health failed ($lastError); rolling back"
+Get-Process musebridge -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and (Test-UnderDir $_.Path $ReleaseDir) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+if ($prevExe -and (Test-Path $prevExe)) {
+    $rb = [ordered]@{ version = (Split-Path -Leaf (Split-Path -Parent $prevExe)); dir = (Split-Path -Parent $prevExe); prev = $ReleaseDir; at = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() }
+    $rb | ConvertTo-Json | Set-Content $pointerTmp -Encoding UTF8
+    Move-Item $pointerTmp $pointerFile -Force
+    $prevDir = Split-Path -Parent $prevExe
+    foreach ($name in $exeNames) {
+        $srcPrev = Join-Path $prevDir $name
+        if (Test-Path $srcPrev) { Copy-Item $srcPrev (Join-Path $DeployRoot $name) -Force -ErrorAction SilentlyContinue }
+    }
+    if ($TaskName) {
+        try {
+            $action = New-ScheduledTaskAction -Execute $prevExe -WorkingDirectory $prevDir
+            Set-ScheduledTask -TaskName $TaskName -Action $action -ErrorAction Stop | Out-Null
+        } catch { Write-Host "rollback task repoint denied: $($_.Exception.Message)" }
+    }
+    Start-Process -FilePath $prevExe -WorkingDirectory $prevDir
+    $rbDeadline = (Get-Date).AddSeconds(60)
+    $rbOk = $false
+    while ((Get-Date) -lt $rbDeadline) {
+        try {
+            $rr = Invoke-WebRequest -Uri $HealthUrl -TimeoutSec 5 -UseBasicParsing
+            if ($rr.StatusCode -eq 200 -and ($rr.Content | ConvertFrom-Json).ok -eq $true) { $rbOk = $true; break }
+        } catch {}
+        Start-Sleep -Seconds 2
+    }
+    throw "health check failed after ${HealthTimeoutSec}s ($lastError); rolled back to $prevExe, rollback health ok=$rbOk"
+}
+throw "health check failed after ${HealthTimeoutSec}s ($lastError); no previous version recorded for rollback"

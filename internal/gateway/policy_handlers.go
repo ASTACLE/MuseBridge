@@ -104,7 +104,10 @@ func (s *Server) checkPolicy(w http.ResponseWriter, tok *token.Token, req policy
 		}
 		autoClass, autoReason := policy.AutoNever, ""
 		if s.act.ApprovalMode() == activity.ApprovalAuto && !mgr.AutoPaused() {
-			autoClass, autoReason = policy.ClassifyAuto(req, dec, s.act.NetAllowlist())
+			scr := policy.Screen(req, dec, s.act.NetAllowlist())
+			mgr.RecordScreen(scr)
+			autoClass, autoReason = scr.Class, scr.Reason
+			polTag += ":screen=" + scr.Code
 		}
 		if autoClass == policy.AutoSafe {
 			mgr.RecordAutoSafe(req, dec, autoReason)

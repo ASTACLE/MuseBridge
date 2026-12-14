@@ -111,6 +111,15 @@ type Stats struct {
 	ReviewApproved   int  `json:"review_approved"` // independent reviewer yes
 	ReviewRejected   int  `json:"review_rejected"` // reviewer no/unsure -> user
 	AutoReviewPaused bool `json:"auto_review_paused"`
+	// Fast-screen counters (2026-12-14): every screen verdict,
+	// full-access releases, review queue entries, breaker trips.
+	ScreenSafe   int            `json:"screen_safe"`
+	ScreenGrey   int            `json:"screen_grey"`
+	ScreenNever  int            `json:"screen_never"`
+	ScreenByCode map[string]int `json:"screen_by_code,omitempty"`
+	FullApproved int            `json:"full_approved"`
+	ReviewQueued int            `json:"review_queued"`
+	BreakerTrips int            `json:"breaker_trips"`
 }
 
 // Manager holds approvals + grants. Safe for concurrent use.
@@ -367,7 +376,14 @@ func (m *Manager) Consume(id string, req Request) error {
 func (m *Manager) Stats() Stats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.stats
+	out := m.stats
+	if m.stats.ScreenByCode != nil {
+		out.ScreenByCode = map[string]int{}
+		for k, v := range m.stats.ScreenByCode {
+			out.ScreenByCode[k] = v
+		}
+	}
+	return out
 }
 
 // --- auto-review (scheme 1) ---
@@ -413,6 +429,7 @@ func (m *Manager) MarkReviewQueued(id string) {
 	defer m.mu.Unlock()
 	if a, ok := m.approvals[id]; ok && a.Status == "pending" && a.ReviewState == "" {
 		a.ReviewState = "queued"
+		m.stats.ReviewQueued++
 		// Nobody reviewing must degrade to waiting for the user,
 		// not to expiring unseen: queued cards live longer.
 		a.ExpiresAt = m.now().Add(30 * time.Minute)
@@ -488,6 +505,7 @@ func (m *Manager) ReviewVerdict(id, reviewerToken string, approve bool, reason s
 	pausedNow := false
 	if m.reviewRejectStreak >= 3 && !m.autoPaused {
 		m.autoPaused = true
+		m.stats.BreakerTrips++
 		m.stats.AutoReviewPaused = true
 		pausedNow = true
 	}
@@ -502,9 +520,28 @@ func (m *Manager) AutoReviewRecords() []AutoReviewRecord {
 }
 
 // RecordFull logs a full-access release for the dashboard list.
+// RecordScreen counts one fast-screen verdict by class+code.
+func (m *Manager) RecordScreen(r ScreenResult) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch r.Class {
+	case AutoSafe:
+		m.stats.ScreenSafe++
+	case AutoGrey:
+		m.stats.ScreenGrey++
+	default:
+		m.stats.ScreenNever++
+	}
+	if m.stats.ScreenByCode == nil {
+		m.stats.ScreenByCode = map[string]int{}
+	}
+	m.stats.ScreenByCode[r.Code]++
+}
+
 func (m *Manager) RecordFull(req Request, dec Decision) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.stats.FullApproved++
 	m.addRecordLocked(AutoReviewRecord{
 		Kind: "full", Verdict: "approved", Reason: "完全允许档位放行",
 		Rule: dec.Rule, TaskID: req.TaskID, FullText: req.FullText(),

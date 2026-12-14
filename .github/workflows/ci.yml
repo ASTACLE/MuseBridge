@@ -52,6 +52,8 @@ jobs:
       - run: pnpm run lint
       - run: pnpm test
       - run: pnpm run build
+      # Geometry + visual-baseline pixel diff (system Chrome on runner)
+      - run: pnpm run geometry
 
   full:
     name: full gate (tag only)

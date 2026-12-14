@@ -319,6 +319,43 @@ const HITCHECK = `(() => {
   }
   return out.slice(0, 12);
 })()`;
+// Visual regression: pixel-compare a screenshot against the
+// committed baseline (web/visual-baseline/<name>.png).
+// MB_UPDATE_BASELINE=1 rewrites baselines; review PNG diffs.
+async function visualCheck(name, shotData) {
+  const baseDir = join(webDir, "visual-baseline");
+  const baseFile = join(baseDir, `${name}.png`);
+  if (process.env.MB_UPDATE_BASELINE) {
+    mkdirSync(baseDir, { recursive: true });
+    writeFileSync(baseFile, Buffer.from(shotData, "base64"));
+    console.log(`visual baseline updated ${name}`);
+    return;
+  }
+  if (!existsSync(baseFile)) {
+    failures++; console.log(`visual FAIL ${name}: baseline missing (run MB_UPDATE_BASELINE=1)`);
+    return;
+  }
+  const base64 = readFileSync(baseFile).toString("base64");
+  const expr = `(async () => {
+    const load = (b64) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = "data:image/png;base64," + b64; });
+    const [a, b] = await Promise.all([load(BASE_B64), load(CUR_B64)]);
+    if (a.width !== b.width || a.height !== b.height) return { ratio: 1, size: a.width+"x"+a.height+" vs "+b.width+"x"+b.height };
+    const c = document.createElement("canvas"); c.width = a.width; c.height = a.height;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(a, 0, 0); const da = x.getImageData(0, 0, a.width, a.height).data;
+    x.clearRect(0, 0, a.width, a.height); x.drawImage(b, 0, 0);
+    const db = x.getImageData(0, 0, a.width, a.height).data;
+    let bad = 0; const total = a.width * a.height;
+    for (let i = 0; i < da.length; i += 4) {
+      if (Math.abs(da[i]-db[i]) > 16 || Math.abs(da[i+1]-db[i+1]) > 16 || Math.abs(da[i+2]-db[i+2]) > 16) bad++;
+    }
+    return { ratio: bad / total, bad, total };
+  })()`.replace("BASE_B64", JSON.stringify(base64)).replace("CUR_B64", JSON.stringify(shotData));
+  const diff = await page("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true });
+  const r = diff.result.value || { ratio: 1 };
+  if (r.ratio > 0.002) { failures++; console.log(`visual FAIL ${name}: ${(r.ratio*100).toFixed(3)}% pixels differ ${JSON.stringify(r)}`); }
+  else console.log(`visual OK ${name} (${(r.ratio*100).toFixed(3)}%)`);
+}
 for (const v of VARIANTS) {
   await page("Emulation.setEmulatedMedia", {
     features: [{ name: "prefers-color-scheme", value: v.theme }],
@@ -360,10 +397,20 @@ for (const v of VARIANTS) {
     }
     if (bad.length) { failures++; console.log(`geometry FAIL ${name}: ${bad.join("; ")}`); }
     else console.log(`geometry OK ${name}`);
-    if (process.env.MB_SHOT_DIR) {
-      mkdirSync(process.env.MB_SHOT_DIR, { recursive: true });
+    // Visual regression baseline (2026-12-14): key views are
+    // pixel-compared against committed baselines; geometry alone
+    // passed vertical tool text and square bubble corners.
+    // Update deliberately: MB_UPDATE_BASELINE=1 npm run geometry
+    // (then review the PNG diff like code). Threshold 0.2% of
+    // pixels differing by >16/channel absorbs font AA noise.
+    const VISUAL_KEYS = ["tasks-narrow-light", "tasks-narrow-320", "tasks-wide-light", "dashboard-narrow-light"];
+    if (process.env.MB_SHOT_DIR || VISUAL_KEYS.includes(name)) {
       const shot = await page("Page.captureScreenshot", { format: "png" });
-      writeFileSync(join(process.env.MB_SHOT_DIR, `${name}.png`), Buffer.from(shot.data, "base64"));
+      if (process.env.MB_SHOT_DIR) {
+        mkdirSync(process.env.MB_SHOT_DIR, { recursive: true });
+        writeFileSync(join(process.env.MB_SHOT_DIR, `${name}.png`), Buffer.from(shot.data, "base64"));
+      }
+      if (VISUAL_KEYS.includes(name)) await visualCheck(name, shot.data);
     }
   }
 }
@@ -498,6 +545,9 @@ const capsuleState = () => evalJson(`(() => {
       };
     })(),
     bareTools: [...document.querySelectorAll("[data-mb-bubble-tools]")].filter((el) => !el.closest("[data-mb-assistant-bubble]")).length,
+    bareChanges: [...document.querySelectorAll("[data-mb-changes]")].filter((el) => !el.closest("[data-mb-assistant-bubble]")).length,
+    bubbleRadiusMin: Math.min(...[...document.querySelectorAll("[data-mb-assistant-bubble]")].flatMap((el) => { const cs = getComputedStyle(el); return [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius, cs.borderBottomRightRadius].map(parseFloat); }), 999),
+    toolLabelMinW: Math.min(...[...document.querySelectorAll("[data-mb-tool-label]")].map((el) => el.getBoundingClientRect().width), 999),
     navGap: (() => { const nav=document.querySelector(".mb-bottom-nav"); if(!nav||!bar) return 999; return Math.round(nav.getBoundingClientRect().top - bar.getBoundingClientRect().bottom); })(),
     sameEdges: (() => { const card=document.querySelector("[data-mb-approval-card]"); if(!card||!bar) return false; const cr=card.getBoundingClientRect(), br=bar.getBoundingClientRect(); return Math.abs(cr.left-br.left)<=2 && Math.abs(cr.right-br.right)<=2; })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
@@ -524,7 +574,7 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !cap0.toggleCentered || !cap0.toggleAboveBar || cap0.barW < cap0.parentW - 16 ||
     cap0.stopBg !== cap0.primaryBg ||
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
-    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || !cap0.sameEdges ||
+    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || !cap0.sameEdges ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
     !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
     cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
@@ -533,6 +583,22 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
   console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capFolded, capBack })}`);
 } else {
   console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, collapse/expand)");
+}
+// Bubble stream visual: hide the floating approval/capsule
+// stack and scroll to stream top so narration+tools+finish+
+// changes bubbles are pixel-compared (the approval card covers
+// them in the plain tasks shot).
+await evalJson(`(() => {
+  document.querySelector("[data-mb-control-pill]")?.remove();
+  const b = document.querySelector("[data-mb-assistant-bubble]");
+  let n = b; while (n && getComputedStyle(n).overflowY !== "auto") n = n.parentElement;
+  if (n) n.scrollTop = 0;
+})()`);
+await new Promise((r) => setTimeout(r, 400));
+{
+  const s2 = await page("Page.captureScreenshot", { format: "png" });
+  if (process.env.MB_SHOT_DIR) writeFileSync(join(process.env.MB_SHOT_DIR, "tasks-bubble-narrow.png"), Buffer.from(s2.data, "base64"));
+  await visualCheck("tasks-bubble-narrow", s2.data);
 }
 // Wide screens keep the capsule resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });

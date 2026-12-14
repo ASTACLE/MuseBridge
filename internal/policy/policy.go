@@ -115,16 +115,18 @@ var (
 		exfil bool
 		perm  bool
 	}{
-		{"ask.network", regexp.MustCompile(`(?i)\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|scp|sftp|ftp|nc|ncat|telnet|ssh)\b`), "要联网或往外发数据", true, false},
-		{"ask.git-push", regexp.MustCompile(`(?i)\bgit\s+(push|remote\s+(add|set-url))\b`), "把代码推到远端仓库", true, false},
-		{"ask.delete", regexp.MustCompile(`(?i)\b(rm|del|erase|remove-item|rd|rmdir|unlink)\b`), "删除文件，删了可能找不回来", false, false},
+		{"ask.network", regexp.MustCompile(`(?i)(\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|scp|sftp|ftp|nc|ncat|telnet|ssh|nslookup)\b|\bgit\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--git-dir(?:=|\s+)\S+\s+)*(clone|fetch|pull)\b|\bcertutil\b.*-urlcache|\bbitsadmin\b.*(/transfer|/addfile))`), "要联网或往外发数据", true, false},
+		{"ask.git-push", regexp.MustCompile(`(?i)\bgit\s+(?:-C\s+\S+\s+|-c\s+\S+\s+|--git-dir(?:=|\s+)\S+\s+)*(push|remote\s+(add|set-url))\b`), "把代码推到远端仓库", true, false},
+		{"ask.delete", regexp.MustCompile(`(?i)(\b(rm|del|erase|remove-item|rd|rmdir|unlink|clear-content)\b|\bgit\s+(?:-C\s+\S+\s+)*(clean\b|reset\s+--hard\b))`), "删除文件，删了可能找不回来", false, false},
 		{"ask.perm", regexp.MustCompile(`(?i)\b(icacls|takeown|chmod|chown|set-acl|set-executionpolicy)\b`), "改文件权限或执行策略", false, true},
-		{"ask.install", regexp.MustCompile(`(?i)\b(winget\s+install|choco\s+install|scoop\s+install|msiexec|npm\s+(install|i)\s+-g|pip\s+install)\b`), "安装软件或全局包", false, true},
+		{"ask.install", regexp.MustCompile(`(?i)\b(winget\s+install|choco\s+install|scoop\s+install|msiexec|(npm|yarn|pnpm)\s+(install|i|ci|add)\b|pip\s+install|go\s+(get|install)\b)`), "安装软件或依赖包（会跑安装脚本）", false, true},
 		{"ask.service", regexp.MustCompile(`(?i)\b(sc\s+(create|delete|config)|new-service|register-scheduledtask|schtasks\s+/create)\b`), "注册服务或计划任务", false, true},
 		{"ask.registry", regexp.MustCompile(`(?i)\b(reg\s+(add|delete)|new-itemproperty|set-itemproperty|remove-itemproperty)\b`), "改注册表", false, true},
 		{"ask.nested-shell", regexp.MustCompile(`(?i)\b(bash|sh|zsh|cmd|powershell|pwsh)(\.exe)?\s+(-c|/c|-command)\b`), "套了一层 shell 执行字符串，看不清里面是什么", false, false},
 		{"ask.substitution", regexp.MustCompile("(?i)(\\$\\(|`)\\s*(curl|wget|rm|del|remove-item|ssh|scp)\\b"), "命令替换里藏着联网或删除", true, false},
 		{"ask.kill", regexp.MustCompile(`(?i)\b(taskkill|stop-process|kill)\b`), "结束进程", false, false},
+		{"ask.interpreter", regexp.MustCompile("(?i)\\b(python|python3|node|perl|ruby|php)(\\.exe)?\\s+(-c|-e)\\b"), "解释器内联代码，送审查看清内层", false, false},
+		{"ask.opaque", regexp.MustCompile("(?i)(\\b(iex|invoke-expression|mshta|rundll32|regsvr32|wscript|cscript)\\b|&\\s*\\$\\w+|start-process\\b.*-verb\\s+runas)"), "不透明执行或提权启动，看不清跑的是什么", false, true},
 	}
 	readOnlyPrograms = map[string]bool{
 		"git": false, // subcommand decides, handled below
@@ -170,7 +172,12 @@ func ProtectedPath(abs string) string {
 		if strings.Contains(joined, "musebridge") {
 			return "这是 MuseBridge 自己的配置/审计数据"
 		}
-	case ".env", "credentials", "id_rsa", "id_ed25519":
+	case ".env", "credentials", "id_rsa", "id_ed25519", ".npmrc":
+		return "这是凭据文件，不许改写"
+	}
+	if strings.HasPrefix(base, ".env.") || strings.HasPrefix(base, "id_rsa") ||
+		strings.HasPrefix(base, "credentials") || strings.HasSuffix(base, ".pem") ||
+		strings.HasSuffix(base, ".key") {
 		return "这是凭据文件，不许改写"
 	}
 	return ""
@@ -296,7 +303,11 @@ func evaluateCommand(req Request) Decision {
 	for _, seg := range SplitSegments(full) {
 		for _, tok := range strings.Fields(seg) {
 			tok = strings.Trim(tok, `"'`)
-			if strings.ContainsAny(tok, `/\`) {
+			tok = strings.TrimLeft(tok, "@")
+			if i := strings.Index(tok, "="); i > 0 && !strings.ContainsAny(tok[:i], `/\`) {
+				tok = tok[i+1:]
+			}
+			if tok != "" {
 				if why := ProtectedPath(tok); why != "" {
 					if looksLikeWrite(seg) {
 						return Decision{Verdict: Deny, Level: LevelCritical, Rule: "deny.protected-path",
@@ -321,6 +332,13 @@ func evaluateCommand(req Request) Decision {
 		if ask != nil {
 			break
 		}
+	}
+	if code := HardNever(full); code != "" {
+		// Fast-screen hard-never also gates the Allow path:
+		// credential refs / file payloads / download+execute
+		// must not slip through as ordinary commands.
+		return Decision{Verdict: Ask, Level: LevelCritical, Rule: "ask.opaque",
+			Reasons: []string{"快筛硬信号（" + code + "），等小文决定"}, Exfil: true}
 	}
 	if ask != nil {
 		return *ask
