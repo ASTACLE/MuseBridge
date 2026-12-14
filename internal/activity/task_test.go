@@ -299,3 +299,87 @@ func TestWaitingConfirmExplicitAndAutoRelease(t *testing.T) {
 		t.Fatal("sensitive classification wrong")
 	}
 }
+
+// Auto-continue release is a stream event stamped with the
+// countdown expiry (effective time), not a pinned banner and
+// not stamped with whenever the sweep next ran. It must
+// survive finish + restart exactly once, in place.
+func TestAutoContinueReleaseIsStreamEventAtEffectiveTime(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+	task := s.StartTask("tok", "项目", "MuseBridge-repo", []string{"第一步"}, "第一步", "做事")
+	if _, _, armed := s.SetTaskWaitingConfirm(task.ID, "被安全检查拦住，等确认继续处理仓库", true); !armed {
+		t.Fatal("eligible wait should arm auto-continue")
+	}
+	effective := time.Now().UTC().Add(-time.Minute)
+	s.mu.Lock()
+	s.tasks[task.ID].WaitingAutoAt = &effective
+	s.mu.Unlock()
+	// A later event recorded before the sweep runs: the note
+	// must still carry the earlier effective time so the
+	// frontend sorts it before this, not after.
+	s.Record(Event{TokenID: "tok", TaskID: task.ID, Tool: "report", Category: "report", Target: "倒计时后继续干活", Status: "ok"})
+	snap := s.Snapshot(0)
+	var notes []Event
+	for _, e := range snap.Events {
+		if e.Category == "auto-continue" {
+			notes = append(notes, e)
+		}
+	}
+	if len(notes) != 1 {
+		t.Fatalf("want exactly 1 auto-continue event, got %d: %+v", len(notes), snap.Events)
+	}
+	if !notes[0].At.Equal(effective) {
+		t.Fatalf("event at = %v, want effective %v", notes[0].At, effective)
+	}
+	if notes[0].Target != "已自动继续（已授权项目自动继续）：被安全检查拦住，等确认继续处理仓库" || notes[0].Source != "system" {
+		t.Fatalf("event = %+v", notes[0])
+	}
+	// Restart (history task reopened): still exactly one, same stamp.
+	s2 := NewStore(dir)
+	events, _ := s2.EventsPage(task.ID, 0, 0)
+	count := 0
+	for _, e := range events {
+		if e.Category == "auto-continue" {
+			count++
+			if !e.At.Equal(effective) {
+				t.Fatalf("after reload at = %v, want %v", e.At, effective)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("after reload want 1 auto-continue event, got %d", count)
+	}
+}
+
+// Legacy tasks carry only the scalar AutoNote. On load it is
+// backfilled into a stream event at waiting-directive time +
+// countdown, once, so history shows it in place.
+func TestLegacyAutoNoteBackfilledOnLoad(t *testing.T) {
+	dir := t.TempDir()
+	s := NewStore(dir)
+	task := s.StartTask("tok", "项目", "MuseBridge-repo", []string{"第一步"}, "第一步", "做事")
+	waitAt := time.Now().UTC().Add(-time.Hour)
+	s.Record(Event{TokenID: "tok", TaskID: task.ID, Tool: "report", Category: "directive", Source: "system", At: waitAt, Target: "等待确认（将自动继续）：被安全检查拦住", Status: "ok"})
+	s.mu.Lock()
+	s.tasks[task.ID].AutoNote = "已自动继续（已授权项目自动继续）：被安全检查拦住"
+	s.persistLocked()
+	s.mu.Unlock()
+
+	for i := 0; i < 2; i++ { // second load must not duplicate
+		s2 := NewStore(dir)
+		events, _ := s2.EventsPage(task.ID, 0, 0)
+		count := 0
+		for _, e := range events {
+			if e.Category == "auto-continue" {
+				count++
+				if want := waitAt.Add(AutoContinueDelay); !e.At.Equal(want) {
+					t.Fatalf("load %d: backfilled at = %v, want %v", i, e.At, want)
+				}
+			}
+		}
+		if count != 1 {
+			t.Fatalf("load %d: want 1 backfilled event, got %d", i, count)
+		}
+	}
+}

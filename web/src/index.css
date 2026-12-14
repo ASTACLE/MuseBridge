@@ -60,7 +60,9 @@
   --sidebar: oklch(1 0 0); /* Muse mobile pure-white canvas */
   --sidebar-foreground: oklch(0.3 0.006 80);
   --sidebar-primary: oklch(0.52 0.15 259);
-  --user-bubble: oklch(0.93 0.032 252); /* Muse light-blue user bubble */
+  /* --user-bubble is derived from --primary below (accent tint),
+   * not a fixed blue: a preset must recolor the biggest colored
+   * surface in the stream too. */
   --assistant-bubble: oklch(0.945 0.002 90); /* Muse mobile light-grey assistant bubble ~#f0f0f0 */
   --sidebar-primary-foreground: oklch(1 0 0);
   --sidebar-accent: oklch(0.935 0.002 90);
@@ -117,7 +119,7 @@
   --sidebar: oklch(0.175 0.006 80);
   --sidebar-foreground: oklch(0.85 0.008 90);
   --sidebar-primary: oklch(0.64 0.17 258);
-  --user-bubble: oklch(0.34 0.035 18); /* Muse dark mauve-grey user bubble */
+  /* --user-bubble derived from --primary below, see light note. */
   --assistant-bubble: oklch(0.27 0.007 80); /* Muse dark grey assistant bubble */
   --sidebar-primary-foreground: oklch(0.2 0.04 262);
   --sidebar-accent: oklch(0.26 0.009 80);
@@ -148,30 +150,50 @@
 }
 
 /* Accent presets （主题库）: bridge blue is the default (the
- * light/dark blocks above); a preset overrides ONLY the accent
- * family — primary, ring, sidebar-primary — at the same
- * lightness/chroma as bridge blue, so every contrast pairing
- * that held for blue is re-verified per preset by check:design
- * (it parses these blocks and re-runs the primary pairs).
+ * light/dark blocks above); a preset overrides the accent
+ * family — primary, ring, sidebar-primary (plus the dark
+ * primary-foreground tint hue) — at the same lightness/chroma
+ * as bridge blue, so every contrast pairing that held for blue
+ * is re-verified per preset by check:design (it parses these
+ * blocks and re-runs the primary pairs). Accent-derived tint
+ * surfaces (accent-tint, user bubble, selection) derive from
+ * --primary in one place below, so they follow automatically;
+ * hand-picking a tint per preset is how the user bubble stayed
+ * bridge-blue under rose. Neutral selected surfaces
+ * (accent/sidebar-accent grey pill), assistant bubble, status
+ * colors and the tile identity palette deliberately do NOT
+ * follow: tinting selected surfaces was the v0.4.68 pink-cast
+ * regression, status/tile hues carry meaning/identity.
  * Selected via data-accent on <html> (theme.tsx), persisted
- * locally; surfaces/text/status tokens never move. */
+ * locally. */
 :root[data-theme="light"][data-accent="violet"]{--primary:oklch(0.52 0.175 300);--ring:oklch(0.52 0.175 300);--sidebar-primary:oklch(0.52 0.15 300);--sidebar-ring:oklch(0.55 0.07 300)}
-:root[data-theme="dark"][data-accent="violet"]{--primary:oklch(0.7 0.17 300);--ring:oklch(0.64 0.17 300);--sidebar-primary:oklch(0.64 0.17 300);--sidebar-ring:oklch(0.64 0.17 300)}
+:root[data-theme="dark"][data-accent="violet"]{--primary:oklch(0.7 0.17 300);--ring:oklch(0.64 0.17 300);--sidebar-primary:oklch(0.64 0.17 300);--sidebar-ring:oklch(0.64 0.17 300);--primary-foreground:oklch(0.2 0.04 300);--sidebar-primary-foreground:oklch(0.2 0.04 300)}
 :root[data-theme="light"][data-accent="teal"]{--primary:oklch(0.48 0.13 190);--ring:oklch(0.48 0.13 190);--sidebar-primary:oklch(0.48 0.12 190);--sidebar-ring:oklch(0.53 0.06 190)}
-:root[data-theme="dark"][data-accent="teal"]{--primary:oklch(0.68 0.13 190);--ring:oklch(0.65 0.13 190);--sidebar-primary:oklch(0.65 0.13 190);--sidebar-ring:oklch(0.65 0.13 190)}
+:root[data-theme="dark"][data-accent="teal"]{--primary:oklch(0.68 0.13 190);--ring:oklch(0.65 0.13 190);--sidebar-primary:oklch(0.65 0.13 190);--sidebar-ring:oklch(0.65 0.13 190);--primary-foreground:oklch(0.2 0.04 190);--sidebar-primary-foreground:oklch(0.2 0.04 190)}
 :root[data-theme="light"][data-accent="green"]{--primary:oklch(0.49 0.15 155);--ring:oklch(0.49 0.15 155);--sidebar-primary:oklch(0.49 0.13 155);--sidebar-ring:oklch(0.53 0.06 155)}
-:root[data-theme="dark"][data-accent="green"]{--primary:oklch(0.68 0.15 155);--ring:oklch(0.65 0.15 155);--sidebar-primary:oklch(0.65 0.15 155);--sidebar-ring:oklch(0.65 0.15 155)}
+:root[data-theme="dark"][data-accent="green"]{--primary:oklch(0.68 0.15 155);--ring:oklch(0.65 0.15 155);--sidebar-primary:oklch(0.65 0.15 155);--sidebar-ring:oklch(0.65 0.15 155);--primary-foreground:oklch(0.2 0.04 155);--sidebar-primary-foreground:oklch(0.2 0.04 155)}
 :root[data-theme="light"][data-accent="amber"]{--primary:oklch(0.52 0.14 65);--ring:oklch(0.52 0.14 65);--sidebar-primary:oklch(0.52 0.13 65);--sidebar-ring:oklch(0.55 0.06 65)}
-:root[data-theme="dark"][data-accent="amber"]{--primary:oklch(0.72 0.14 65);--ring:oklch(0.68 0.14 65);--sidebar-primary:oklch(0.68 0.14 65);--sidebar-ring:oklch(0.68 0.14 65)}
+:root[data-theme="dark"][data-accent="amber"]{--primary:oklch(0.72 0.14 65);--ring:oklch(0.68 0.14 65);--sidebar-primary:oklch(0.68 0.14 65);--sidebar-ring:oklch(0.68 0.14 65);--primary-foreground:oklch(0.2 0.04 65);--sidebar-primary-foreground:oklch(0.2 0.04 65)}
 :root[data-theme="light"][data-accent="rose"]{--primary:oklch(0.52 0.18 15);--ring:oklch(0.52 0.18 15);--sidebar-primary:oklch(0.52 0.15 15);--sidebar-ring:oklch(0.55 0.07 15)}
-:root[data-theme="dark"][data-accent="rose"]{--primary:oklch(0.7 0.17 15);--ring:oklch(0.64 0.17 15);--sidebar-primary:oklch(0.64 0.17 15);--sidebar-ring:oklch(0.64 0.17 15)}
+:root[data-theme="dark"][data-accent="rose"]{--primary:oklch(0.7 0.17 15);--ring:oklch(0.64 0.17 15);--sidebar-primary:oklch(0.64 0.17 15);--sidebar-ring:oklch(0.64 0.17 15);--primary-foreground:oklch(0.2 0.04 15);--sidebar-primary-foreground:oklch(0.2 0.04 15)}
 
-/* Accent tint: the pale accent wash (jump-to-bottom / new-
- * message pill, Muse web form). Derived from --primary in ONE
- * place so it follows theme AND accent preset automatically —
- * hand-picking a tint per preset is how they drift apart.
- * Foreground mixes primary toward foreground for contrast;
- * check:design computes both mixes and asserts WCAG 4.5. */
+/* Accent tints: pale accent washes derived from --primary in
+ * ONE place so they follow theme AND accent preset
+ * automatically. accent-tint is the jump-to-bottom / new-
+ * message pill (Muse web form); foreground mixes primary
+ * toward foreground for contrast. user-bubble is the user's
+ * own message bubble: relative color keeps the sampled
+ * Muse bubble lightness/chroma (light 0.93/0.032, dark
+ * 0.34/0.035 — identical to the old fixed values under
+ * bridge blue) while the hue tracks the preset; a color-mix
+ * toward the warm dark card shifted rose hue 15 to 23.
+ * check:design parses these derivations, computes them per
+ * preset x theme and asserts WCAG 4.5 for the text on each.
+ * accent-tint mixes in oklab, not oklch: hue interpolation
+ * toward card's achromatic hue 0 rotated bridge blue through
+ * magenta; rectangular mixing keeps the hue. */
+:root[data-theme="light"]{--user-bubble:oklch(from var(--primary) 0.93 0.032 h)}
+:root[data-theme="dark"]{--user-bubble:oklch(from var(--primary) 0.34 0.035 h)}
 /* Accent preset swatches for the theme menu dots. Values must
  * equal each preset's light --primary (bridge = default block);
  * check:design asserts the equality so dots cannot lie. */
@@ -183,9 +205,6 @@
 .mb-accent-swatch[data-swatch="amber"]{background:oklch(0.52 0.14 65)}
 .mb-accent-swatch[data-swatch="rose"]{background:oklch(0.52 0.18 15)}
 :root{
-  /* oklab, not oklch: hue interpolation toward card's achromatic
-   * hue 0 rotated bridge blue (253) through magenta and the tint
-   * rendered pink. Rectangular mixing keeps the hue. */
   --accent-tint:color-mix(in oklab,var(--primary) 12%,var(--card));
   --accent-tint-foreground:color-mix(in oklab,var(--primary) 78%,var(--foreground));
   /* Floating capsule system （纠偏胶囊/底栏胶囊/回到底部 pill 共用）:

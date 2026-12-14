@@ -6,8 +6,9 @@
 // OS and updates when the OS changes. The toggle is a sun/moon
 // button in the header with a dropdown (浅色 / 深色 / 跟随系统）
 // and a checkmark on the current choices. Accent presets
-// override only the accent token family in index.css via
-// data-accent; bridge blue is the default.
+// override the accent token family in index.css via
+// data-accent (derived tints like the user bubble follow
+// --primary); bridge blue is the default.
 
 import {
   createContext,

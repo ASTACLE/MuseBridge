@@ -80,7 +80,10 @@ type Task struct {
 	// WaitingAutoAt: when auto-continue will release this wait
 	// (only when the user enabled it and the wait is eligible).
 	WaitingAutoAt *time.Time `json:"waiting_auto_at,omitempty"`
-	// AutoNote records the last auto-continue release, for the banner/log.
+	// AutoNote records the last auto-continue release text.
+	// Display source is the auto-continue stream event stamped
+	// with the effective time (task_waiting.go), not this
+	// scalar; it remains for log/legacy backfill matching.
 	AutoNote       string          `json:"auto_note,omitempty"`
 	Warning        string          `json:"warning,omitempty"`
 	Checkpoint     *CheckpointInfo `json:"checkpoint,omitempty"`

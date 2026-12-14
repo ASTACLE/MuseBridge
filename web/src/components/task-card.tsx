@@ -148,9 +148,6 @@ export function TaskCard({
           <p className="mt-1 text-xs opacity-90">不是等你确认，也没有继续按钮——它可能已经结束或断了。时长已冻结，不计入进行中。</p>
         </div>
       )}
-      {task.status === "running" && task.auto_note && (
-        <p className="shrink-0 rounded-xl bg-ok-bg px-4 py-3 text-xs text-ok-foreground">{task.auto_note}</p>
-      )}
       {collapsed ? (
         <button
           onClick={toggleCollapsed}
@@ -300,6 +297,12 @@ export function TaskCard({
                     <div key={item.key} className="ml-auto w-fit max-w-3/4 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                       {item.text}
                     </div>
+                  );
+                case "auto-continue":
+                  // In-stream at its effective-time position
+                  // (buildStream sorts by at), not pinned on top.
+                  return (
+                    <p key={item.key} className="rounded-xl bg-ok-bg px-4 py-3 text-xs text-ok-foreground">{item.text}</p>
                   );
                 case "blocked":
                   return (

@@ -20,11 +20,25 @@ func (s *Store) sweepStalledLocked(now time.Time) {
 			// otherwise it stays visibly waiting for the user.
 			if t.WaitingAutoAt != nil && !now.Before(*t.WaitingAutoAt) {
 				reason := t.WaitingReason
+				// Effective time is the countdown expiry, not
+				// whenever this sweep happens to run (snapshot
+				// poll): the note is a stream event stamped
+				// with it, so it sorts into the feedback flow
+				// where it took effect — never a pinned banner
+				// above the stream (2026-12-15 user order), and
+				// it survives finish/restart like any event.
+				effectiveAt := *t.WaitingAutoAt
 				clearWaitingLocked(t, now)
 				t.Status = TaskRunning
 				t.LastReportAt = now
 				t.LastActivityAt = now
 				t.AutoNote = "已自动继续（已授权项目自动继续）：" + reason
+				s.nextID++
+				s.appendEventLocked(Event{
+					ID: s.nextID, At: effectiveAt, TokenID: t.TokenID, TaskID: t.ID,
+					Tool: "auto-continue", Category: "auto-continue", Status: "ok", Source: "system",
+					Target: t.AutoNote,
+				})
 				changed = true
 			}
 			continue
@@ -175,4 +189,46 @@ func (s *Store) ApproveWaiting(id string) (Task, bool) {
 	s.bumpLocked()
 	s.persistLocked()
 	return cloneTask(t), true
+}
+
+// backfillAutoNoteEventsLocked converts a pre-event AutoNote
+// (scalar on the task, no timestamp, rendered as a pinned
+// banner) into the stream event it should have been, so
+// history tasks opened after the fix show the note in place
+// instead of losing it. The effective time is recovered from
+// the matching "等待确认（将自动继续）" directive event plus
+// the countdown; with no anchor left, last activity is the
+// closest honest stamp. Exact-target match makes it idempotent
+// across restarts. Called on load, before event compaction
+// rewrites events.jsonl, so the backfilled event persists.
+func (s *Store) backfillAutoNoteEventsLocked() {
+	for _, t := range s.tasks {
+		if t.AutoNote == "" {
+			continue
+		}
+		reason := strings.TrimPrefix(t.AutoNote, "已自动继续（已授权项目自动继续）：")
+		at := t.LastActivityAt
+		if at.IsZero() {
+			at = t.StartedAt
+		}
+		found := false
+		for _, e := range s.eventsByTask[t.ID] {
+			if e.Category == "auto-continue" && e.Target == t.AutoNote {
+				found = true
+				break
+			}
+			if e.Category == "directive" && e.Target == "等待确认（将自动继续）："+reason {
+				at = e.At.Add(AutoContinueDelay)
+			}
+		}
+		if found {
+			continue
+		}
+		s.nextID++
+		s.ingestLoadedLocked(Event{
+			ID: s.nextID, At: at, TokenID: t.TokenID, TaskID: t.ID,
+			Tool: "auto-continue", Category: "auto-continue", Status: "ok", Source: "system",
+			Target: t.AutoNote,
+		})
+	}
 }

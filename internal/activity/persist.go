@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/atomicfile"
 )
@@ -55,6 +56,13 @@ func (s *Store) appendEventLocked(e Event) {
 }
 
 func (s *Store) allEventsLocked() []Event {
+	// Snapshot collects events before it sweeps tasks, so an
+	// auto-continue release already effective would be missing
+	// from that snapshot's stream while the task already reads
+	// running (the note lagged one poll behind its own state).
+	// Sweep first here — idempotent, tasksSnapshotLocked's own
+	// sweep then no-ops — so one snapshot is self-consistent.
+	s.sweepStalledLocked(time.Now().UTC())
 	total := 0
 	for _, b := range s.eventsByTask {
 		total += len(b)
@@ -172,6 +180,7 @@ func (s *Store) loadPersisted() {
 			s.ingestLoadedLocked(e)
 		}
 	}
+	s.backfillAutoNoteEventsLocked()
 	s.compactEventsLocked()
 }
 

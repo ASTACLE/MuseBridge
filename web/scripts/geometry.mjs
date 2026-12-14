@@ -855,6 +855,96 @@ if (!accentState || accentState.attr !== "violet" || !accentState.primary.includ
     !accentMenu.some((l) => l.includes("强调色：紫")) || !accentMenu.some((l) => l.includes("强调色：桥蓝"))) {
   failures++; console.log(`geometry FAIL accent-preset: ${JSON.stringify({ accentState, accentMenu })}`);
 } else console.log(`geometry OK accent-preset (stored violet applies data-accent + primary hue 300, theme menu lists presets)`);
+
+// ---------- accent preset true click: rose recolors every accent surface ----------
+// Regression: preset scope covered only --primary, the user
+// bubble was a fixed bridge-blue tint, and this gate only
+// checked a stored preset + menu listing — so switching to
+// rose left the stream's biggest colored surface blue and
+// nothing went red. Drive the REAL menu with CDP mouse events
+// and assert computed hues: capsule stop/send, approval
+// approve, jump pill tint and user bubble all track the
+// preset hue (bridge 253 -> rose 15), light and dark.
+{
+  const realClick = async (expr, label) => {
+    const pt = await evalJson(`(() => { const el = ${expr}; if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    if (!pt) throw new Error(`accent-click: ${label} not found`);
+    for (const type of ["mousePressed", "mouseReleased"])
+      await page("Input.dispatchMouseEvent", { type, x: pt.x, y: pt.y, button: "left", clickCount: 1 });
+  };
+  const READ_HUES = `(() => {
+    const hue = (c) => {
+      if (!c) return null;
+      let m = c.match(/oklch\\(([\\d.]+)%? ([\\d.]+) ([\\d.]+)/);
+      if (m) return Number(m[3]);
+      m = c.match(/oklab\\(([\\d.]+) (-?[\\d.]+) (-?[\\d.]+)/);
+      if (m) { const h = Math.atan2(Number(m[3]), Number(m[2])) * 180 / Math.PI; return h < 0 ? h + 360 : h; }
+      return null;
+    };
+    const bgHue = (el) => el ? hue(getComputedStyle(el).backgroundColor) : null;
+    const approve = [...document.querySelectorAll("[data-mb-approval-card] button")]
+      .find((b) => b.textContent.trim() === "批准");
+    return {
+      dataTheme: document.documentElement.getAttribute("data-theme"),
+      dataAccent: document.documentElement.getAttribute("data-accent"),
+      stored: localStorage.getItem("musebridge-accent"),
+      primary: hue(getComputedStyle(document.documentElement).getPropertyValue("--primary")),
+      stop: bgHue(document.querySelector('[aria-label="停止"]')),
+      send: bgHue(document.querySelector('[aria-label^="发送纠偏"]')),
+      approve: bgHue(approve),
+      jump: bgHue(document.querySelector("[data-mb-jump-bottom]")),
+      userBubble: bgHue(document.querySelector(".mb-user-bubble")),
+    };
+  })()`;
+  const near = (h, want) => h != null && Math.abs(((h - want + 540) % 360) - 180) <= 12;
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  await page("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await page("Page.navigate", { url: `${origin}/?v=accent-click#tasks` });
+  await new Promise((r) => setTimeout(r, 1000));
+  await evalJson(`localStorage.removeItem("musebridge-accent")`);
+  await page("Page.navigate", { url: `${origin}/?v=accent-click-bridge#tasks` });
+  await new Promise((r) => setTimeout(r, 1200));
+  // Long stream scrolled up so the jump pill is present.
+  await evalJson(`(() => { const pill = document.querySelector("[data-mb-control-pill]");
+    const stream = pill.parentElement.querySelector(":scope > div");
+    const filler = document.createElement("div"); filler.style.height = "1600px";
+    stream.prepend(filler); stream.scrollTop = 0; stream.dispatchEvent(new Event("scroll")); })()`);
+  await new Promise((r) => setTimeout(r, 600));
+  const before = await evalJson(READ_HUES);
+  await realClick(`document.querySelector('[aria-label="切换主题"]')`, "切换主题");
+  await new Promise((r) => setTimeout(r, 600));
+  await realClick(`document.querySelector('[aria-label="强调色：玫红"]')`, "强调色：玫红");
+  await new Promise((r) => setTimeout(r, 800)); // 150ms color transitions settle
+  const rose = await evalJson(READ_HUES);
+  // Typing swaps stop -> send; send must be rose too.
+  await evalJson(`(() => { const i = document.querySelector('[aria-label="纠偏输入"]');
+    const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    set.call(i, "先停一下"); i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await new Promise((r) => setTimeout(r, 500));
+  const roseTyping = await evalJson(READ_HUES);
+  // Stored rose under dark (system theme follows emulated media).
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+  await page("Page.navigate", { url: `${origin}/?v=accent-click-dark#tasks` });
+  await new Promise((r) => setTimeout(r, 1200));
+  const roseDark = await evalJson(READ_HUES);
+  await evalJson(`localStorage.removeItem("musebridge-accent")`);
+  await page("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+  const ok = before.dataAccent === "bridge" && near(before.stop, 253) && near(before.userBubble, 253) &&
+    rose.dataAccent === "rose" && rose.stored === "rose" &&
+    near(rose.primary, 15) && near(rose.stop, 15) && near(rose.approve, 15) &&
+    near(rose.jump, 15) && near(rose.userBubble, 15) &&
+    near(roseTyping.send, 15) &&
+    roseDark.dataTheme === "dark" && roseDark.dataAccent === "rose" &&
+    near(roseDark.stop, 15) && near(roseDark.userBubble, 15);
+  if (!ok) {
+    failures++;
+    console.log(`geometry FAIL accent-click-rose: ${JSON.stringify({ before, rose, roseTyping, roseDark })}`);
+  } else {
+    console.log(`geometry OK accent-click-rose (true menu click: data-accent+storage rose, capsule stop/send, approve, jump pill and user bubble hues 253->15 light, stop+bubble 15 dark)`);
+  }
+}
 ws.close();
 proc.kill();
 server.close();

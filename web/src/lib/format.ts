@@ -17,6 +17,7 @@ export const TOOL_LABEL: Record<string, string> = {
   write: "写文件",
   mkdir: "建目录",
   exec: "跑命令",
+  "auto-continue": "自动继续",
 };
 
 export const TOOL_DESC: Record<string, string> = {

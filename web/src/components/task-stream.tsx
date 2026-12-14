@@ -235,6 +235,7 @@ type StreamItem =
   | { kind: "directive"; key: string; text: string; at: string }
   | { kind: "system"; key: string; text: string; count: number; at: string }
   | { kind: "finish"; key: string; e: ActivityEvent; at: string; groups: ToolGroup[] }
+  | { kind: "auto-continue"; key: string; text: string; at: string }
   | { kind: "blocked"; key: string; e: ActivityEvent; count: number };
 
 /* Who produced a directive event. New events carry source
@@ -260,7 +261,16 @@ export function directiveSource(e: ActivityEvent): "user" | "system" {
 }
 
 export function buildStream(events: ActivityEvent[]): StreamItem[] {
-  const chronological = [...events].sort((a, b) => a.id - b.id);
+  // Sort by effective time (at), id only as tiebreak: an
+  // auto-continue release is recorded when the backend sweep
+  // next runs, but stamped with the countdown expiry it took
+  // effect at — id order would park it after later events
+  // instead of where it belongs in the flow (2026-12-15).
+  const chronological = [...events].sort((a, b) => {
+    const ta = Date.parse(a.at), tb = Date.parse(b.at);
+    if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return ta - tb;
+    return a.id - b.id;
+  });
   const items: StreamItem[] = [];
   for (const e of chronological) {
     if (e.category === "finish" || e.tool === "finish") {
@@ -294,6 +304,13 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       } else {
         items.push({ kind: "directive", key: String(e.id), text: e.target, at: e.at });
       }
+      continue;
+    }
+    if (e.category === "auto-continue" || e.tool === "auto-continue") {
+      // Auto-continue release: its own in-stream note at the
+      // effective-time position, never pinned above the stream
+      // and never merged away (each release keeps its place).
+      items.push({ kind: "auto-continue", key: String(e.id), text: e.target, at: e.at });
       continue;
     }
     if (e.category === "auto-review" || e.tool === "auto-review") {

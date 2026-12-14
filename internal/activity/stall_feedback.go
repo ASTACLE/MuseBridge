@@ -137,11 +137,12 @@ func (s *Store) sweepStallFeedbackLocked(now time.Time) bool {
 // calls it on a ticker so feedback queues even while the window
 // is hidden in the tray — UI polling stops then, and a snapshot-
 // only sweep would never fire (found by independent review).
+// It runs the full stalled/waiting sweep (which includes stall
+// feedback): an auto-continue countdown expiring while the UI
+// is hidden must still release and record its stream event at
+// the effective time, not wait for the next snapshot poll.
 func (s *Store) SweepStallFeedback() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sweepStallFeedbackLocked(time.Now()) {
-		s.persistLocked()
-		s.bumpLocked()
-	}
+	s.sweepStalledLocked(time.Now().UTC())
 }

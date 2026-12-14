@@ -174,3 +174,28 @@ describe("checkpoint note dedupe", () => {
     expect(checkpointNoteOnce("另一个原因", "t-b")).toBe("另一个原因");
   });
 });
+
+describe("auto-continue note position (2026-12-15)", () => {
+  it("sits in-stream at its effective time, not pinned on top", () => {
+    // Recorded late by the backend sweep (largest id) but
+    // stamped with the countdown expiry: it must sort between
+    // the wait and the work that followed, by at, not by id.
+    const items = buildStream([
+      ev({ id: 1, tool: "report", category: "report", at: "2026-12-15T00:00:00Z", target: "被安全检查拦住，等确认" }),
+      ev({ id: 2, tool: "report", category: "report", at: "2026-12-15T00:01:00Z", target: "倒计时后继续干活" }),
+      ev({ id: 3, tool: "auto-continue", category: "auto-continue", source: "system", at: "2026-12-15T00:00:05Z", target: "已自动继续（已授权项目自动继续）：被安全检查拦住" }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["narration", "auto-continue", "narration"]);
+    expect(items[1].kind === "auto-continue" && items[1].text).toContain("已自动继续");
+  });
+
+  it("each release keeps its own place; history (finished) stream unchanged", () => {
+    const items = buildStream([
+      ev({ id: 1, tool: "auto-continue", category: "auto-continue", source: "system", at: "2026-12-15T00:00:05Z", target: "已自动继续：第一次" }),
+      ev({ id: 2, tool: "report", category: "report", at: "2026-12-15T00:02:00Z", target: "继续干活" }),
+      ev({ id: 3, tool: "auto-continue", category: "auto-continue", source: "system", at: "2026-12-15T00:03:05Z", target: "已自动继续：第二次" }),
+      ev({ id: 4, tool: "finish", category: "finish", at: "2026-12-15T00:04:00Z", target: "做完了", summary: { conclusion: "已完成", evidence: [], files: [] } }),
+    ]);
+    expect(items.map((i) => i.kind)).toEqual(["auto-continue", "narration", "auto-continue", "finish"]);
+  });
+});

@@ -199,12 +199,15 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
-// ---- Accent presets + accent tint contrast ----
-// A preset overrides only primary/ring/sidebar-primary; re-run
-// every primary/ring pairing per preset x theme, plus the
-// derived accent-tint pair (color-mix in oklch, computed here
-// the same way the browser mixes), so a pretty hue that breaks
-// readability fails the build instead of shipping.
+// ---- Accent presets + derived tint contrast ----
+// A preset overrides the primary family; re-run every
+// primary/ring pairing per preset x theme, plus the derived
+// accent-tint mix and user-bubble derivation (
+// computed here the same way the browser mixes), so a pretty
+// hue that breaks readability fails the build instead of
+// shipping. The user bubble MUST stay derived from --primary:
+// it was a fixed bridge-blue oklch, so switching to rose left
+// the biggest colored surface in the stream blue.
 {
   // color-mix(in oklab, ...): rectangular mix, no hue rotation.
   const mixOklch = (a, b, pctA) => {
@@ -257,7 +260,23 @@ for (const theme of ["light", "dark"]) {
       bad++;
     }
   }
-  const checkTint = (label, tokens) => {
+  // User-bubble lightness/chroma are parsed from index.css,
+  // never hand-copied here, and a fixed-color bubble fails.
+  const bubbleLC = {};
+  for (const theme of ["light", "dark"]) {
+    const m = css.match(new RegExp(
+      `:root\\[data-theme="${theme}"\\]\\{--user-bubble:oklch\\(from var\\(--primary\\) ([\\d.]+) ([\\d.]+) h\\)\\}`,
+    ));
+    if (!m) {
+      console.log(`index.css ${theme}: --user-bubble must derive hue from --primary via oklch(from ...) (fixed tint stays bridge-blue under other presets)`);
+      bad++;
+    } else bubbleLC[theme] = [Number(m[1]), Number(m[2])];
+  }
+  if (/--user-bubble:\s*oklch\((?!from)/.test(css)) {
+    console.log("index.css: --user-bubble fixed oklch forbidden, derive from --primary");
+    bad++;
+  }
+  const checkTint = (label, theme, tokens) => {
     const tint = mixOklch(tokens.primary, tokens.card, 12);
     const tintFg = mixOklch(tokens.primary, tokens.foreground, 78);
     const ratio = contrast(tintFg, tint);
@@ -265,9 +284,17 @@ for (const theme of ["light", "dark"]) {
       console.log(`index.css ${label}: accent-tint-foreground on accent-tint contrast ${ratio.toFixed(2)} < 4.5`);
       bad++;
     }
+    if (bubbleLC[theme]) {
+      const bubble = [bubbleLC[theme][0], bubbleLC[theme][1], tokens.primary[2]];
+      const bubbleRatio = contrast(tokens.foreground, bubble);
+      if (bubbleRatio < 4.5) {
+        console.log(`index.css ${label}: foreground on user-bubble contrast ${bubbleRatio.toFixed(2)} < 4.5`);
+        bad++;
+      }
+    }
   };
   for (const theme of ["light", "dark"]) {
-    if (themeTokens[theme]) checkTint(`${theme} bridge`, themeTokens[theme]);
+    if (themeTokens[theme]) checkTint(`${theme} bridge`, theme, themeTokens[theme]);
   }
   for (const [name, byTheme] of presets) {
     for (const theme of ["light", "dark"]) {
@@ -286,7 +313,7 @@ for (const theme of ["light", "dark"]) {
           }
         }
       }
-      checkTint(`${theme} accent=${name}`, tokens);
+      checkTint(`${theme} accent=${name}`, theme, tokens);
       // Menu swatch dot must equal the preset's light primary.
       if (theme === "light") {
         const sw = css.match(new RegExp(
