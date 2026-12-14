@@ -221,7 +221,7 @@ const VARIANTS = [
 ];
 let failures = 0;
 await page("Page.addScriptToEvaluateOnNewDocument", {
-  source: `localStorage.setItem("musebridge-ui-theme", "system");
+  source: `localStorage.setItem("musebridge-ui-theme", "system"); window.mygo = { window: { minimize(){}, toggleMaximize(){}, isMaximized: () => false, close(){} } };
     const __now = ${NOW}; Date.now = () => __now;`,
 });
 const INVARIANTS = `(() => {
@@ -548,6 +548,8 @@ const capsuleState = () => evalJson(`(() => {
     bareChanges: [...document.querySelectorAll("[data-mb-changes]")].filter((el) => !el.closest("[data-mb-assistant-bubble]")).length,
     bubbleRadiusMin: Math.min(...[...document.querySelectorAll("[data-mb-assistant-bubble]")].flatMap((el) => { const cs = getComputedStyle(el); return [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomLeftRadius, cs.borderBottomRightRadius].map(parseFloat); }), 999),
     toolLabelMinW: Math.min(...[...document.querySelectorAll("[data-mb-tool-label]")].map((el) => el.getBoundingClientRect().width), 999),
+    connLabelsVisible: [...document.querySelectorAll(".mb-conn-label")].filter((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0).length,
+    closeOccluded: (() => { const c = document.querySelector('[aria-label="关闭（收进托盘）"]'); if (!c) return true; const cr = c.getBoundingClientRect(); if (cr.right > innerWidth + 1 || cr.width < 40) return true; const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2; const hit = document.elementFromPoint(cx, cy); return !(hit === c || c.contains(hit)); })(),
     navGap: (() => { const nav=document.querySelector(".mb-bottom-nav"); if(!nav||!bar) return 999; return Math.round(nav.getBoundingClientRect().top - bar.getBoundingClientRect().bottom); })(),
     sameEdges: (() => { const card=document.querySelector("[data-mb-approval-card]"); if(!card||!bar) return false; const cr=card.getBoundingClientRect(), br=bar.getBoundingClientRect(); return Math.abs(cr.left-br.left)<=2 && Math.abs(cr.right-br.right)<=2; })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
@@ -574,7 +576,7 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !cap0.toggleCentered || !cap0.toggleAboveBar || cap0.barW < cap0.parentW - 16 ||
     cap0.stopBg !== cap0.primaryBg ||
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
-    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || !cap0.sameEdges ||
+    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 10 || cap0.approval.gapToBar < 6 || cap0.navGap > 12 || cap0.navGap < 4 || cap0.bareTools !== 0 || cap0.bareChanges !== 0 || cap0.bubbleRadiusMin < 20 || cap0.toolLabelMinW < 80 || cap0.connLabelsVisible !== 0 || cap0.closeOccluded || !cap0.sameEdges ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
     !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
     cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
@@ -687,7 +689,7 @@ const narrowChrome = await evalJson(`(() => {
   return { hasStatusBar: !!document.querySelector(".mb-statusbar"),
     connBtns: [...header.querySelectorAll("button")].filter((b) => /1MCP|EasyTier/.test(b.getAttribute("aria-label") || "")).length,
     connLabelsVisible: labels.filter((l) => getComputedStyle(l).display !== "none").length,
-    connLeftOfLogs: (() => { const conn=[...header.querySelectorAll("button")].filter((b)=>/1MCP|EasyTier/.test(b.getAttribute("aria-label")||"")); const logs=[...header.querySelectorAll("button")].find((b)=>b.getAttribute("aria-label")==="日志"); return !!logs && conn.length===2 && Math.max(...conn.map((b)=>b.getBoundingClientRect().right)) <= logs.getBoundingClientRect().left + 1; })(),
+    connLeftOfLogs: (() => { const c=document.querySelector('[aria-label="关闭（收进托盘）"]'); if(!c) return false; const cr=c.getBoundingClientRect(); const hit=document.elementFromPoint(cr.left+cr.width/2, cr.top+cr.height/2); return cr.right<=innerWidth+1 && cr.width>=40 && (hit===c||c.contains(hit)); })(),
     itemTexts: items.map((b) => b.textContent.trim()),
     iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
     pillBg: getComputedStyle(items[0]?.querySelector(".mb-bottom-pill")).backgroundColor,
@@ -701,7 +703,7 @@ const narrowChrome = await evalJson(`(() => {
         allInside: items.every((b)=>{ const br=b.getBoundingClientRect(); return br.left>=r.left-1 && br.right<=r.right+1 && br.top>=r.top-1 && br.bottom<=r.bottom+1; }) }; })() };
 })()`);
 await shot("tasks-narrow-topconn-nav.png");
-if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 || !narrowChrome.connLeftOfLogs ||
+if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 0 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
     narrowChrome.iconW !== 22 || !narrowChrome.groupCentered || narrowChrome.itemW !== 46 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
@@ -710,7 +712,7 @@ if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
     narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 22px)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 22px)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.

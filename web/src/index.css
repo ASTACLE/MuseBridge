@@ -371,6 +371,14 @@
   .mb-bottom-active svg{fill:currentColor}
 }
 @media (max-width:480px){.mb-plan-elapsed{display:none}}
+/* Narrowest title bar (2026-12-14 Xiaowen): connection status
+ * collapses to two dots only (green ok / red bad, title+click
+ * for detail) so the window close button is never occluded. */
+@media (max-width:560px){
+  .mb-conn-label{display:none}
+  .mb-titlebar .mb-conn-btn{padding:0 2px;gap:0;min-width:32px;justify-content:center;--hit-l:6px;--hit-r:6px}
+  .mb-top-actions{display:none}
+}
 
 /* Accessibility: ONE focus ring everywhere （批5) — 2px ring
  * outline, offset 2. Components must not stack their own

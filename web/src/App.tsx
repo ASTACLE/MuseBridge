@@ -86,7 +86,7 @@ function WindowControls() {
   const btn =
     "app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
   return (
-    <div className="flex h-full items-stretch">
+    <div data-mb-window-controls="" className="flex h-full shrink-0 items-stretch">
       <button className={btn} title="最小化" aria-label="最小化" onClick={() => win.minimize()}>
         <MinusIcon className="size-4" />
       </button>
@@ -167,7 +167,7 @@ function TopConnIndicators({ onNavigate }: { onNavigate: (p: Page) => void }) {
   const et = connection?.easytier;
   const mcpBad = !!connection && !mcp?.reachable;
   const etBad = !!connection && (!et || et.paused || !et.listening);
-  const item = "mb-hit mb-hit-y8 app-no-drag flex h-7 shrink-0 items-center gap-1 px-1";
+  const item = "mb-conn-btn mb-hit mb-hit-y8 app-no-drag flex h-7 shrink-0 items-center gap-1 px-1";
   return (
     <div className="flex items-center gap-2" style={{ fontSize: 12 }}>
       <button className={item} onClick={() => onNavigate("tools")}
