@@ -10,7 +10,6 @@ import { elapsedMs, useNow } from "@/components/task-stream";
 import { TASK_STATUS_LABEL } from "@/lib/task-status";
 import { StatusDot } from "@/components/status-dot";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 
 /* Bottom control capsule, Muse form (2026-12-14 user final):
  * full-width filled input bar like Muse's composer — elapsed
@@ -38,7 +37,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const [msg, setMsg] = useState("");
   const [menu, setMenu] = useState(false);
   const [wsOpen, setWsOpen] = useState(false);
-  const [auto, setAuto] = useState<boolean | null>(null);
+  const [mode, setMode] = useState<"ask" | "auto" | "full" | null>(null);
   const [roots, setRoots] = useState<string[] | null>(null);
   const [folders, setFolders] = useState<string[] | null>(null);
   const [workspaceBase, setWorkspaceBase] = useState("");
@@ -49,9 +48,12 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const longFired = useRef(false);
 
   const load = useCallback(() => {
-    getJson<{ auto_continue?: boolean }>("/local/v1/settings")
-      .then((d) => { setAuto(!!d.auto_continue); setLoadError(""); })
-      .catch((e: Error) => setLoadError(`自动审批状态没读到：${e.message}`));
+    getJson<{ approval_mode?: string; auto_continue?: boolean }>("/local/v1/settings")
+      .then((d) => {
+        setMode(d.approval_mode === "auto" || d.approval_mode === "full" ? d.approval_mode : d.auto_continue ? "auto" : "ask");
+        setLoadError("");
+      })
+      .catch((e: Error) => setLoadError(`审批档位没读到：${e.message}`));
     getJson<{ accounts?: { id: string; roots?: string[] }[]; workspace_base?: string }>("/local/v1/accounts")
       .then((d) => {
         const a = (d.accounts ?? []).find((x) => x.id === task.token_id);
@@ -63,6 +65,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
       .then((d) => setFolders(d.folders ?? []))
       .catch((e: Error) => setLoadError(`项目文件夹没读到：${e.message}`));
   }, [task.token_id]);
+  useEffect(() => { load(); }, [load]);
   useEffect(() => { if (menu) load(); }, [menu, load]);
   useEffect(() => {
     if (!menu) return;
@@ -93,11 +96,21 @@ export function ControlBar({ task }: { task: TaskInfo }) {
     } catch (err) { flash(err instanceof Error ? err.message : "发送失败"); }
     finally { setBusy(false); }
   };
-  const toggleAuto = async () => {
-    if (auto === null) return;
-    const next = !auto;
-    try { await postJson("/local/v1/settings", { auto_continue: next }); setAuto(next); flash(next ? "自动审批已开" : "自动审批已关，等你确认都要你点头"); }
-    catch (e) { flash((e as Error).message); }
+  const setApprovalMode = async (next: "ask" | "auto" | "full") => {
+    if (mode === null || next === mode) return;
+    if (next === "full" && !(await confirm({
+      key: "full-access",
+      title: "开启完全允许？",
+      description: "越界动作不再问你直接放行，包括删除和联网发数据。deny 硬线与受保护路径仍生效，沙箱开关独立不变。随时可切回。",
+      confirmLabel: "开启完全允许", destructive: true,
+    }))) return;
+    try {
+      await postJson("/local/v1/settings", { approval_mode: next });
+      setMode(next);
+      flash(next === "full" ? "完全允许已开：不再问，deny 硬线仍生效"
+        : next === "auto" ? "自动审查：明确安全直接批，灰区独立审查，敏感等你"
+        : "默认审批：越界都问你");
+    } catch (e) { flash((e as Error).message); }
   };
   const setWorkspace = async (rel: string) => {
     try {
@@ -232,12 +245,12 @@ export function ControlBar({ task }: { task: TaskInfo }) {
               )}
               <button
                 type="button"
-                aria-label="自动审批和工作区"
-                title="自动审批 / 工作区"
+                aria-label="审批档位和工作区"
+                title={mode === "full" ? "完全允许已开：不再问（deny 硬线仍生效）" : "审批档位 / 工作区"}
                 aria-expanded={menu}
                 aria-haspopup="menu"
                 onClick={() => { setMenu(!menu); if (menu) setWsOpen(false); if (!menu) load(); }}
-                className={cn(iconBtn, menu && "bg-muted text-foreground")}
+                className={cn(iconBtn, menu && "bg-muted text-foreground", mode === "full" && "bg-warn-bg text-warn-foreground hover:text-warn-foreground")}
               >
                 <ShieldCheckIcon className="size-4" />
               </button>
@@ -256,12 +269,24 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             <>
               <div data-mb-pill-menu-overlay="" className="pointer-events-auto fixed inset-0 z-40" onClick={() => { setMenu(false); setWsOpen(false); }} />
               <div data-mb-pill-menu="" className="animate-pop-in pointer-events-auto absolute right-0 bottom-full z-50 mb-2 w-64 overflow-hidden rounded-xl border bg-background py-1 shadow-panel">
-                <div className="flex items-center gap-2 px-3 py-2"
-                  title="已授权工作区的等你确认自动放行；删除/公开/凭据类仍要人工">
-                  <span className={cn("flex-1 text-sm", auto && "font-medium text-primary")}>
-                    自动审批：{auto === null ? (loadError ? "读取失败" : "加载中…") : auto ? "开" : "关"}
-                  </span>
-                  <Switch aria-label="自动审批" checked={!!auto} disabled={auto === null} onCheckedChange={() => void toggleAuto()} />
+                <div className="flex flex-col px-1 py-1" role="radiogroup" aria-label="审批档位">
+                  {([
+                    ["ask", "默认审批", "越界问你"],
+                    ["auto", "自动审查", "规则+独立 Muse 审查"],
+                    ["full", "完全允许", "从不问，deny 硬线仍生效"],
+                  ] as const).map(([value, label, desc]) => (
+                    <Button key={value} type="button" variant="ghost" role="radio" aria-checked={mode === value}
+                      className={menuItem} disabled={mode === null}
+                      onClick={() => void setApprovalMode(value)}>
+                      <ShieldCheckIcon className={cn("size-4 shrink-0", value === "full" ? "text-warn-foreground" : "text-muted-foreground")} />
+                      <span className="min-w-0 flex-1">
+                        <span className={cn("block text-sm", mode === value && "font-medium", value === "full" && "text-warn-foreground")}>{label}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{desc}</span>
+                      </span>
+                      {mode === value && <CheckIcon className="size-4 shrink-0 text-primary" />}
+                    </Button>
+                  ))}
+                  {mode === null && <p className="px-3 py-1 text-xs text-muted-foreground">{loadError ? "审批档位读取失败" : "加载中…"}</p>}
                 </div>
                 <Button type="button" variant="ghost" className={menuItem} disabled={roots === null} onClick={() => setWsOpen(!wsOpen)}
                   title="只对这个账号生效：它只能在选中的项目文件夹里干活，不影响其他账号">

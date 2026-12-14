@@ -22,13 +22,13 @@ function renderBar() {
 }
 
 describe("胶囊 Muse 形态（2026-12-14 定版）", () => {
-  it("时长+纠偏框+停止实心+暂停描边+自动审批+工作区，无三点", () => {
+  it("时长+纠偏框+停止实心+暂停描边+审批档位+工作区，无三点", () => {
     renderBar();
     expect(screen.getByLabelText("纠偏输入")).toBeInTheDocument();
     const stop = screen.getByRole("button", { name: "停止" });
     expect(stop.className).toContain("bg-primary");
     expect(screen.getByRole("button", { name: "暂停" }).className).toContain("border");
-    expect(screen.getByRole("button", { name: "自动审批和工作区" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "审批档位和工作区" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "工作区" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "收起控制胶囊" })).toBeInTheDocument();
   });

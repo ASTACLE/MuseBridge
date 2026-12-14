@@ -303,6 +303,7 @@ type settingsRequest struct {
 	RepoURL         *string  `json:"repo_url"`
 	OsakaGatewayURL *string  `json:"osaka_gateway_url"`
 	AutoContinue    *bool    `json:"auto_continue"`
+	ApprovalMode    *string  `json:"approval_mode"`
 	SandboxEnabled  *bool    `json:"sandbox_enabled"`
 	NetAllowlist    []string `json:"net_allowlist"`
 }
@@ -357,6 +358,31 @@ func (s *Server) localSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.AutoContinue != nil {
 			s.act.SetAutoContinue(*req.AutoContinue)
+		}
+		if req.ApprovalMode != nil {
+			if !s.act.SetApprovalMode(*req.ApprovalMode) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "approval_mode must be ask, auto or full"})
+				return
+			}
+			if *req.ApprovalMode == activity.ApprovalFull {
+				// Full access is conspicuous + audited; deny hard
+				// lines and protected paths still apply, and the
+				// sandbox switch is untouched (separate control).
+				if s.audit != nil {
+					s.audit.LogEvent(audit.Event{
+						Op: audit.OpApproval, Result: "full_access_enabled",
+						Detail:   "完全允许已开启：审批不再问，deny 硬线与受保护路径仍生效，沙箱开关独立",
+						Security: true,
+					})
+				}
+				s.act.Record(activity.Event{
+					Tool: "auto-review", Category: "auto-review", Status: "blocked",
+					Security: true, Highlight: true,
+					Target:     "完全允许已开启：越界动作不再问你（deny 硬线仍生效）",
+					Detail:     "在胶囊或设置页可切回默认审批/自动审查",
+					ReasonCode: "full_access_enabled",
+				})
+			}
 		}
 		if req.SandboxEnabled != nil || req.NetAllowlist != nil {
 			on := s.act.SandboxOn()

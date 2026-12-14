@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useStatus } from "@/lib/status";
 import { CheckCheckIcon } from "lucide-react";
-import { listJobs, listTokens, type JobView, type TokenInfo } from "@/lib/api";
+import { getJson, listJobs, listTokens, type JobView, type TokenInfo } from "@/lib/api";
 import {
   MODE_LABEL,
   TOOL_LABEL,
@@ -50,6 +50,11 @@ export default function Dashboard({
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [openSecurity, setOpenSecurity] = useState<number | null>(null);
   const securityEvents = activity?.security_events ?? [];
+  const autoLoad = useLoad<{ auto_records?: { at: string; kind: string; verdict: string; reason: string; full_text: string }[]; auto_paused?: boolean }>(
+    () => getJson("/local/v1/approvals"),
+    { pollMs: 15000 },
+  );
+  const autoRecords = autoLoad.data?.auto_records ?? [];
 
   const report = activity?.reports[0];
   const events = activity?.events ?? [];
@@ -183,6 +188,36 @@ export default function Dashboard({
               ))}
             </CardContent>
           </Card>
+        </section>
+      )}
+
+      {(autoRecords.length > 0 || autoLoad.data?.auto_paused) && (
+        <section className="flex flex-col gap-2">
+          <h2 className="text-sm font-semibold">自动审查记录</h2>
+          {autoLoad.data?.auto_paused && (
+            <p className="rounded-xl bg-warn-bg/50 px-4 py-3 text-xs text-warn-foreground">
+              独立审查连续拒绝 3 次，自动审查已暂停，批准请求都等你。在设置页可恢复。
+            </p>
+          )}
+          {autoRecords.length > 0 && (
+            <Card variant="list">
+              <CardContent className="flex flex-col">
+                {autoRecords.slice(0, 10).map((r, i) => (
+                  <div key={i} className="flex flex-col px-3 py-2">
+                    <span className="min-w-0 truncate text-sm">
+                      {r.verdict === "approved"
+                        ? r.kind === "safe" ? "规则直批" : r.kind === "full" ? "完全允许放行" : "独立审查批准"
+                        : "独立审查未通过，转你决定"}
+                      {" · "}{r.full_text}
+                    </span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {new Date(r.at).toLocaleTimeString()} · {r.reason}
+                    </span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          )}
         </section>
       )}
 

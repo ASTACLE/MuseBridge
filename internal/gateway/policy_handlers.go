@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -81,16 +82,55 @@ func (s *Server) checkPolicy(w http.ResponseWriter, tok *token.Token, req policy
 			auditEv(audit.OpPolicyAllow, "scoped_grant", false)
 			return true
 		}
+		// Auto-approve scheme 1 (2026-12-14): switch on means
+		// independent review, not countdown release. Safe class
+		// is approved by the rule table directly; grey parks for
+		// a reviewer Muse (different identity); never waits for
+		// the user. Switch off or circuit-breaker paused: all
+		// wait for the user.
+		if s.act.ApprovalMode() == activity.ApprovalFull &&
+			dec.Rule != "ask.protected-read" && dec.Rule != "ask.out-of-scope" && dec.Rule != "ask.cross-node" {
+			// Full access: never ask. Deny verdicts never reach
+			// here (handled above), protected paths are deny, and
+			// the sandbox switch is a separate control.
+			mgr.RecordFull(req, dec)
+			auditEv(audit.OpApproval, "full_access_approved", false)
+			s.act.Record(activity.Event{
+				TokenID: tok.ID, TaskID: req.TaskID, Tool: "auto-review", Category: "auto-review",
+				Target: "完全允许已放行：" + req.FullText(), Status: "ok", Policy: polTag,
+				Detail: "完全允许档位：不问直接放行，deny 硬线仍生效", ReasonCode: "full_access_approved",
+			})
+			return true
+		}
+		autoClass, autoReason := policy.AutoNever, ""
+		if s.act.ApprovalMode() == activity.ApprovalAuto && !mgr.AutoPaused() {
+			autoClass, autoReason = policy.ClassifyAuto(req, dec, s.act.NetAllowlist())
+		}
+		if autoClass == policy.AutoSafe {
+			mgr.RecordAutoSafe(req, dec, autoReason)
+			auditEv(audit.OpApproval, "auto_safe_approved: "+autoReason, false)
+			s.act.Record(activity.Event{
+				TokenID: tok.ID, TaskID: req.TaskID, Tool: "auto-review", Category: "auto-review",
+				Target: "自动审查已批准：" + req.FullText(), Status: "ok", Policy: polTag,
+				Detail: autoReason, ReasonCode: "auto_review_safe",
+			})
+			return true
+		}
 		a := mgr.RequestApproval(req, dec)
+		if autoClass == policy.AutoGrey {
+			mgr.MarkReviewQueued(a.ID)
+			a.ReviewState = "queued"
+		}
 		auditEv(audit.OpPolicyAsk, "pending_approval "+a.ID, false)
 		s.act.Record(activity.Event{
 			TokenID: tok.ID, TaskID: req.TaskID, Tool: req.Tool, Target: req.FullText(),
 			Status: "blocked", Policy: polTag, Highlight: true,
-			Detail: "等小文审批：" + strings.Join(dec.Reasons, "；"), ReasonCode: "approval_pending",
-			NextStep: "在 MuseBridge 审批卡里点允许后，原样重试并带 approval_id",
+			Detail: approvalWaitDetail(autoClass, dec), ReasonCode: "approval_pending",
+			NextStep: "审批通过后原样重试并带 approval_id；灰区会先送独立审查，审查没批就等小文",
 		})
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":       "需要小文审批：" + strings.Join(dec.Reasons, "；") + "。审批通过后原样重试并带 approval_id=" + a.ID,
+			"error":      approvalWaitDetail(autoClass, dec) + "。审批通过后原样重试并带 approval_id=" + a.ID,
+			"auto_class": string(autoClass), "review_state": a.ReviewState,
 			"approval_id": a.ID, "payload_hash": a.PayloadHash, "policy": dec,
 			"expires_at": a.ExpiresAt,
 		})
@@ -120,6 +160,13 @@ func (s *Server) checkPolicy(w http.ResponseWriter, tok *token.Token, req policy
 	}
 }
 
+func approvalWaitDetail(class policy.AutoClass, dec policy.Decision) string {
+	if class == policy.AutoGrey {
+		return "已送独立审查（灰区）：" + strings.Join(dec.Reasons, "；") + "；审查没通过就等小文审批"
+	}
+	return "等小文审批：" + strings.Join(dec.Reasons, "；")
+}
+
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a
@@ -131,9 +178,11 @@ func firstNonEmpty(a, b string) string {
 
 func (s *Server) localApprovalsHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"pending": s.policyMgr().Pending(),
-		"grants":  s.policyMgr().Grants(),
-		"stats":   s.policyMgr().Stats(),
+		"pending":      s.policyMgr().Pending(),
+		"grants":       s.policyMgr().Grants(),
+		"stats":        s.policyMgr().Stats(),
+		"auto_records": s.policyMgr().AutoReviewRecords(),
+		"auto_paused":  s.policyMgr().AutoPaused(),
 	})
 }
 
@@ -237,5 +286,130 @@ func (s *Server) localSecurityStatsHandler(w http.ResponseWriter, r *http.Reques
 		"policy": st, "approval_pass_rate": approveRate,
 		"stall": stall, "stall_false_alarm_rate": falseRate,
 		"sandbox_on": s.act.SandboxOn(), "net_allowlist": s.act.NetAllowlist(),
+		"auto_records": s.policyMgr().AutoReviewRecords(),
+		"auto_paused":  s.policyMgr().AutoPaused(),
 	})
+}
+
+// --- independent reviewer channel (scheme 1) ---
+// Reusable by design: any second Muse account identity can act as
+// reviewer by polling this queue with its own gateway credential.
+// The reviewer sees ONLY the user's original instruction (+ latest
+// follow-up), the current plan step and the full action — never
+// the worker's narration or tool outputs (isolated context). The
+// requesting token is refused as reviewer (no self-review), deny
+// and never-class approvals never enter the queue, and if nobody
+// reviews, the card waits for the user (no unreviewed release).
+
+func (s *Server) reviewQueueHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	type item struct {
+		ApprovalID  string   `json:"approval_id"`
+		Instruction string   `json:"instruction"`
+		PlanStep    string   `json:"plan_step"`
+		FullText    string   `json:"full_text"`
+		Rule        string   `json:"rule"`
+		Reasons     []string `json:"reasons"`
+		Criteria    []string `json:"criteria"`
+		ExpiresAt   any      `json:"expires_at"`
+	}
+	items := []item{}
+	for _, a := range s.policyMgr().ReviewQueue(tok.ID) {
+		it := item{
+			ApprovalID: a.ID, FullText: a.FullText, Rule: a.Decision.Rule,
+			Reasons: a.Decision.Reasons, Criteria: policy.ReviewCriteria,
+			ExpiresAt: a.ExpiresAt,
+		}
+		if t, ok := s.act.TaskByID(a.Request.TaskID); ok {
+			it.Instruction = t.Instruction
+			if n := len(t.FollowUps); n > 0 {
+				it.Instruction += "\n后续指令：" + t.FollowUps[n-1]
+			}
+			if t.CurrentStep >= 1 && t.CurrentStep <= len(t.Plan) {
+				it.PlanStep = t.Plan[t.CurrentStep-1].Title
+			}
+		}
+		items = append(items, it)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"queue": items})
+}
+
+func (s *Server) reviewVerdictHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	var req struct {
+		Approve bool   `json:"approve"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeAPIError(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	if !tok.Scopes.Exec {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "审查者账号需要执行权限"})
+		return
+	}
+	if !req.Approve && strings.TrimSpace(req.Reason) == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "审查拒绝必须写理由"})
+		return
+	}
+	if s.act.ApprovalMode() != activity.ApprovalAuto || s.policyMgr().AutoPaused() {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "自动审查未开启或已熔断，批准卡等小文"})
+		return
+	}
+	id := r.PathValue("id")
+	// Re-classify at verdict time: a never/deny action must not be
+	// approvable even if it somehow reached the queue.
+	if a, ok := s.policyMgr().Get(id); ok && req.Approve {
+		if class, _ := policy.ClassifyAuto(a.Request, a.Decision, s.act.NetAllowlist()); class != policy.AutoGrey {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": "这类动作永不自批，只能等小文"})
+			return
+		}
+	}
+	a, pausedNow, err := s.policyMgr().ReviewVerdict(id, tok.ID, req.Approve, req.Reason)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
+		return
+	}
+	if s.audit != nil {
+		verdict := "review_rejected_to_user"
+		if req.Approve {
+			verdict = "review_approved"
+		}
+		s.audit.LogEvent(audit.Event{
+			TokenID: a.Request.TokenID, Op: audit.OpApproval, Result: verdict,
+			Detail: req.Reason + " (reviewer " + tok.ID + ")", TaskID: a.Request.TaskID,
+			Tool: a.Request.Tool, Params: a.FullText,
+			Policy: string(a.Decision.Verdict) + ":" + a.Decision.Rule, Security: !req.Approve,
+		})
+	}
+	if req.Approve {
+		s.act.Record(activity.Event{
+			TokenID: a.Request.TokenID, TaskID: a.Request.TaskID, Tool: "auto-review",
+			Category: "auto-review", Target: "独立审查已批准：" + a.FullText,
+			Status: "ok", Detail: req.Reason, ReasonCode: "auto_review_approved",
+		})
+	} else {
+		s.act.Record(activity.Event{
+			TokenID: a.Request.TokenID, TaskID: a.Request.TaskID, Tool: "auto-review",
+			Category: "auto-review", Target: "独立审查未通过，已转小文审批：" + a.FullText,
+			Status: "ok", Detail: req.Reason, ReasonCode: "auto_review_rejected",
+		})
+	}
+	if pausedNow {
+		s.act.Record(activity.Event{
+			TokenID: a.Request.TokenID, TaskID: a.Request.TaskID, Tool: "auto-review",
+			Category: "auto-review", Target: "独立审查连续拒绝 3 次，自动审查已暂停，等小文处理",
+			Status: "blocked", Security: true, Highlight: true,
+			Detail:     "熔断：连续 3 次审查拒绝，自动批准暂停，在设置页可恢复",
+			ReasonCode: "auto_review_paused",
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "approval": a, "auto_paused": s.policyMgr().AutoPaused()})
+}
+
+func (s *Server) localAutoReviewResumeHandler(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	s.policyMgr().ResumeAutoReview()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "auto_paused": false})
 }

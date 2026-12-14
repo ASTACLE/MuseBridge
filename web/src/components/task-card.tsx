@@ -9,6 +9,7 @@ import { lastActionText, silenceState, silentWord, stallFeedbackText, TASK_STATU
 import { StatusDot } from "@/components/status-dot";
 import { useStatus } from "@/lib/status";
 import { ControlBar, FLOAT_ROUND_BTN } from "@/components/task-controls";
+import { ApprovalsPanel } from "@/components/approvals-panel";
 import { Button } from "@/components/ui/button";
 
 export { useNow } from "@/components/task-stream";
@@ -49,6 +50,7 @@ export function TaskCard({
   const stickRef = useRef(true);
   const [showJump, setShowJump] = useState(false);
   const [unseen, setUnseen] = useState(0);
+  const [approvalCount, setApprovalCount] = useState(0);
   /* Muse-form capsule (2026-12-14): resident full-width input
    * bar, centered chevron above collapses it. No three-dot fold. */
   const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
@@ -309,30 +311,38 @@ export function TaskCard({
               (68px bottom + 44px button = 112) + 16px breathing
               room, asserted in geometry. Exactly-112 left the
               last line touching the buttons (user screenshot). */}
-          <div data-mb-stream-spacer="" className="h-40" />
+          <div data-mb-stream-spacer="" className={approvalCount > 0 ? "h-[29rem]" : "h-40"} />
           </div>
           {/* Jump-to-bottom lives OUTSIDE the scroll flow: as a
               sticky float inside the stream it rode on top of
               the last lines of text. Absolute over the stream's
               bottom right, above the pill; the spacer above
               guarantees the stream end can scroll clear of it. */}
-          {showJump && (
-            <Button type="button" variant="ghost" data-mb-jump-bottom="" onClick={jumpBottom}
-              aria-label={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
-              title={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
-              className={`${FLOAT_ROUND_BTN} absolute right-3 bottom-24 z-20 p-0`}>
-              <ArrowDownIcon className="size-5" />
-              {unseen > 0 && <span data-mb-jump-dot="" className="absolute top-0 right-0 size-2.5 rounded-full bg-ok ring-2 ring-card" />}
-            </Button>
-          )}
-          {finished ? null : (
-            <div
-              data-mb-control-pill="visible"
-              className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 px-1"
-            >
-              <ControlBar task={task} />
-            </div>
-          )}
+          {/* Bottom stack, Muse form (2026-12-14 user final):
+              approval card directly above the composer capsule,
+              never pinned at the top of the stream. Jump button
+              rides on top of the stack so it can never cover the
+              approval card or the capsule, whatever their height.
+              Finished tasks keep the approval slot (a pending
+              approval must stay reachable) without the capsule. */}
+          <div
+            data-mb-control-pill="visible"
+            className="pointer-events-none absolute right-0 bottom-3 left-0 z-20 flex flex-col gap-2 px-1"
+          >
+            {showJump && (
+              <div className="flex justify-end pr-2">
+                <Button type="button" variant="ghost" data-mb-jump-bottom="" onClick={jumpBottom}
+                  aria-label={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
+                  title={unseen > 0 ? `有 ${unseen} 条新动态，回到底部` : "回到底部"}
+                  className={`${FLOAT_ROUND_BTN} pointer-events-auto relative p-0`}>
+                  <ArrowDownIcon className="size-5" />
+                  {unseen > 0 && <span data-mb-jump-dot="" className="absolute top-0 right-0 size-2.5 rounded-full bg-ok ring-2 ring-card" />}
+                </Button>
+              </div>
+            )}
+            <ApprovalsPanel taskId={task.id} onCountChange={setApprovalCount} />
+            {!finished && <ControlBar task={task} />}
+          </div>
         </div>
       )}
     </section>

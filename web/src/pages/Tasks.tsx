@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Trash2Icon, XIcon } from "lucide-react";
 import { useStatus } from "@/lib/status";
-import { clearFinishedTasks, deleteTask, type TaskInfo } from "@/lib/api";
+import { clearFinishedTasks, deleteTask, getJson, type TaskInfo } from "@/lib/api";
 import { TaskCard, useNow } from "@/components/task-card";
 import { toast } from "@/lib/toast";
 import { useConfirm } from "@/components/confirm-dialog";
@@ -76,6 +76,14 @@ export default function Tasks() {
    * first. Capacity is measured from the real container and pill
    * widths, so widening/narrowing the window re-folds live. */
   const [moreOpen, setMoreOpen] = useState(false);
+  const [pendingApprovals, setPendingApprovals] = useState<{ id: string; request?: { task_id?: string } }[]>([]);
+  useEffect(() => {
+    const load = () => getJson<{ pending: { id: string; request?: { task_id?: string } }[] }>("/local/v1/approvals")
+      .then((d) => setPendingApprovals(d.pending ?? [])).catch(() => {});
+    void load();
+    const t = setInterval(() => void load(), 5000);
+    return () => clearInterval(t);
+  }, []);
   const [navW, setNavW] = useState(0);
   const [pillW, setPillW] = useState(320);
   const hasTasks = tasks.length > 0;
@@ -150,7 +158,7 @@ export default function Tasks() {
   }
   if (tasks.length === 0) {
     return (
-      <div className="flex flex-col gap-3">
+      <div className="flex h-full flex-col gap-3">
         {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
         <Card><CardContent>
           <p className="text-sm text-muted-foreground">
@@ -158,6 +166,8 @@ export default function Tasks() {
             已处理多久、正在做什么、探索/运行/更改了什么，一眼能看清，还能暂停、停止。
           </p>
         </CardContent></Card>
+        <div className="flex-1" />
+        <ApprovalsPanel />
       </div>
     );
   }
@@ -172,7 +182,19 @@ export default function Tasks() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
-      <ApprovalsPanel />
+      {pendingApprovals.length > 0 && (
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <Button variant="ghost" size="sm"
+          onClick={() => {
+            const a = pendingApprovals.find((x) => tasks.some((t) => t.id === x.request?.task_id));
+            if (a?.request?.task_id) setSelected(a.request.task_id);
+          }}
+          className="mb-hit mb-hit-y8 h-auto rounded-full bg-warn-bg px-3 py-2 text-xs font-medium text-warn-foreground hover:bg-warn-bg hover:brightness-95"
+          title="跳到待批准的任务，批准卡在胶囊上方">
+          待批准 {pendingApprovals.length} · 点开处理
+        </Button>
+      </div>
+      )}
       {waiting > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm"
@@ -272,6 +294,9 @@ export default function Tasks() {
               events={events.filter((e) => e.task_id === current.id)} />
           )}
         </div>
+        {pendingApprovals.some((a) => a.request?.task_id && !tasks.some((t) => t.id === a.request?.task_id)) && (
+          <ApprovalsPanel />
+        )}
       </div>
     </div>
   );

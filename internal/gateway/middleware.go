@@ -92,7 +92,7 @@ func (s *Server) requireAuth(next func(w http.ResponseWriter, r *http.Request, t
 
 func isPollPath(path string) bool {
 	switch path {
-	case "/api/v1/node/jobs/claim", "/api/v1/node/status", "/api/v1/whoami", "/api/v1/heartbeat":
+	case "/api/v1/node/jobs/claim", "/api/v1/node/status", "/api/v1/whoami", "/api/v1/heartbeat", "/api/v1/approvals/review-queue":
 		return true
 	}
 	return false

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalsPanel, approvalTitle, type Approval } from "./approvals-panel";
 
 const approval: Approval = {
@@ -19,12 +19,14 @@ const approval: Approval = {
   },
 };
 
+const mockState = vi.hoisted(() => ({ pending: [] as Approval[] }));
 vi.mock("@/lib/api", () => ({
-  getJson: () => Promise.resolve({ pending: [approval] }),
+  getJson: () => Promise.resolve({ pending: mockState.pending }),
   postJson: () => Promise.resolve({}),
 }));
 
 describe("审批卡 Muse 形态", () => {
+  beforeEach(() => { mockState.pending = [approval]; });
   it("一句人话标题带目标域名", () => {
     expect(approvalTitle(approval)).toBe("允许 Muse 联网访问 example.com 吗");
     expect(
@@ -50,5 +52,29 @@ describe("审批卡 Muse 形态", () => {
     expect(screen.getByText(/本任务内同类都批/)).toBeInTheDocument();
     expect(screen.getByText(/本目录同类都批/)).toBeInTheDocument();
     expect(screen.getByPlaceholderText(/拒绝理由/)).toBeInTheDocument();
+  });
+});
+
+describe("审批卡底部排队形态", () => {
+  it("多个审批一次只显示一张，其余排队计数", async () => {
+    mockState.pending = [
+      approval,
+      { ...approval, id: "appr_2", full_text: "rm old.log",
+        decision: { ...approval.decision, rule: "ask.delete" } },
+    ];
+    render(<ApprovalsPanel taskId="t-1" />);
+    expect(await screen.findByText("允许 Muse 联网访问 example.com 吗")).toBeInTheDocument();
+    expect(screen.getByText(/1\/2 · 排队 1/)).toBeInTheDocument();
+    expect(screen.queryByText("允许 Muse 删除文件吗")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "批准" })).toHaveLength(1);
+  });
+
+  it("只显示当前任务的审批，别任务的不串过来", async () => {
+    mockState.pending = [
+      { ...approval, id: "appr_other", request: { ...approval.request, task_id: "t-other" } },
+    ];
+    render(<ApprovalsPanel taskId="t-1" />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/允许 Muse/)).not.toBeInTheDocument();
   });
 });

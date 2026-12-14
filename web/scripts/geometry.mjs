@@ -100,13 +100,25 @@ const mocks = {
     mcp: { reachable: true, tools: 42 },
   },
   "/local/v1/elevated": { requests: [] },
-  "/local/v1/approvals": { pending: [{
-    id: "appr-demo", full_text: "curl.exe -I https://example.com", status: "pending",
-    expires_at: new Date(NOW + 9 * 60000).toISOString(),
-    request: { tool: "exec", dir: "muse/MuseBridge-repo", task_id: "t-demo" },
-    decision: { verdict: "ask", level: "sensitive", reasons: ["要联网或往外发数据"], reversible: false, exfil: true, rule: "ask.network" },
-  }] },
-  "/local/v1/settings": { mode: "standard", tiers: {}, repo_url: "", auto_continue: false },
+  "/local/v1/approvals": { pending: [
+    {
+      id: "appr-demo", full_text: "curl.exe -I https://example.com", status: "pending",
+      expires_at: new Date(NOW + 9 * 60000).toISOString(),
+      request: { tool: "exec", dir: "muse/MuseBridge-repo", task_id: "t-demo" },
+      decision: { verdict: "ask", level: "sensitive", reasons: ["要联网或往外发数据"], reversible: false, exfil: true, rule: "ask.network" },
+      review_state: "queued",
+    },
+    {
+      id: "appr-demo-2", full_text: "Remove-Item old.log", status: "pending",
+      expires_at: new Date(NOW + 9 * 60000).toISOString(),
+      request: { tool: "exec", dir: "muse/MuseBridge-repo", task_id: "t-demo" },
+      decision: { verdict: "ask", level: "critical", reasons: ["删除不可逆"], reversible: false, rule: "ask.delete" },
+    },
+  ], auto_records: [
+    { at: iso(2), kind: "reviewer", verdict: "approved", reason: "在计划内只读查询", full_text: "curl -I https://example.com" },
+    { at: iso(5), kind: "safe", verdict: "approved", reason: "只读联网查询白名单地址", full_text: "curl -I https://example.com" },
+  ], auto_paused: false },
+  "/local/v1/settings": { mode: "standard", tiers: {}, repo_url: "", auto_continue: true, approval_mode: "auto" },
   "/local/v1/workspaces": { folders: ["Demo"], recent: [] },
 };
 
@@ -463,8 +475,23 @@ const capsuleState = () => evalJson(`(() => {
     toggleAboveBar: bar ? tr.bottom <= bar.getBoundingClientRect().top + 1 : false,
     hasInput: !!byLabel("纠偏输入"),
     hasStop: !!byLabel("停止"), hasPause: !!byLabel("暂停"),
-    hasAuto: !!byLabel("自动审批和工作区"), hasWs: !!byLabel("工作区"),
+    hasAuto: !!byLabel("审批档位和工作区"), hasWs: !!byLabel("工作区"),
     hasSend: !!pill.querySelector('[aria-label^="发送纠偏"]'),
+    approval: (() => {
+      const cards = document.querySelectorAll("[data-mb-approval-card]");
+      const card = cards[0];
+      if (!card || !bar) return { count: cards.length };
+      const cr = card.getBoundingClientRect(), br = bar.getBoundingClientRect();
+      return {
+        count: cards.length,
+        aboveBar: cr.bottom <= br.top + 1,
+        gapToBar: Math.round(br.top - cr.bottom),
+        inBottomHalf: cr.bottom > window.innerHeight * 0.75 && cr.top > 120,
+        noOverflow: cr.left >= 0 && cr.right <= window.innerWidth + 1,
+        queueText: card.textContent.includes("排队 1"),
+        hasApprove: [...card.querySelectorAll("button")].some((b) => b.textContent.trim() === "批准"),
+      };
+    })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
     primaryBg: (() => { const d = document.createElement("div"); d.style.background = "var(--primary)"; document.body.append(d); const c = getComputedStyle(d).backgroundColor; d.remove(); return c; })(),
   };
@@ -489,11 +516,14 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !cap0.toggleCentered || !cap0.toggleAboveBar || cap0.barW < cap0.parentW - 16 ||
     cap0.stopBg !== cap0.primaryBg ||
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
+    cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 48 ||
+    !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
+    !cap0.approval.hasApprove || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
     capFolded?.bar || !capBack?.bar) {
   failures++;
   console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capFolded, capBack })}`);
 } else {
-  console.log("geometry OK tasks-capsule (Muse bar full width, chevron centered above, typing swaps to send, collapse/expand)");
+  console.log("geometry OK tasks-capsule (Muse bar full width, approval card above capsule queued 1/2, typing coexists, collapse/expand)");
 }
 // Wide screens keep the capsule resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -508,19 +538,19 @@ if (!capWide?.bar || !capWide.hasInput) {
   console.log("geometry OK tasks-capsule-wide (resident on wide screens)");
 }
 // Auto/workspace menu from capsule buttons.
-await evalJson(`(() => { document.querySelector('[aria-label="自动审批和工作区"]')?.click(); })()`);
+await evalJson(`(() => { document.querySelector('[aria-label="审批档位和工作区"]')?.click(); })()`);
 await new Promise((r) => setTimeout(r, 800));
 const menuText = await evalJson(`(() => document.querySelector("[data-mb-control-pill]")?.textContent ?? "")()`);
 await evalJson(`(() => { [...document.querySelectorAll("[data-mb-control-pill] button")].find((b) => b.textContent.includes("工作区："))?.click(); })()`);
 await new Promise((r) => setTimeout(r, 500));
 const menuText2 = await evalJson(`(() => document.querySelector("[data-mb-control-pill]")?.textContent ?? "")()`);
 await shot("tasks-wide-capsule-menu.png");
-if (!menuText.includes("自动审批") || !menuText.includes("工作区：") ||
+if (!menuText.includes("自动审查") || !menuText.includes("完全允许") || !menuText.includes("工作区：") ||
     !menuText2.includes("全部项目") || !menuText2.includes("添加工作区")) {
   failures++;
   console.log(`geometry FAIL tasks-capsule-menu: ${JSON.stringify({ menuText, menuText2 })}`);
 } else {
-  console.log("geometry OK tasks-capsule-menu (auto-approve + workspace)");
+  console.log("geometry OK tasks-capsule-menu (approval tiers + workspace)");
 }
 // ---------- jump-to-bottom must not cover stream end ----------
 // Narrow, long stream scrolled up: button appears above the
@@ -552,7 +582,12 @@ const jump = await evalJson(`(() => {
     btnH: Math.round(br.height), btnW: Math.round(br.width),
     btnText: btn.textContent.trim(),
     gapAboveBar: ar ? Math.round(ar.top - br.bottom) : -1,
-    overlapsPill: br.bottom > pr.top + 1 && br.top < pr.bottom - 1 && br.right > pr.left + 1 && br.left < pr.right - 1,
+    overlapsPill: (() => {
+      const card = document.querySelector("[data-mb-approval-card]");
+      const cr = card ? card.getBoundingClientRect() : null;
+      const hit = (r) => r && br.bottom > r.top + 1 && br.top < r.bottom - 1 && br.right > r.left + 1 && br.left < r.right - 1;
+      return hit(cr) || hit(ar);
+    })(),
     spacerH: spacer.getBoundingClientRect().height,
     clearNeeded: area.bottom - br.top,
   };

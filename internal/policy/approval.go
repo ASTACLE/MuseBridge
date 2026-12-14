@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,26 @@ type Approval struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	ExpiresAt   time.Time  `json:"expires_at"`
 	DecidedAt   *time.Time `json:"decided_at,omitempty"`
+	// Auto-review (scheme 1): queued = waiting for an independent
+	// reviewer Muse; rejected = reviewer said no/unsure, card is
+	// back with the user (still pending, not a final rejection).
+	ReviewState  string `json:"review_state,omitempty"`
+	ReviewReason string `json:"review_reason,omitempty"`
+	ReviewerID   string `json:"reviewer_id,omitempty"`
+}
+
+// AutoReviewRecord is one auto-approve outcome for the dashboard
+// list (who approved what, why) — the audit log stays durable.
+type AutoReviewRecord struct {
+	ApprovalID string    `json:"approval_id,omitempty"`
+	At         time.Time `json:"at"`
+	Kind       string    `json:"kind"`    // safe | reviewer
+	Verdict    string    `json:"verdict"` // approved | rejected
+	Reason     string    `json:"reason"`
+	ReviewerID string    `json:"reviewer_id,omitempty"`
+	Rule       string    `json:"rule,omitempty"`
+	TaskID     string    `json:"task_id,omitempty"`
+	FullText   string    `json:"full_text"`
 }
 
 // Grant is a scoped, expiring allowance for ask-tier repeats.
@@ -85,6 +106,11 @@ type Stats struct {
 	Rejected int `json:"rejected"`
 	Consumed int `json:"consumed"`
 	Replayed int `json:"replayed"` // consume attempts refused (replay/hash/expiry)
+	// Auto-review counters (scheme 1).
+	AutoApproved     int  `json:"auto_approved"`   // rule-table safe, direct
+	ReviewApproved   int  `json:"review_approved"` // independent reviewer yes
+	ReviewRejected   int  `json:"review_rejected"` // reviewer no/unsure -> user
+	AutoReviewPaused bool `json:"auto_review_paused"`
 }
 
 // Manager holds approvals + grants. Safe for concurrent use.
@@ -94,6 +120,11 @@ type Manager struct {
 	grants    []Grant
 	stats     Stats
 	now       func() time.Time
+	records   []AutoReviewRecord
+	// Consecutive reviewer rejections; 3 pauses auto-review
+	// (circuit breaker) until the user resumes it.
+	reviewRejectStreak int
+	autoPaused         bool
 }
 
 func NewManager() *Manager {
@@ -247,6 +278,7 @@ func (m *Manager) Pending() []Approval {
 			out = append(out, *a)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
 	return out
 }
 
@@ -336,4 +368,145 @@ func (m *Manager) Stats() Stats {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.stats
+}
+
+// --- auto-review (scheme 1) ---
+
+// AutoPaused reports the circuit-breaker state.
+func (m *Manager) AutoPaused() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.autoPaused
+}
+
+// ResumeAutoReview clears the circuit breaker (user action).
+func (m *Manager) ResumeAutoReview() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.autoPaused = false
+	m.reviewRejectStreak = 0
+	m.stats.AutoReviewPaused = false
+}
+
+func (m *Manager) addRecordLocked(r AutoReviewRecord) {
+	r.At = m.now()
+	m.records = append([]AutoReviewRecord{r}, m.records...)
+	if len(m.records) > 100 {
+		m.records = m.records[:100]
+	}
+}
+
+// RecordAutoSafe logs a rule-table direct approval.
+func (m *Manager) RecordAutoSafe(req Request, dec Decision, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stats.AutoApproved++
+	m.addRecordLocked(AutoReviewRecord{
+		Kind: "safe", Verdict: "approved", Reason: reason,
+		Rule: dec.Rule, TaskID: req.TaskID, FullText: req.FullText(),
+	})
+}
+
+// MarkReviewQueued parks a grey approval for the reviewer queue.
+func (m *Manager) MarkReviewQueued(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if a, ok := m.approvals[id]; ok && a.Status == "pending" && a.ReviewState == "" {
+		a.ReviewState = "queued"
+		// Nobody reviewing must degrade to waiting for the user,
+		// not to expiring unseen: queued cards live longer.
+		a.ExpiresAt = m.now().Add(30 * time.Minute)
+	}
+}
+
+// ReviewQueue lists grey approvals awaiting an independent
+// reviewer, excluding the caller's own requests (no self-review).
+func (m *Manager) ReviewQueue(excludeToken string) []Approval {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	out := []Approval{}
+	for _, a := range m.approvals {
+		if a.Status == "pending" && now.After(a.ExpiresAt) {
+			a.Status = "expired"
+		}
+		if a.Status == "pending" && a.ReviewState == "queued" && a.Request.TokenID != excludeToken {
+			out = append(out, *a)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	return out
+}
+
+// ReviewVerdict applies an independent reviewer's decision.
+// Approve decides the approval (hash binding unchanged); reject
+// hands the card back to the user still pending and feeds the
+// circuit breaker. Returns (approval, pausedNow, error).
+func (m *Manager) ReviewVerdict(id, reviewerToken string, approve bool, reason string) (Approval, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	a, ok := m.approvals[id]
+	if !ok {
+		return Approval{}, false, fmt.Errorf("approval not found")
+	}
+	if reviewerToken == "" || reviewerToken == a.Request.TokenID {
+		return *a, false, fmt.Errorf("干活的 Muse 不能审查自己，要独立审查者")
+	}
+	if a.Status == "pending" && m.now().After(a.ExpiresAt) {
+		a.Status = "expired"
+	}
+	if a.Status != "pending" || a.ReviewState != "queued" {
+		return *a, false, fmt.Errorf("approval is %s/%s, not awaiting review", a.Status, a.ReviewState)
+	}
+	a.ReviewerID = reviewerToken
+	a.ReviewReason = strings.TrimSpace(reason)
+	if approve {
+		now := m.now()
+		a.Status = "approved"
+		a.ReviewState = "approved"
+		a.DecidedAt = &now
+		a.ExpiresAt = now.Add(ApprovalTTL)
+		a.Reason = "独立审查批准：" + a.ReviewReason
+		m.stats.ReviewApproved++
+		m.stats.Approved++
+		m.reviewRejectStreak = 0
+		m.addRecordLocked(AutoReviewRecord{
+			ApprovalID: a.ID, Kind: "reviewer", Verdict: "approved",
+			Reason: a.ReviewReason, ReviewerID: reviewerToken,
+			Rule: a.Decision.Rule, TaskID: a.Request.TaskID, FullText: a.FullText,
+		})
+		return *a, false, nil
+	}
+	a.ReviewState = "rejected"
+	m.stats.ReviewRejected++
+	m.reviewRejectStreak++
+	m.addRecordLocked(AutoReviewRecord{
+		ApprovalID: a.ID, Kind: "reviewer", Verdict: "rejected",
+		Reason: a.ReviewReason, ReviewerID: reviewerToken,
+		Rule: a.Decision.Rule, TaskID: a.Request.TaskID, FullText: a.FullText,
+	})
+	pausedNow := false
+	if m.reviewRejectStreak >= 3 && !m.autoPaused {
+		m.autoPaused = true
+		m.stats.AutoReviewPaused = true
+		pausedNow = true
+	}
+	return *a, pausedNow, nil
+}
+
+// AutoReviewRecords lists recent auto-approve outcomes, newest first.
+func (m *Manager) AutoReviewRecords() []AutoReviewRecord {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]AutoReviewRecord(nil), m.records...)
+}
+
+// RecordFull logs a full-access release for the dashboard list.
+func (m *Manager) RecordFull(req Request, dec Decision) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.addRecordLocked(AutoReviewRecord{
+		Kind: "full", Verdict: "approved", Reason: "完全允许档位放行",
+		Rule: dec.Rule, TaskID: req.TaskID, FullText: req.FullText(),
+	})
 }

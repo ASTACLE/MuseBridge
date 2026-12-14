@@ -91,3 +91,31 @@ func TestDeleteClearAndPauseTiming(t *testing.T) {
 		t.Fatalf("checkpoint not persisted: %+v", got.Checkpoint)
 	}
 }
+
+func TestApprovalModeTiers(t *testing.T) {
+	s := NewStore(t.TempDir())
+	if s.ApprovalMode() != ApprovalAsk {
+		t.Fatalf("fresh default = %s, want ask", s.ApprovalMode())
+	}
+	if !s.SetApprovalMode(ApprovalFull) || s.ApprovalMode() != ApprovalFull || !s.AutoContinueOn() {
+		t.Fatal("full tier not applied")
+	}
+	if s.SetApprovalMode("bogus") {
+		t.Fatal("invalid tier accepted")
+	}
+	s.SetAutoContinue(false)
+	if s.ApprovalMode() != ApprovalAsk {
+		t.Fatal("legacy off must map to ask, never full")
+	}
+	s.SetAutoContinue(true)
+	if s.ApprovalMode() != ApprovalAuto {
+		t.Fatal("legacy on must map to auto")
+	}
+	if s.AutoContinueOn() {
+		t.Fatal("auto mode must not countdown-release waits unreviewed")
+	}
+	// Sandbox stays separate from approval tier.
+	if !s.SandboxOn() {
+		t.Fatal("sandbox default must stay on across tier changes")
+	}
+}

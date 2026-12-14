@@ -294,6 +294,13 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
       }
       continue;
     }
+    if (e.category === "auto-review" || e.tool === "auto-review") {
+      // Auto-approve outcomes: one weak system line, never a card.
+      const last = items[items.length - 1];
+      if (last?.kind === "system" && last.text === e.target) { last.count++; last.at = e.at; }
+      else items.push({ kind: "system", key: String(e.id), text: e.target, count: 1, at: e.at });
+      continue;
+    }
     if (e.tool === "report") {
       // Semantic in-place update: a repeated narration replaces
       // the previous line instead of stacking duplicates.

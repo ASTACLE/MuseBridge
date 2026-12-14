@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
 import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { getJson, postJson } from "@/lib/api";
 import { toast } from "@/lib/toast";
 
-/* Approvals panel, Muse approval-card form (2026-12-14, user
- * approved the Muse reference screenshots): one plain-language
- * question as the title, the exact payload in a small grey block,
- * Allow / Deny as the only two primary buttons. Scoped grants and
- * the reject reason live behind 更多选项， never spread open.
- * The payload is still shown in full (wrapped, scrollable) —
- * what you see is exactly what the approval hash binds. */
+/* Approvals panel, Muse approval-card form + position
+ * (2026-12-14, user: 批准卡不应该在顶部，完全学 Muse 显示在
+ * 底部对话框胶囊上面): the card sits directly above the bottom
+ * composer capsule inside the task view, never pinned at the top
+ * of the stream. One card at a time like Muse; the rest queue
+ * behind a count. One plain-language question as the title, the
+ * exact payload in a small grey block, Allow / Deny as the only
+ * two primary buttons. Scoped grants and the reject reason live
+ * behind 更多选项， never spread open. The payload is still shown
+ * in full (wrapped, scrollable) — what you see is exactly what
+ * the approval hash binds. */
 
 export type Approval = {
   id: string;
@@ -20,6 +23,8 @@ export type Approval = {
   status: string;
   expires_at: string;
   request: { tool: string; target?: string; dir?: string; task_id?: string };
+  review_state?: string;
+  review_reason?: string;
   decision: {
     verdict: string;
     level: string;
@@ -79,7 +84,14 @@ function expiryText(expiresAt: string): string {
   return min <= 1 ? "1 分钟内有效" : `${min} 分钟内有效`;
 }
 
-export function ApprovalsPanel() {
+export function ApprovalsPanel({
+  taskId,
+  onCountChange,
+}: {
+  /** Only this task's approvals (plus task-less ones) show here. */
+  taskId?: string;
+  onCountChange?: (n: number) => void;
+} = {}) {
   const [pending, setPending] = useState<Approval[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [moreOpen, setMoreOpen] = useState<Record<string, boolean>>({});
@@ -93,6 +105,12 @@ export function ApprovalsPanel() {
     const t = setInterval(() => void load(), 5000);
     return () => clearInterval(t);
   }, []);
+  const mine = taskId
+    ? pending.filter((a) => !a.request.task_id || a.request.task_id === taskId)
+    : pending;
+  useEffect(() => {
+    onCountChange?.(mine.length);
+  }, [mine.length, onCountChange]);
 
   const decide = async (a: Approval, approve: boolean, grantScope = "") => {
     try {
@@ -109,91 +127,109 @@ export function ApprovalsPanel() {
     }
   };
 
-  if (pending.length === 0) return null;
+  if (mine.length === 0) return null;
+  // Muse form: one approval card at a time above the composer;
+  // further requests queue behind it instead of stacking up and
+  // covering the stream.
+  const a = mine[0];
   return (
-    <div className="flex shrink-0 flex-col gap-2">
-      {pending.map((a) => (
-        <Card key={a.id}>
-          <CardContent className="flex flex-col gap-2 text-sm">
-            <div className="flex items-center gap-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
-                <ShieldAlertIcon className="size-4" />
-              </span>
-              <span className="font-semibold">{approvalTitle(a)}</span>
-            </div>
-            {/* Full payload, wrapped, never truncated. */}
-            <pre className="max-h-28 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all">
-              {a.full_text}
-            </pre>
-            <p className="text-xs text-muted-foreground">
-              {LEVEL_LABEL[a.decision.level] ?? a.decision.level}
-              {a.decision.reasons.length > 0 && ` · ${a.decision.reasons.join("；")}`} ·{" "}
-              {a.decision.reversible ? "能撤销" : "不能撤销"} · {expiryText(a.expires_at)} ·
-              改一个字都要重新批
-              {a.request.dir ? (
-                <span className="break-all"> · 在 {a.request.dir}</span>
-              ) : a.request.target ? (
-                <span className="break-all"> · 目标：{a.request.target}</span>
-              ) : null}
-            </p>
-            <div className="flex flex-col gap-2">
-              <Button className="w-full" onClick={() => void decide(a, true)}>
-                批准
+    <div
+      data-mb-approval-card=""
+      role="alertdialog"
+      aria-label={approvalTitle(a)}
+      className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl border bg-card p-3 shadow-panel"
+    >
+      <div className="flex flex-col gap-2 text-sm">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted">
+            <ShieldAlertIcon className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1 font-semibold">{approvalTitle(a)}</span>
+          {mine.length > 1 && (
+            <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
+              1/{mine.length} · 排队 {mine.length - 1}
+            </span>
+          )}
+        </div>
+        {/* Full payload, wrapped, never truncated. */}
+        <pre className="max-h-20 overflow-auto rounded-lg bg-muted px-3 py-2 font-mono text-xs whitespace-pre-wrap break-all">
+          {a.full_text}
+        </pre>
+        <p className="text-xs text-muted-foreground">
+          {LEVEL_LABEL[a.decision.level] ?? a.decision.level}
+          {a.decision.reasons.length > 0 && ` · ${a.decision.reasons.join("；")}`} ·{" "}
+          {a.decision.reversible ? "能撤销" : "不能撤销"} · {expiryText(a.expires_at)} ·
+          改一个字都要重新批
+          {a.request.dir ? (
+            <span className="break-all"> · 在 {a.request.dir}</span>
+          ) : a.request.target ? (
+            <span className="break-all"> · 目标：{a.request.target}</span>
+          ) : null}
+        </p>
+        {a.review_state === "queued" && (
+          <p className="text-xs text-muted-foreground">已送独立审查，审查没通过就等你批，你也可以直接批。</p>
+        )}
+        {a.review_state === "rejected" && (
+          <p className="text-xs text-warn-foreground">
+            独立审查未通过，已转你决定{a.review_reason ? `：${a.review_reason}` : ""}
+          </p>
+        )}
+        <div className="flex gap-2">
+          <Button className="mb-hit mb-hit-y8 min-w-0 flex-1" onClick={() => void decide(a, true)}>
+            批准
+          </Button>
+          <Button
+            variant="secondary"
+            className="mb-hit mb-hit-y8 min-w-0 flex-1"
+            onClick={() => {
+              // First tap opens the reason box (never send an
+              // empty-reason reject by accident); second confirms.
+              if (!rejectArmed[a.id]) {
+                setRejectArmed((p) => ({ ...p, [a.id]: true }));
+                setMoreOpen((p) => ({ ...p, [a.id]: true }));
+                requestAnimationFrame(() =>
+                  document.getElementById(`reject-reason-${a.id}`)?.focus(),
+                );
+                return;
+              }
+              void decide(a, false);
+            }}
+          >
+            {rejectArmed[a.id] ? "确认拒绝（理由可不填）" : "拒绝"}
+          </Button>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mb-hit mb-hit-y8 self-start px-1 text-xs text-muted-foreground"
+          aria-expanded={!!moreOpen[a.id]}
+          onClick={() => setMoreOpen((p) => ({ ...p, [a.id]: !p[a.id] }))}
+        >
+          更多选项
+          <ChevronDownIcon
+            className={`size-3.5 transition-transform ${moreOpen[a.id] ? "rotate-180" : ""}`}
+          />
+        </Button>
+        {moreOpen[a.id] && (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => void decide(a, true, "task")}>
+                本任务内同类都批（2 小时）
               </Button>
-              <Button
-                variant="secondary"
-                className="w-full"
-                onClick={() => {
-                  // First tap opens the reason box (never send an
-                  // empty-reason reject by accident); second confirms.
-                  if (!rejectArmed[a.id]) {
-                    setRejectArmed((p) => ({ ...p, [a.id]: true }));
-                    setMoreOpen((p) => ({ ...p, [a.id]: true }));
-                    requestAnimationFrame(() =>
-                      document.getElementById(`reject-reason-${a.id}`)?.focus(),
-                    );
-                    return;
-                  }
-                  void decide(a, false);
-                }}
-              >
-                {rejectArmed[a.id] ? "确认拒绝（理由可不填）" : "拒绝"}
+              <Button size="sm" variant="outline" onClick={() => void decide(a, true, "dir")}>
+                本目录同类都批（2 小时）
               </Button>
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="self-start px-1 text-xs text-muted-foreground"
-              aria-expanded={!!moreOpen[a.id]}
-              onClick={() => setMoreOpen((p) => ({ ...p, [a.id]: !p[a.id] }))}
-            >
-              更多选项
-              <ChevronDownIcon
-                className={`size-3.5 transition-transform ${moreOpen[a.id] ? "rotate-180" : ""}`}
-              />
-            </Button>
-            {moreOpen[a.id] && (
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={() => void decide(a, true, "task")}>
-                    本任务内同类都批（2 小时）
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => void decide(a, true, "dir")}>
-                    本目录同类都批（2 小时）
-                  </Button>
-                </div>
-                <Input
-                  id={`reject-reason-${a.id}`}
-                  placeholder="拒绝理由（可选，会回传给 Muse）"
-                  aria-label="拒绝理由"
-                  value={reasons[a.id] ?? ""}
-                  onChange={(e) => setReasons((p) => ({ ...p, [a.id]: e.target.value }))}
-                />
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ))}
+            <Input
+              id={`reject-reason-${a.id}`}
+              placeholder="拒绝理由（可选，会回传给 Muse）"
+              aria-label="拒绝理由"
+              value={reasons[a.id] ?? ""}
+              onChange={(e) => setReasons((p) => ({ ...p, [a.id]: e.target.value }))}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

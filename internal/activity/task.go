@@ -69,9 +69,9 @@ type Task struct {
 	// FollowUps are later user instructions in the same task,
 	// each rendered as its own user bubble in the stream.
 	FollowUps []string `json:"follow_ups,omitempty"`
-	Purpose     string `json:"purpose"`
-	Status      string `json:"status"` // running | paused | done | stopped | stalled | waiting
-	Waiting     string `json:"waiting,omitempty"`
+	Purpose   string   `json:"purpose"`
+	Status    string   `json:"status"` // running | paused | done | stopped | stalled | waiting
+	Waiting   string   `json:"waiting,omitempty"`
 	// WaitingReason: why the agent is waiting for confirmation,
 	// in plain Chinese, shown in the task-page banner.
 	WaitingReason string `json:"waiting_reason,omitempty"`

@@ -8,11 +8,13 @@ import { Card, CardContent } from "@/components/ui/card";
 import { getJson, postJson } from "@/lib/api";
 import { useLoad } from "@/lib/use-load";
 import { LoadError, StaleBanner } from "@/components/async-state";
+import { useConfirm } from "@/components/confirm-dialog";
 
 type SettingsData = {
   repo_url?: string;
   osaka_gateway_url?: string;
   auto_continue: boolean;
+  approval_mode?: string;
   link_secret_set?: boolean;
   link_network_name?: string;
   link_peers?: string[];
@@ -21,7 +23,8 @@ type SettingsData = {
 };
 
 type SecurityStats = {
-  policy: { allowed: number; asked: number; denied: number; granted: number; approved: number; rejected: number; replayed: number };
+  policy: { allowed: number; asked: number; denied: number; granted: number; approved: number; rejected: number; replayed: number; auto_approved?: number; review_approved?: number; review_rejected?: number };
+  auto_paused?: boolean;
   approval_pass_rate: number;
   stall_false_alarm_rate: number;
   stall: { episodes: number; false_alarms: number };
@@ -30,6 +33,7 @@ type SecurityStats = {
 /* Settings: real facts only, no fake switches. Mode and tool tiers
  * live on the Access page （接入配置）; theme lives in the header toggle. */
 export default function Settings() {
+  const confirm = useConfirm();
   const { connection, connectionError, refresh } = useStatus();
   const [port, setPort] = useState("");
   // Unknown is not "off"/"empty": switches and inputs stay disabled
@@ -47,7 +51,9 @@ export default function Settings() {
   const [osakaEdit, setOsakaEdit] = useState<string | null>(null);
   const repo = repoEdit ?? settingsLoad.data?.repo_url ?? "";
   const osakaEntry = osakaEdit ?? settingsLoad.data?.osaka_gateway_url ?? "";
-  const autoContinue = settingsLoad.data?.auto_continue ?? false;
+  const approvalMode = settingsLoad.data?.approval_mode === "auto" || settingsLoad.data?.approval_mode === "full"
+    ? settingsLoad.data.approval_mode
+    : settingsLoad.data?.auto_continue ? "auto" : "ask";
   const sandboxOn = settingsLoad.data?.sandbox_enabled ?? true;
   const statsLoad = useLoad<SecurityStats>(() => getJson<SecurityStats>("/local/v1/security-stats"));
   const autostart = autostartLoad.data?.autostart ?? false;
@@ -232,28 +238,46 @@ export default function Settings() {
       </Card>
 
 
-      <h2 className="text-sm font-semibold">审批</h2>
+      <h2 className="text-sm font-semibold">审批档位</h2>
       <Card>
         <CardContent className="flex flex-col gap-2 text-sm">
-          <div className="flex items-center justify-between gap-4">
-            <div className="font-medium">自动审批（已授权项目）</div>
-            <Switch
-              checked={autoContinue}
-              disabled={!settingsReady}
-              aria-label="自动审批"
-              onCheckedChange={async (next) => {
-                if (!settingsReady) return;
-                try {
-                  const saved = await postJson<SettingsData>("/local/v1/settings", { auto_continue: next });
-                  settingsLoad.setData(saved);
-                  toast.success(next ? "自动审批已开：已授权工作区的等你确认会自动放行" : "自动审批已关：等你确认都要你点头");
-                } catch { toast.error("保存失败"); }
-              }}
-            />
+          <div className="flex flex-col gap-1" role="radiogroup" aria-label="审批档位">
+            {([
+              ["ask", "默认审批 Ask for approval", "越界动作问你，批准卡在胶囊上方"],
+              ["auto", "自动审查 Approve for me", "规则表明确安全直接批，灰区独立 Muse 审查，敏感永不自批等你"],
+              ["full", "完全允许 Full access", "从不问直接放行；deny 硬线与受保护路径仍生效，沙箱开关独立"],
+            ] as const).map(([value, label, desc]) => (
+              <Button key={value} type="button" variant="ghost" role="radio" aria-checked={approvalMode === value}
+                disabled={!settingsReady}
+                className={"h-auto justify-start gap-3 rounded-xl px-3 py-2 text-left font-normal " + (approvalMode === value ? "bg-muted" : "hover:bg-muted/60")}
+                onClick={async () => {
+                  if (!settingsReady || approvalMode === value) return;
+                  if (value === "full" && !(await confirm({ key: "full-access", title: "开启完全允许？", description: "越界动作不再问你直接放行，包括删除和联网发数据。deny 硬线与受保护路径仍生效，沙箱开关独立不变。随时可切回。", confirmLabel: "开启完全允许", destructive: true }))) return;
+                  try {
+                    const saved = await postJson<SettingsData>("/local/v1/settings", { approval_mode: value });
+                    settingsLoad.setData(saved);
+                    toast.success(value === "full" ? "完全允许已开：不再问，deny 硬线仍生效"
+                      : value === "auto" ? "自动审查已开" : "默认审批：越界都问你");
+                  } catch { toast.error("保存失败"); }
+                }}>
+                <span className={"flex size-5 shrink-0 items-center justify-center rounded-full border " + (approvalMode === value ? "border-primary" : "")}>
+                  {approvalMode === value && <span className="size-2.5 rounded-full bg-primary" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className={"block font-medium " + (value === "full" ? "text-warn-foreground" : "")}>{label}</span>
+                  <span className="block text-muted-foreground">{desc}</span>
+                </span>
+              </Button>
+            ))}
           </div>
+          {approvalMode === "full" && (
+            <p className="rounded-xl bg-warn-bg/50 px-4 py-3 font-medium text-warn-foreground">
+              完全允许正在生效：越界动作不再问你。deny 硬线与受保护路径仍拦截，开启已记审计；沙箱开关在下面独立控制。
+            </p>
+          )}
           <p className="text-muted-foreground">
-            开启后，Muse 在已授权工作区里被安全检查拦住、等你确认时，任务页横幅倒计时 5 秒自动放行并记录日志，不用你点头。
-            删除、公开、凭据、付款类永远要人工确认。默认关。
+            自动审查的审查者是独立 Muse 身份，隔离上下文只看你的原指令、计划当前步和完整动作，干活的 Muse 不能审自己；
+            没人审查就等你，不无审查放行；连续拒绝 3 次自动暂停。沙箱与审批档位分开，改档位不动沙箱。
           </p>
         </CardContent>
       </Card>
@@ -289,10 +313,22 @@ export default function Settings() {
               作用域授权放行 {statsLoad.data.policy.granted} · 硬拒绝 {statsLoad.data.policy.denied} ·
               审批通过率 {Math.round(statsLoad.data.approval_pass_rate * 100)}%（批 {statsLoad.data.policy.approved} / 拒 {statsLoad.data.policy.rejected}）·
               静默误判率 {Math.round(statsLoad.data.stall_false_alarm_rate * 100)}%（{statsLoad.data.stall.false_alarms}/{statsLoad.data.stall.episodes} 次）·
-              审批重放拦截 {statsLoad.data.policy.replayed} 次
+              审批重放拦截 {statsLoad.data.policy.replayed} 次 ·
+              自动审查：规则直批 {statsLoad.data.policy.auto_approved ?? 0} · 独立审查批 {statsLoad.data.policy.review_approved ?? 0} ·
+              审查转你 {statsLoad.data.policy.review_rejected ?? 0}
+              {statsLoad.data.auto_paused ? " · 已熔断暂停" : ""}
             </p>
           ) : (
             <p className="text-muted-foreground">安全统计加载中…</p>
+          )}
+          {statsLoad.data?.auto_paused && (
+            <div className="flex items-center gap-2">
+              <p className="flex-1 text-warn-foreground">独立审查连续拒绝 3 次，自动审查已暂停，批准请求都等你。</p>
+              <Button variant="outline" onClick={async () => {
+                try { await postJson("/local/v1/auto-review/resume", {}); toast.success("自动审查已恢复"); statsLoad.reload?.(); }
+                catch { toast.error("恢复失败"); }
+              }}>恢复自动审查</Button>
+            </div>
           )}
         </CardContent>
       </Card>

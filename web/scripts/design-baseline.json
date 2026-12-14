@@ -71,6 +71,10 @@
   {
    "reason": "search icon optical centering",
    "token": "translate-y-[calc(50%-10px)]"
+  },
+  {
+   "reason": "stream spacer clears approval card + capsule stack",
+   "token": "h-[29rem]"
   }
  ],
  "comment": "Design guard baseline (DESIGN.md). Every entry needs a reason. Counts may only shrink; adding an entry is a design decision, record it in DESIGN.md too.",

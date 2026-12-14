@@ -119,6 +119,14 @@ type Settings struct {
 	// waits in an authorized workspace auto-release after a short
 	// visible countdown; sensitive waits still need the user.
 	AutoContinue bool `json:"auto_continue"`
+	// ApprovalMode: Codex three tiers (2026-12-14 user order):
+	// "ask" Ask for approval (default, out-of-scope asks user),
+	// "auto" Approve for me (rule-safe direct + independent
+	// reviewer, never-class still asks), "full" Full access
+	// (never asks; deny hard lines + protected paths still apply,
+	// sandbox switch stays separate). Empty = migrate from
+	// AutoContinue (true -> auto, false -> ask).
+	ApprovalMode string `json:"approval_mode,omitempty"`
 	// Sandbox (item 4, user re-enabled 2026-12-14): restricted
 	// token + job-object limits for exec children. Default ON;
 	// nil = default. NetAllowlist is recorded and shown; network
@@ -172,7 +180,7 @@ type Store struct {
 func NewStore(dir string) *Store {
 	s := &Store{
 		reports:      map[string]Report{},
-		settings:     Settings{Mode: ModeStandard, Tiers: defaultTiers(), AutoContinue: true},
+		settings:     Settings{Mode: ModeStandard, Tiers: defaultTiers(), AutoContinue: false, ApprovalMode: ApprovalAsk},
 		path:         filepath.Join(dir, "settings.json"),
 		seen:         map[string]Seen{},
 		seenPath:     filepath.Join(dir, "seen.json"),
@@ -198,6 +206,17 @@ func NewStore(dir string) *Store {
 			s.settings.RepoURL = loaded.RepoURL
 			s.settings.OsakaGatewayURL = loaded.OsakaGatewayURL
 			s.settings.AutoContinue = loaded.AutoContinue
+			s.settings.ApprovalMode = loaded.ApprovalMode
+			if s.settings.ApprovalMode == "" {
+				// Migrate the old boolean switch: on meant auto
+				// review, off meant ask. Fresh installs default ask.
+				if loaded.AutoContinue {
+					s.settings.ApprovalMode = ApprovalAuto
+				} else {
+					s.settings.ApprovalMode = ApprovalAsk
+				}
+			}
+			s.settings.AutoContinue = s.settings.ApprovalMode != ApprovalAsk
 			s.settings.SandboxEnabled = loaded.SandboxEnabled
 			s.settings.NetAllowlist = loaded.NetAllowlist
 		}
@@ -308,7 +327,7 @@ func (s *Store) Settings() Settings {
 	for k, v := range s.settings.Tiers {
 		tiers[k] = v
 	}
-	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, OsakaGatewayURL: s.settings.OsakaGatewayURL, AutoContinue: s.settings.AutoContinue, SandboxEnabled: s.settings.SandboxEnabled, NetAllowlist: append([]string(nil), s.settings.NetAllowlist...)}
+	return Settings{Mode: s.settings.Mode, Tiers: tiers, RepoURL: s.settings.RepoURL, OsakaGatewayURL: s.settings.OsakaGatewayURL, AutoContinue: s.settings.ApprovalMode != ApprovalAsk, ApprovalMode: s.settings.ApprovalMode, SandboxEnabled: s.settings.SandboxEnabled, NetAllowlist: append([]string(nil), s.settings.NetAllowlist...)}
 }
 
 // SetRepoURL sets the published repo URL (may be empty) and persists.
@@ -330,20 +349,54 @@ func (s *Store) SetOsakaGatewayURL(url string) {
 	s.saveLocked()
 }
 
-// SetAutoContinue toggles auto-continue for eligible waits.
+// Approval modes (Codex three tiers).
+const (
+	ApprovalAsk  = "ask"
+	ApprovalAuto = "auto"
+	ApprovalFull = "full"
+)
+
+// SetAutoContinue maps the legacy boolean onto ask/auto (never
+// full: full access needs its own explicit confirmation in UI).
 func (s *Store) SetAutoContinue(on bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.settings.AutoContinue = on
-	s.bumpLocked()
-	s.saveLocked()
+	if on {
+		s.SetApprovalMode(ApprovalAuto)
+	} else {
+		s.SetApprovalMode(ApprovalAsk)
+	}
 }
 
-// AutoContinueOn reports the auto-continue setting.
+// AutoContinueOn: waiting-confirm countdown release is full-mode
+// only. Auto mode must not release unreviewed waits on a timer
+// (scheme 1: no reviewer = wait for the user).
 func (s *Store) AutoContinueOn() bool {
+	return s.ApprovalMode() == ApprovalFull
+}
+
+// ApprovalMode returns the current tier, defaulting to ask.
+func (s *Store) ApprovalMode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.settings.AutoContinue
+	switch s.settings.ApprovalMode {
+	case ApprovalAuto, ApprovalFull:
+		return s.settings.ApprovalMode
+	default:
+		return ApprovalAsk
+	}
+}
+
+// SetApprovalMode persists the tier; invalid values are refused.
+func (s *Store) SetApprovalMode(mode string) bool {
+	if mode != ApprovalAsk && mode != ApprovalAuto && mode != ApprovalFull {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings.ApprovalMode = mode
+	s.settings.AutoContinue = mode != ApprovalAsk
+	s.bumpLocked()
+	s.saveLocked()
+	return true
 }
 
 // SandboxOn: default ON (2026-12-14 user re-enabled sandbox).

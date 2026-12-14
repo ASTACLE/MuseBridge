@@ -13,21 +13,22 @@ describe("Settings unknown state", () => {
     render(<Settings />);
     // While loading, auto-continue must not look "off" and be flippable,
     // and the repo input must not be editable-then-overwritten.
-    expect(screen.getByRole("switch", { name: "自动审批" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("radio", { name: /默认审批/ })).toBeDisabled();
     expect(screen.getByPlaceholderText(/正在加载已保存的地址/)).toBeDisabled();
     release({
       ok: true,
       json: async () => ({ repo_url: "https://example.com/repo", auto_continue: true }),
     });
     expect(await screen.findByDisplayValue("https://example.com/repo")).toBeEnabled();
-    expect(screen.getByRole("switch", { name: "自动审批" })).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("radio", { name: /自动审查/ })).toBeEnabled();
+    expect(screen.getByRole("radio", { name: /自动审查/ })).toHaveAttribute("aria-checked", "true");
   });
 
   it("load failure shows error and keeps controls disabled", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("断线"); }));
     render(<Settings />);
     expect(await screen.findByText(/设置加载失败/)).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "自动审批" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("radio", { name: /默认审批/ })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "开机自动启动" })).toHaveAttribute("aria-disabled", "true");
   });
 });
