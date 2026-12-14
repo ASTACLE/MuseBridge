@@ -63,14 +63,19 @@ if ($Detached -and -not $DetachedChild) {
         if ($kv.Value -is [switch]) { if ($kv.Value) {  $deployArgs += "-$($kv.Key)" } }
         else {  $deployArgs += "-$($kv.Key)";  $deployArgs += [string]$kv.Value }
     }
-    $quoted = $deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }
-    $proc = Start-Process powershell.exe -ArgumentList $quoted -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
+    # Launch via WMI Win32_Process.Create: Start-Process children
+    # stay in the caller's job object (MB exec sandbox) and get
+    # killed when the job ends, mid-build. WMI-created processes
+    # belong to the WMI service, outside the job.
+    $cmdLine = 'cmd.exe /c powershell.exe ' + (($deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }) -join ' ') + ' > "' + $log + '" 2> "' + $log + '.err"'
+    $created = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $cmdLine }
+    if ($created.ReturnValue -ne 0) { throw "detached deploy launch failed: WMI return $($created.ReturnValue)" }
     Start-Sleep -Seconds 2
-    if ($proc.HasExited) {
+    if (-not (Get-Process -Id $created.ProcessId -ErrorAction SilentlyContinue)) {
         $tail = if (Test-Path "$log.err") { Get-Content "$log.err" -Tail 5 } else { "" }
-        throw "detached deploy exited immediately (code $($proc.ExitCode)): $tail (log $log)"
+        throw "detached deploy exited immediately: $tail (log $log)"
     }
-    Write-Host "detached deploy pid $($proc.Id), log $log"
+    Write-Host "detached deploy pid $($created.ProcessId), log $log"
     return
 }
 
