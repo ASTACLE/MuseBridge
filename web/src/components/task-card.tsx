@@ -260,7 +260,7 @@ export function TaskCard({
               </div>
             )}
             {stream.length === 0 && (
-              <p className="text-sm">{task.doing || "等待第一次汇报…"}</p>
+              <div data-mb-assistant-bubble="" className="mr-auto w-fit max-w-5/6 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed">{task.doing || "等待第一次汇报…"}</div>
             )}
             {stream.map((item) => {
               switch (item.kind) {
@@ -269,10 +269,10 @@ export function TaskCard({
                     ? item.detail
                     : "";
                   return (
-                    <p key={item.key} className="max-w-prose px-1 text-sm leading-relaxed">
+                    <div key={item.key} data-mb-assistant-bubble="" className="mr-auto w-fit max-w-5/6 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
                       {item.text}
                       {detail && <span className="text-muted-foreground"> {detail}</span>}
-                    </p>
+                    </div>
                   );
                 }
                 case "finish":

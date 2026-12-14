@@ -22,13 +22,13 @@ const rules = [
   // Type scale
   [/\btext-(?:lg|2xl|3xl|4xl|5xl|6xl|7xl|8xl|9xl)\b/g, "font size off scale, use text-xs/sm/base/xl/display"],
   [/\bfont-(?:thin|extralight|light|extrabold|black)\b/g, "font weight off scale, use normal/medium/semibold/bold"],
-  // Spacing scale: 0/1/2/3/4/6/8 only (0/4/8/12/16/24/32px)
-  [/\b(?:gap-x|gap-y|gap|px|py|pt|pb|pl|pr|p|mx|my|mt|mb|ml|mr|m|space-x|space-y)-(?:0\.5|1\.5|2\.5|3\.5|4\.5|5|7|9|10|11|12|14|16|20|24|28|32|36|40|48|56|64|72|80|96)\b/g, "spacing off scale, use 0/1/2/3/4/6/8 (see baseline for indent/clearance)"],
+  // Spacing scale: 0/1/2/3/4/5/6/8 only (0/4/8/12/16/20/24/32px; 5=Muse card padding 20)
+  [/\b(?:gap-x|gap-y|gap|px|py|pt|pb|pl|pr|p|mx|my|mt|mb|ml|mr|m|space-x|space-y)-(?:0\.5|1\.5|2\.5|3\.5|4\.5|7|9|10|11|12|14|16|20|24|28|32|36|40|48|56|64|72|80|96)\b/g, "spacing off scale, use 0/1/2/3/4/5/6/8 (see baseline for indent/clearance)"],
   // Radius / shadow
   // Pill system （批5): buttons/inputs/selects/badges/menu items/
   // list rows are rounded-full; rounded-md is retired entirely
   // so the old 8px rectangle cannot creep back.
-  [/\brounded-(?:2xl|3xl|4xl|none|md)\b/g, "radius off scale, use rounded-sm(checkbox)/lg(inner block 14)/xl(card 20)/full(pill)"],
+  [/\brounded-(?:2xl|3xl|4xl|none|md)\b/g, "radius off scale, use rounded-sm(checkbox)/lg(inner block 16)/xl(card 24)/full(pill)"],
   [/\brounded(?=[\s"])/g, "bare rounded off scale, use rounded-full"],
   [/focus-visible:ring-\[3px\]/g, "stacked focus ring, the one global :focus-visible outline is the indicator (DESIGN.md)"],
   [/\bshadow-(?:xs|md|lg|xl|2xl|inner)\b/g, "shadow off scale, use shadow-sm/card/panel (shadow-none allowed)"],
@@ -271,11 +271,11 @@ for (const name of readdirSync(src, { recursive: true })) {
 // Muse alignment locks (2026-12-14 Xiaowen annotated screenshot):
 // card radius ~20 / inner block ~14, bottom nav is ONE pill
 // container with a selected pill inside (never bare icons on a
-// hairline), approval card is borderless p-4 with the title on
+// hairline), approval card is borderless p-6 with the title on
 // its own row. These regressed once by drift; assert the shapes.
 for (const [needle, msg] of [
-  ["--radius-xl: 1.25rem", "card radius must stay 20px (Muse card)"],
-  ["--radius-lg: 0.875rem", "inner-block radius must stay 14px"],
+  ["--radius-xl: 1.5rem", "card radius must stay 24px (Muse mobile card)"],
+  ["--radius-lg: 1rem", "inner-block radius must stay 16px"],
   [".mb-bottom-nav{display:flex", "bottom nav capsule container missing"],
   ["border-radius:999px;background:color-mix(in oklch,var(--card)", "bottom nav must be a filled pill container"],
   [".mb-bottom-active .mb-bottom-pill{background:var(--accent)", "selected bottom item must carry the light pill fill"],
@@ -284,8 +284,8 @@ for (const [needle, msg] of [
 }
 {
   const approvals = readFileSync(join(src, "components/approvals-panel.tsx"), "utf8");
-  if (!approvals.includes("rounded-xl bg-card p-4 shadow-panel"))
-    { console.log("approvals-panel.tsx: approval card must be borderless rounded-xl bg-card p-4 (Muse card)"); bad++; }
+  if (!approvals.includes("rounded-xl bg-card p-5 shadow-panel"))
+    { console.log("approvals-panel.tsx: approval card must be borderless rounded-xl bg-card p-5 (Muse card)"); bad++; }
   if (!approvals.includes('data-mb-approval-title=""'))
     { console.log("approvals-panel.tsx: approval title row marker missing (geometry asserts no badge squeeze)"); bad++; }
 }

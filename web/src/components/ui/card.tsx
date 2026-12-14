@@ -1,7 +1,7 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-/* One card padding （批5): content cards p-4, list cards p-2
+/* One card padding （批5): content cards p-5 (Muse mobile 20), list cards p-2
  * (rows carry their own pill padding). Callers must not stack
  * pt-4/py-1/px-2 overrides on top — that drift is what made
  * every card a different inset. Sections inside carry no
@@ -17,7 +17,7 @@ function Card({
       data-variant={variant}
       className={cn(
         "flex flex-col gap-4 rounded-xl bg-card text-card-foreground shadow-card",
-        variant === "list" ? "p-2" : "p-4",
+        variant === "list" ? "p-2" : "p-5",
         className,
       )}
       {...props}

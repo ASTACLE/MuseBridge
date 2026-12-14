@@ -494,7 +494,7 @@ const capsuleState = () => evalJson(`(() => {
         cardPad: parseFloat(getComputedStyle(card).paddingTop),
         cardBorder: parseFloat(getComputedStyle(card).borderTopWidth),
         titleH: Math.round(card.querySelector("[data-mb-approval-title]")?.getBoundingClientRect().height || 999),
-        btnStacked: (() => { const bs=[...card.querySelectorAll("button")].filter((b)=>["批准","拒绝"].includes(b.textContent.trim())); return bs.length===2 && bs[1].getBoundingClientRect().top >= bs[0].getBoundingClientRect().bottom - 1 && bs.every((b)=>b.getBoundingClientRect().height>=44); })(),
+        btnSideBySide: (() => { const bs=[...card.querySelectorAll("button")].filter((b)=>["批准","拒绝"].includes(b.textContent.trim())); if(bs.length!==2) return false; const deny=bs.find(b=>b.textContent.trim()==="拒绝").getBoundingClientRect(), allow=bs.find(b=>b.textContent.trim()==="批准").getBoundingClientRect(); return Math.abs(deny.top-allow.top)<=1 && deny.right<=allow.left && deny.height>=44 && allow.height>=44; })(),
       };
     })(),
     stopBg: byLabel("停止") ? getComputedStyle(byLabel("停止")).backgroundColor : "",
@@ -523,13 +523,13 @@ if (!cap0?.bar || !cap0.hasInput || !cap0.hasStop || !cap0.hasPause || !cap0.has
     !capTyping?.hasSend || capTyping.hasStop || capTyping.hasPause || capTyping.hasWs ||
     cap0.approval?.count !== 1 || !cap0.approval.aboveBar || cap0.approval.gapToBar > 48 ||
     !cap0.approval.inBottomHalf || !cap0.approval.noOverflow || !cap0.approval.queueText ||
-    !cap0.approval.hasApprove || cap0.approval.cardRadius < 20 || cap0.approval.cardPad !== 16 ||
-    cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 30 || !cap0.approval.btnStacked || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
+    !cap0.approval.hasApprove || cap0.approval.cardRadius !== 24 || cap0.approval.cardPad !== 20 ||
+    cap0.approval.cardBorder !== 0 || cap0.approval.titleH > 48 || !cap0.approval.btnSideBySide || capTyping.approval?.count !== 1 || !capTyping.approval.aboveBar ||
     capFolded?.bar || !capBack?.bar) {
   failures++;
   console.log(`geometry FAIL tasks-capsule: ${JSON.stringify({ cap0, capTyping, capFolded, capBack })}`);
 } else {
-  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 20px-radius approval card p-4 title one row stacked buttons above capsule queued 1/2, typing coexists, collapse/expand)");
+  console.log("geometry OK tasks-capsule (Muse bar full width, borderless 24px-radius approval card p-5 title 16px side-by-side buttons above capsule queued 1/2, typing coexists, collapse/expand)");
 }
 // Wide screens keep the capsule resident.
 await page("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -634,14 +634,14 @@ const narrowChrome = await evalJson(`(() => {
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 2 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    narrowChrome.iconW !== 24 || !narrowChrome.groupCentered || narrowChrome.itemW < 56 ||
+    narrowChrome.iconW !== 26 || !narrowChrome.groupCentered || narrowChrome.itemW < 56 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
     narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
     narrowChrome.navCapsule.bottomGap < 6 || narrowChrome.navCapsule.borderTop !== 0 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
-    narrowChrome.navCapsule.pillH !== 40 || !narrowChrome.navCapsule.allInside) {
+    narrowChrome.navCapsule.pillH !== 44 || !narrowChrome.navCapsule.allInside) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 24px)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier flat dot+label left of logs, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 26px)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.

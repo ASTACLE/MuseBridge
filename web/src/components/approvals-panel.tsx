@@ -137,7 +137,7 @@ export function ApprovalsPanel({
       data-mb-approval-card=""
       role="alertdialog"
       aria-label={approvalTitle(a)}
-      className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl bg-card p-4 shadow-panel"
+      className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl bg-card p-5 shadow-panel"
     >
       <div className="flex flex-col gap-3 text-sm">
         {/* Title owns its row (Muse card): the queue count used to
@@ -148,7 +148,7 @@ export function ApprovalsPanel({
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
             <ShieldAlertIcon className="size-4" />
           </span>
-          <span data-mb-approval-title="" className="min-w-0 flex-1 text-sm leading-snug font-semibold">{approvalTitle(a)}</span>
+          <span data-mb-approval-title="" className="min-w-0 flex-1 text-base leading-snug font-semibold">{approvalTitle(a)}</span>
         </div>
         {/* Full payload, wrapped, never truncated. */}
         <pre className="max-h-20 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
@@ -174,16 +174,13 @@ export function ApprovalsPanel({
             独立审查未通过，已转你决定{a.review_reason ? `：${a.review_reason}` : ""}
           </p>
         )}
-        {/* Muse Allow/Deny: stacked full-width pills, primary
-            first, quiet secondary under it. */}
-        <div className="flex flex-col gap-2">
-          <Button size="lg" className="mb-hit mb-hit-y8 h-11 w-full" onClick={() => void decide(a, true)}>
-            批准
-          </Button>
+        {/* Muse mobile Allow/Deny: side-by-side full-width
+            pills h-11, quiet Deny left, fresh-blue Allow right. */}
+        <div className="flex gap-3">
           <Button
             variant="secondary"
             size="lg"
-            className="mb-hit mb-hit-y8 h-11 w-full"
+            className="mb-hit mb-hit-y8 h-11 flex-1"
             onClick={() => {
               // First tap opens the reason box (never send an
               // empty-reason reject by accident); second confirms.
@@ -199,6 +196,9 @@ export function ApprovalsPanel({
             }}
           >
             {rejectArmed[a.id] ? "确认拒绝（理由可不填）" : "拒绝"}
+          </Button>
+          <Button size="lg" className="mb-hit mb-hit-y8 h-11 flex-1" onClick={() => void decide(a, true)}>
+            批准
           </Button>
         </div>
         <Button
@@ -216,10 +216,10 @@ export function ApprovalsPanel({
         {moreOpen[a.id] && (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" onClick={() => void decide(a, true, "task")}>
+              <Button size="lg" variant="outline" className="mb-hit mb-hit-y8 h-11" onClick={() => void decide(a, true, "task")}>
                 本任务内同类都批（2 小时）
               </Button>
-              <Button size="sm" variant="outline" onClick={() => void decide(a, true, "dir")}>
+              <Button size="lg" variant="outline" className="mb-hit mb-hit-y8 h-11" onClick={() => void decide(a, true, "dir")}>
                 本目录同类都批（2 小时）
               </Button>
             </div>

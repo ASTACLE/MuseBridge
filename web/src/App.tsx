@@ -344,7 +344,7 @@ function Shell() {
               <span className="mb-bottom-pill relative">
                 <Icon className="size-6" />
                 {badge > 0 && (
-                  <span className="absolute -top-2 -right-3 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-xs font-semibold text-destructive-foreground">
+                  <span className="absolute -top-1 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive/70 px-1 text-xs font-medium text-destructive-foreground">
                     {badge > 99 ? "99+" : badge}
                   </span>
                 )}

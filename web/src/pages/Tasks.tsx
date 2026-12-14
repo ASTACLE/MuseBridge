@@ -180,7 +180,7 @@ export default function Tasks() {
   };
   const deletable = (t: TaskInfo) => ["done","stopped","stalled","closeable","paused"].includes(t.status);
   return (
-    <div className="flex h-full min-h-0 flex-col gap-4">
+    <div className="flex h-full min-h-0 flex-col gap-6">
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
       {pendingApprovals.length > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -189,7 +189,7 @@ export default function Tasks() {
             const a = pendingApprovals.find((x) => tasks.some((t) => t.id === x.request?.task_id));
             if (a?.request?.task_id) setSelected(a.request.task_id);
           }}
-          className="mb-hit mb-hit-y8 h-auto rounded-full bg-warn-bg px-3 py-2 text-xs font-medium text-warn-foreground hover:bg-warn-bg hover:brightness-95"
+          className="mb-hit mb-hit-y8 h-auto rounded-full bg-muted px-3 py-2 text-xs font-normal text-muted-foreground hover:bg-muted hover:brightness-95"
           title="跳到待批准的任务，批准卡在胶囊上方">
           待批准 {pendingApprovals.length} · 点开处理
         </Button>
@@ -199,7 +199,7 @@ export default function Tasks() {
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm"
           onClick={() => { const w = tasks.find((t) => t.status === "waiting"); if (w) setSelected(w.id); }}
-          className="mb-hit mb-hit-y8 h-auto rounded-full bg-warn-bg px-3 py-2 text-xs font-medium text-warn-foreground hover:bg-warn-bg hover:brightness-95"
+          className="mb-hit mb-hit-y8 h-auto rounded-full bg-muted px-3 py-2 text-xs font-normal text-muted-foreground hover:bg-muted hover:brightness-95"
           title="跳到等你确认的任务">
           等你确认 {waiting} · 点开处理
         </Button>

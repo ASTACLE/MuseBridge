@@ -140,7 +140,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const statusWord = TASK_STATUS_LABEL[task.status];
   const clock = clockElapsed(task, waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
   const typing = text.trim().length > 0;
-  const iconBtn = "mb-hit inline-flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
+  const iconBtn = "mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-full px-3 py-2 text-left font-normal";
 
   return (
@@ -168,7 +168,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
       {barOpen && (
         <div
           data-mb-capsule-bar=""
-          className="drop-shadow-float pointer-events-auto relative flex items-center gap-1 rounded-full bg-card/90 py-1 pr-1 pl-3 shadow-float backdrop-blur-md"
+          className="drop-shadow-float pointer-events-auto relative flex items-center gap-1 rounded-full bg-card/95 py-1 pr-1 pl-4 shadow-float backdrop-blur-md"
         >
           <span className="flex shrink-0 items-center gap-2" title={`${statusWord} ${clock}`} aria-label={`${statusWord}，已用时 ${clock}`}>
             <StatusDot status={task.status} />
@@ -193,7 +193,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
               disabled={busy}
               aria-label="发送纠偏（长按立即）"
               title="发送（排队送达）；长按立即纠偏"
-              className="mb-hit inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+              className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
               onPointerDown={() => {
                 longFired.current = false;
                 longPress.current = window.setTimeout(() => {
@@ -215,7 +215,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             <>
               <button
                 type="button" disabled={busy} aria-label="停止" title="停止"
-                className="mb-hit inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+                className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
                 onClick={async () => {
                   if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "后续写文件/跑命令会被拒绝，正在跑的命令会被取消。任务记录保留。", confirmLabel: "停止", destructive: true })) void act("stop");
                 }}
@@ -233,7 +233,7 @@ export function ControlBar({ task }: { task: TaskInfo }) {
                   <PlayIcon className="size-4 fill-current" />
                 </button>
               ) : waiting ? (
-                <span className="inline-flex size-9 shrink-0 items-center justify-center text-muted-foreground"
+                <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground"
                   title="自动审批已开，倒计时结束自动继续" aria-label="自动审批倒计时中">
                   <TimerIcon className="size-4" />
                 </span>

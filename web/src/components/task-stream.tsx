@@ -385,12 +385,12 @@ export function GroupLine({ category, events, now, defaultOpen = false }: { cate
         onClick={() => setOpen((v) => !v)}
         aria-expanded={shown}
       >
-        <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse text-primary", hasError && !running && "text-bad-foreground")} />
-        <span className={cn("min-w-0 flex-1 break-all", running && "font-medium text-foreground")}>{groupLabel(category, events)}</span>
+        <Icon className={cn("mt-1 size-3.5 shrink-0", running && "animate-pulse", hasError && !running && "text-bad-foreground")} />
+        <span className={cn("min-w-0 flex-1 break-all", running && "text-foreground/80")}>{groupLabel(category, events)}</span>
         {(added > 0 || removed > 0) && (
           <span className="shrink-0 text-xs tabular-nums"><span className="text-ok-foreground">+{added}</span> <span className="text-bad-foreground">-{removed}</span></span>
         )}
-        {runningMs > 0 && <span className="shrink-0 text-xs tabular-nums text-primary">已运行 {durationWord(runningMs)}</span>}
+        {runningMs > 0 && <span className="shrink-0 text-xs tabular-nums">已运行 {durationWord(runningMs)}</span>}
         {!running && events.some((e) => e.category === "command") && totalMs > 0 && <span className="shrink-0 text-xs tabular-nums">{durationWord(totalMs)}</span>}
         {totalBytes > 0 && <span className="shrink-0 text-xs tabular-nums">{formatBytes(totalBytes)}{running ? " · 传输中" : ""}</span>}
         <ChevronRightIcon className={cn("mt-1 size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
@@ -414,7 +414,7 @@ export function FinishLine({ e }: { e: ActivityEvent }) {
   const [open, setOpen] = useState(false);
   const { conclusion, line, details } = finishSummary(e);
   return (
-    <div className="mt-2 border-t pt-3">
+    <div data-mb-assistant-bubble="" className="mr-auto mt-2 w-fit max-w-5/6 rounded-xl mb-assistant-bubble px-4 py-3 sm:max-w-md">
       <p className="flex items-start gap-2 text-sm leading-relaxed">
         <CheckIcon className="mt-1 size-4 shrink-0 text-ok-foreground" />
         <span className="min-w-0 flex-1">{conclusion}</span>
