@@ -241,7 +241,11 @@ var (
 const (
 	jobObjectExtendedLimitInformation = 9
 	jobObjectLimitKillOnJobClose      = 0x00002000
-	processAllAccess                  = 0x001F0FFF
+	// AssignProcessToJobObject needs only PROCESS_SET_QUOTA |
+	// PROCESS_TERMINATE. Requesting PROCESS_ALL_ACCESS here was
+	// needless privilege and one of the signals that made Huorong
+	// score the test binary as a hack tool (2026-12-14).
+	processJobAssignAccess = 0x00000100 | 0x00000001
 )
 
 type jobBasicLimit struct {
@@ -283,7 +287,7 @@ func createKillJob() (uintptr, error) {
 }
 
 func assignToJob(job uintptr, pid int) error {
-	h, _, err := procOpenProcess.Call(processAllAccess, 0, uintptr(pid))
+	h, _, err := procOpenProcess.Call(processJobAssignAccess, 0, uintptr(pid))
 	if h == 0 {
 		return fmt.Errorf("OpenProcess: %w", err)
 	}

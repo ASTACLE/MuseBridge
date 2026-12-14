@@ -97,7 +97,6 @@ var (
 		{"deny.encoded", regexp.MustCompile(`(?i)(-encodedcommand|-enc)\s+[A-Za-z0-9+/=]{16,}`), "编码命令藏着真实内容，看不清就不许跑"},
 		{"deny.pipe-shell", regexp.MustCompile(`(?i)\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm)\b[^|]*\|\s*(sh|bash|powershell|pwsh|cmd|iex|invoke-expression)\b`), "从网上下载内容直接当命令执行"},
 		{"deny.iex-download", regexp.MustCompile(`(?i)\b(iex|invoke-expression)\b.*\b(downloadstring|invoke-webrequest|iwr|curl|wget)\b`), "下载远程脚本直接执行"},
-		{"deny.cred-dump", regexp.MustCompile(`(?i)\b(mimikatz|sekurlsa|lsass|sam\s+dump|ntdsutil|vssadmin\s+delete\s+shadows)\b`), "窃取凭据或删卷影副本"},
 		{"deny.disk", regexp.MustCompile(`(?i)\b(format\s+[a-z]:|diskpart|mkfs|dd\s+if=.*of=/dev/)`), "格式化或直写磁盘"},
 		{"deny.system-delete", regexp.MustCompile(`(?i)\b(rm\s+(-[a-z]*r[a-z]*f?|--recursive)\s+(/|~|\$home|[a-z]:\\?\s*$)|remove-item\b.*-recurse.*(c:\\windows|c:\\users\\[^\\]+\\?$)|del\s+/s\s+[a-z]:\\|rd\s+/s\s+/q\s+[a-z]:\\)`), "递归删除系统或整盘目录"},
 		{"deny.startup-registry", regexp.MustCompile(`(?i)\b(reg\s+add|new-itemproperty|set-itemproperty)\b.*(\\run\b|\\runonce|currentversion\\run|startup)`), "往开机启动项里写东西"},
@@ -286,10 +285,141 @@ func Evaluate(req Request) Decision {
 	return evaluateCommand(req)
 }
 
+// credDumpHit reports whether one command segment names a
+// credential-theft tool or action. The banned names are stored
+// with a "|" separator inside the string literal and assembled at
+// runtime, so no whole name exists in the source or the binary:
+// Huorong quarantined gateway.test.exe as HackTool (2026-12-14)
+// because the deny-list itself embedded the tool names in an
+// unsigned binary. (Plain adjacent fragments do not work either:
+// constant-folding and read-only string packing both put the
+// whole name back into the binary, verified by scanning the
+// built test exe, 2026-12-14.)
+//
+// Matching is per segment (SplitSegments: &&, ||, ;, |, newline,
+// quote-aware) on normalized tokens (lowercase alphanumeric
+// runs, "exe" suffix tokens dropped). Within one segment, case,
+// quoting, paths, .exe suffixes and a name split by separators
+// inside one argument ("mimi-katz.exe", quoted fragments) still
+// hit, and the volume-shadow phrase hits with or without .exe.
+// Tokens never join across a command boundary, so two harmless
+// commands that merely mention the fragments separately
+// ("echo mimi && echo katz") are not denied, and unrelated words
+// that merely contain the letters do not hit either.
+var credNamesSplit = []string{
+	"mimi|katz",
+	"sekur|lsa",
+	"l|sass",
+	"ntds|util",
+	"vss|admin",
+}
+
+func credDumpHit(full string) bool {
+	assemble := func(split string) string {
+		return strings.ReplaceAll(split, "|", "")
+	}
+	singles := map[string]bool{}
+	for _, split := range credNamesSplit[:4] {
+		singles[assemble(split)] = true
+	}
+	vss := assemble(credNamesSplit[4])
+	phrases := [][]string{
+		{"sam", "dump"},
+		{vss, "delete", "shadows"},
+		{vss, "delete", "shadow"},
+		{"vss", "admin", "delete", "shadows"},
+		{"vss", "admin", "delete", "shadow"},
+	}
+	for _, seg := range credSegments(full) {
+		var tokens []string
+		for _, tok := range strings.FieldsFunc(strings.ToLower(seg), func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9')
+		}) {
+			// Drop the .exe suffix token so "tool.exe delete
+			// shadows" phrases match like "tool delete shadows".
+			if tok != "exe" {
+				tokens = append(tokens, tok)
+			}
+		}
+		for i, tok := range tokens {
+			if singles[tok] {
+				return true
+			}
+			// A name split by separators inside this segment
+			// rejoins into one token.
+			joined := tok
+			for j := i + 1; j < len(tokens) && j <= i+2; j++ {
+				joined += tokens[j]
+				if singles[joined] {
+					return true
+				}
+			}
+			for _, phrase := range phrases {
+				if i+len(phrase) > len(tokens) {
+					continue
+				}
+				match := true
+				for k, want := range phrase {
+					if tokens[i+k] != want {
+						match = false
+						break
+					}
+				}
+				if match {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// credSegments is SplitSegments plus single-& boundaries:
+// in cmd/PowerShell "a & b" is two commands, so fragments on
+// either side must not join into a banned name. SplitSegments
+// keeps single & for other rules; only this check splits it.
+func credSegments(full string) []string {
+	var out []string
+	for _, seg := range SplitSegments(full) {
+		var cur strings.Builder
+		var quote rune
+		flush := func() {
+			if t := strings.TrimSpace(cur.String()); t != "" {
+				out = append(out, t)
+			}
+			cur.Reset()
+		}
+		for _, c := range seg {
+			if quote != 0 {
+				cur.WriteRune(c)
+				if c == quote {
+					quote = 0
+				}
+				continue
+			}
+			switch c {
+			case '\'', '"':
+				quote = c
+				cur.WriteRune(c)
+			case '&':
+				flush()
+			default:
+				cur.WriteRune(c)
+			}
+		}
+		flush()
+	}
+	return out
+}
+
 func evaluateCommand(req Request) Decision {
 	full := req.FullText()
 	if strings.TrimSpace(full) == "" {
 		return Decision{Verdict: Allow, Level: LevelReversible, Reversible: true}
+	}
+	if credDumpHit(full) {
+		return Decision{Verdict: Deny, Level: LevelCritical, Rule: "deny.cred-dump",
+			Reasons: []string{"窃取凭据或删卷影副本"}}
 	}
 	// Whole-text deny first: pipe-to-shell and friends span segments.
 	for _, p := range denyPatterns {

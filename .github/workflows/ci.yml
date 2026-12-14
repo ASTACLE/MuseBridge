@@ -66,6 +66,15 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go build ./...
+      # Huorong gate: the gateway test binary (the one quarantined
+      # 2026-12-14) and the app exe must not embed a banned
+      # credential-tool name whole.
+      - name: exe banned-word scan
+        shell: pwsh
+        run: |
+          go test -c -o gateway.test.exe ./internal/gateway/
+          go build -o musebridge.exe ./cmd/musebridge
+          ./scripts/scan-exe-banned-words.ps1 -Path gateway.test.exe, musebridge.exe
       # On failure, surface the failing test names as annotations:
       # job logs need admin rights, annotations are API-readable,
       # so a red full gate names its own failing tests.

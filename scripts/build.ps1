@@ -91,6 +91,11 @@ go build -trimpath -buildvcs=false -ldflags "-X github.com/ASTACLE/MuseBridge/in
 if ($LASTEXITCODE -ne 0) { throw "go build console failed ($LASTEXITCODE)" }
 Write-Host "built musebridge-launcher.exe, musebridge-elevated.exe, musebridge.exe, musebridge-console.exe (dev)"
 
+# Finished-exe gate: no banned credential-tool name may appear
+# whole in any built binary (Huorong false positive 2026-12-14).
+& "$root\scripts\scan-exe-banned-words.ps1"
+if ($LASTEXITCODE -ne 0) { throw "exe banned-word scan failed ($LASTEXITCODE)" }
+
 # Assemble the clean delivery package. Only shippable files go in;
 # the console build and everything else stay in the dev tree.
 $pkg = "$root\release\MuseBridge-$version"
