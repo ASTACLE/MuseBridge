@@ -4,9 +4,13 @@
 # does not work in SSH/network logon sessions, so the post-receive
 # hook never pushes directly - it only drops a queue marker and
 # this script does the push where credentials are readable.
-# Failure keeps the pending marker; the worker retries every
-# 5 minutes and also reconciles state, so a missed hook or a
-# network outage self-heals. Never pops a credential window.
+# Failure keeps the pending marker; the worker schedules a
+# retry 5 minutes later (only after a failure - no periodic
+# polling), so a network outage self-heals. Never pops a
+# credential window.
+# Exit codes: 0 mirrored, 1 transient push failure (retry),
+# 2 blocked by desensitize scan (no retry, human fix + new
+# push), 3 another mirror is running (retry later).
 param(
   [Parameter(Mandatory = $true)][string]$BareRepo,
   [switch]$Public,
@@ -34,7 +38,7 @@ $stateFile = Join-Path $queueDir "$name.mirrored"
 $lock = Join-Path $queueDir "$name.lock"
 if (Test-Path $lock) {
   $age = (Get-Date) - (Get-Item $lock).LastWriteTime
-  if ($age.TotalMinutes -lt 15) { Log "mirror already running, queued"; exit 0 }
+  if ($age.TotalMinutes -lt 15) { Log "mirror already running, queued"; exit 3 }
   Log "breaking stale lock ($([int]$age.TotalMinutes) min old)"
   Remove-Item $lock -Force -ErrorAction SilentlyContinue
 }
@@ -42,11 +46,11 @@ New-Item -ItemType File $lock | Out-Null
 try {
   if ($Public) {
     $scan = Join-Path $PSScriptRoot "desensitize-scan.ps1"
-    & powershell -NoProfile -ExecutionPolicy Bypass -File $scan -BareRepo $BareRepo | ForEach-Object { Log $_ }
+    & powershell -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File $scan -BareRepo $BareRepo | ForEach-Object { Log $_ }
     if ($LASTEXITCODE -ne 0) {
       Log "BLOCKED by desensitize scan; fix and push again"
       "blocked $(Get-Date -Format s)" | Set-Content $blocked
-      exit 1
+      exit 2
     }
   }
   $env:GIT_TERMINAL_PROMPT = "0"

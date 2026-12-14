@@ -23,8 +23,11 @@
 
 - Muse：改代码 → 本地提交 → `scripts/git-sync/vm-push.sh`（推 pc remote，
   带超时与失败提示）。只推这一条腿。
-- 电脑：post-receive 钩子触发 `pc-mirror.ps1`：脱敏扫描 → 推 GitHub →
-  失败写进 `.mb-sync-queue/` 排队，下次收到推送或计划任务重试时补推。
+- 电脑：post-receive 钩子只写待推标记并启动 worker 计划任务（交互会话，
+  `conhost --headless` 无头运行，不弹终端窗口）：脱敏扫描 → 推 GitHub。
+  有新版本才跑（钩子触发 + 登录时补查一次），没有周期轮询；推送失败
+  才由 worker 自己安排 5 分钟后重试，直到成功；脱敏拦截不重试，
+  修好再推新版本时重新触发。
 - 小文：手机/网页看 GitHub 提交记录；电脑上 pull 后编译验收。
 
 ## 规矩
@@ -38,6 +41,6 @@
 
 2026-12-09 已部署：电脑裸仓库 `D:\Workspace\Muse\git-mirror\MuseBridge.git`
 （家目录 junction `git-mirror` 供 SSH 相对路径）、post-receive 钩子、脱敏扫描、
-失败排队 + 每 30 分钟计划任务重试、电脑工作副本 `MuseBridge-repo`。
+失败排队重试（无周期轮询）、电脑工作副本 `MuseBridge-repo`。
 云电脑已真推 main + v0.3.0 tag 到电脑裸仓库。
 只差电脑首次登录 GitHub 一次（凭据管理器弹窗点登录），之后镜像全自动。
