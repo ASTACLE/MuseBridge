@@ -65,7 +65,6 @@ var (
 	urlRe        = regexp.MustCompile(`https?://[^\s'"` + "`" + `);]+`)
 	dataFlagRe   = regexp.MustCompile(`(?i)(\s-[a-z]*d\b|--data\b|--data-\w+|--json\b|\s-[a-z]*F\b|--form\b|\s-[a-z]*T\b|--upload-file\b|--post-\w+|--body-\w+|-InFile\b|-X\s*=?(POST|PUT|PATCH|DELETE)|--request\s*=?(POST|PUT|PATCH|DELETE)|-Method\s*(Post|Put|Patch|Delete)|-Body\b)`)
 	dataChanRe   = regexp.MustCompile(`(?i)\b(scp|sftp|ftp|nc|ncat|telnet|ssh)\b`)
-	headFlagRe   = regexp.MustCompile(`(?i)(\s-I\b|--head\b|-Method\s*Head\b)`)
 	downloadToRe = regexp.MustCompile(`(?i)(\s-[a-z]*o\b|--output\b|--remote-name\b|\s-O\b|-OutFile\b|Out-File|Set-Content|>)`)
 	// Safe is whitelist-constructed: only these flag shapes may
 	// direct-approve; anything else is grey at best.

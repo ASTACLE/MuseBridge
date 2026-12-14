@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.6.1
+
+- 修 CI lint 红：删自动审查里已被 safeFlagRe 取代的 unused
+  headFlagRe（v0.5.3 带入），无行为变化。
+
 ## v0.6.0
 
 - MuseMesh 安全底子 1+2+3（2026-12-14 小文定按社区清单）：
