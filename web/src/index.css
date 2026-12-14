@@ -315,7 +315,18 @@
    title bar). Page-level narrow rules live with each page
    (Tailwind md: variants), no global element overrides. */
 .mb-bottom-nav{display:none}
-.mb-top-actions{display:none}
+/* Title-bar right cluster is ONE layout at every width:
+ * connection indicators, logs, settings and theme share the
+ * same 4px gap; logs/settings/theme are 32px icon buttons
+ * (connection indicators carry text on wide screens). Logs/settings are
+ * rendered only here (never duplicated in the sidebar), so
+ * expanding the window cannot make them vanish and narrowing
+ * cannot stack competing breakpoint gaps. */
+.mb-titlebar-actions,.mb-conn-actions,.mb-top-actions{display:flex;align-items:center;gap:4px}
+/* Hit expansion shares the 4px gap (2px per side) so neighbours
+ * meet without overlapping or stealing each other's edge clicks;
+ * effective tap width is the button pitch, never a fake 44px. */
+.mb-titlebar-actions button{--hit-l:2px;--hit-r:2px}
 .mb-narrow-alert{display:none}
 @media (max-width:767px){
   html,body,#root{width:100%;max-width:100vw;overflow-x:hidden}
@@ -323,7 +334,6 @@
   *{scrollbar-width:none}
   *::-webkit-scrollbar{width:0;height:0}
   .mb-sidebar,.mb-drawer-btn,.mb-brand{display:none}
-  .mb-top-actions{display:flex}
   .mb-content-wrap{padding:0;min-width:0;max-width:100vw}
   .mb-content-wrap>div{border-radius:0;border:0;box-shadow:none;min-width:0;max-width:100vw}
   main{min-width:0;max-width:100vw}
@@ -339,6 +349,7 @@
    * EasyTier flat dot+label indicators in the title bar;
    * narrow shrinks label to 11px but keeps it. */
   .mb-conn-label{font-size:11px}
+  .mb-conn-error{display:none} /* drag-area alert already says it */
   .mb-narrow-alert{display:inline-flex;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* 44px touch floor for ordinary controls. Compact settled
    * rows (task balls/pill, control pill, bottom nav, title bar)
@@ -393,13 +404,11 @@
  * for detail) so the window close button is never occluded. */
 @media (max-width:560px){
   .mb-conn-label{display:none}
-  .mb-titlebar .mb-conn-btn{padding:0 2px;gap:0;min-width:32px;justify-content:center;--hit-l:6px;--hit-r:6px}
-  /* Logs/settings stay visible at narrowest (2026-12-14 Xiaowen:
-     they vanished under 560px); compact 28px buttons + dots-only
-     conn indicators keep the close button unoccluded. */
-  .mb-top-actions{display:flex;gap:0}
-  .mb-titlebar .mb-top-actions button{width:28px;min-width:28px;height:32px;min-height:32px;--hit-l:8px;--hit-r:8px}
-  .mb-titlebar .mb-conn-btn{min-width:24px;--hit-l:10px;--hit-r:10px}
+  /* Same rhythm, one compact size: every right-cluster button
+     is 28px with the shared 4px gap (hit expansion shares it),
+     instead of shrinking only some buttons and skewing spacing. */
+  .mb-titlebar-actions button{width:28px;min-width:28px;height:32px;min-height:32px}
+  .mb-titlebar .mb-conn-btn{padding:0;gap:0;justify-content:center}
 }
 
 /* Accessibility: ONE focus ring everywhere （批5) — 2px ring
@@ -434,3 +443,8 @@
    narrow global rule forced 16px. Unlayered + last so it wins
    over both; narrow query above only drops the 44px floor. */
 .mb-page [data-mb-capsule-bar] input{font-size:14px}
+
+/* Narrowest shell: minimize/maximize yield so close is never
+ * pushed offscreen (desktop min width is 420; phone browsers
+ * have no window controls at all). */
+@media (max-width:400px){.mb-window-btn{display:none}}

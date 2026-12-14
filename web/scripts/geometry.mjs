@@ -300,6 +300,11 @@ const HITCHECK = `(() => {
       if (ns.opacity === "0" && ns.pointerEvents === "none") { skip = true; break; }
     }
     if (skip) continue;
+    // Title-bar right cluster is a settled compact row: five
+    // buttons + window controls cannot each reach 44px pitch at
+    // 320-390px. Its real invariant is uniform pitch + edge
+    // ownership (topcluster checks), not fake overlapped hit boxes.
+    if (el.closest(".mb-titlebar-actions")) continue;
     if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
     let clipped = false;
     for (let n = el.parentElement; n; n = n.parentElement) {
@@ -723,6 +728,7 @@ const narrowChrome = await evalJson(`(() => {
     itemWs: items.map((b)=>Math.round(b.getBoundingClientRect().width)),
     navW: Math.round(nav.getBoundingClientRect().width),
     topActions: [...header.querySelectorAll('.mb-top-actions button')].map((b)=>{const r=b.getBoundingClientRect();return {label:b.getAttribute('aria-label'),visible:r.width>0&&r.left>=0&&r.right<=innerWidth+1};}),
+    topCluster: (() => { const btns=[...header.querySelectorAll('.mb-titlebar-actions button')]; const r=btns.map((b)=>b.getBoundingClientRect()); const c=header.querySelector('[aria-label="关闭（收进托盘）"]'); const cr=c?.getBoundingClientRect(); const hit=cr?document.elementFromPoint(cr.left+cr.width/2,cr.top+cr.height/2):null; return { labels:btns.map((b)=>b.getAttribute('aria-label')), widths:r.map((x)=>Math.round(x.width)), gaps:r.slice(1).map((x,i)=>Math.round(x.left-r[i].right)), logsCount:document.querySelectorAll('button[aria-label="日志"]').length, settingsCount:document.querySelectorAll('button[aria-label="设置"]').length, closeVisible:!!cr&&cr.right<=innerWidth+1&&cr.width>=40&&(hit===c||c.contains(hit)), edgeOwnership: btns.every((b,i)=>{const x=r[i]; const cy=x.top+x.height/2; const leftHit=document.elementFromPoint(x.left+1,cy); const rightHit=document.elementFromPoint(x.right-1,cy); return (leftHit===b||b.contains(leftHit))&&(rightHit===b||b.contains(rightHit));}) }; })(),
     capsuleAlign: (()=>{const bar=document.querySelector('[data-mb-capsule-bar]'); if(!bar) return null; const nr=nav.getBoundingClientRect(),br=bar.getBoundingClientRect(); return {leftDiff:Math.round(Math.abs(nr.left-br.left)),rightDiff:Math.round(Math.abs(nr.right-br.right))};})(),
     navCapsule: (() => { const r=nav.getBoundingClientRect(); const cs=getComputedStyle(nav);
       return { radius: parseFloat(cs.borderTopLeftRadius), left: Math.round(r.left),
@@ -734,14 +740,27 @@ const narrowChrome = await evalJson(`(() => {
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 0 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    (narrowChrome.iconW < 22 || narrowChrome.iconW > 24) || !narrowChrome.groupCentered || Math.max(...narrowChrome.itemWs)-Math.min(...narrowChrome.itemWs) > 2 || narrowChrome.navW !== 390-48 || !narrowChrome.capsuleAlign || narrowChrome.capsuleAlign.leftDiff > 1 || narrowChrome.capsuleAlign.rightDiff > 1 || narrowChrome.topActions.length !== 2 || !narrowChrome.topActions.every((a)=>a.visible) ||
+    (narrowChrome.iconW < 22 || narrowChrome.iconW > 24) || !narrowChrome.groupCentered || Math.max(...narrowChrome.itemWs)-Math.min(...narrowChrome.itemWs) > 2 || narrowChrome.navW !== 390-48 || !narrowChrome.capsuleAlign || narrowChrome.capsuleAlign.leftDiff > 1 || narrowChrome.capsuleAlign.rightDiff > 1 || narrowChrome.topActions.length !== 2 || !narrowChrome.topActions.every((a)=>a.visible) || narrowChrome.topCluster.labels.length !== 5 || !narrowChrome.topCluster.widths.every((w)=>w===28) || !narrowChrome.topCluster.gaps.every((g)=>g===4) || narrowChrome.topCluster.logsCount !== 1 || narrowChrome.topCluster.settingsCount !== 1 || !narrowChrome.topCluster.closeVisible || !narrowChrome.topCluster.edgeOwnership ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
     narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
     narrowChrome.navCapsule.bottomGap < 6 || narrowChrome.navCapsule.borderTop !== 0 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
     narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside || narrowChrome.indicatorCount !== 1 || !narrowChrome.indicatorCentered || narrowChrome.activeFill !== "none" || narrowChrome.activeStroke !== 2.2 || narrowChrome.idleStroke !== 1.9) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule full-width same edges as correction capsule icons evenly split, top logs/settings visible, ONE shared sliding indicator centered on active, icon unfilled stroke 2.2/1.9, icon-only 22px)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule full-width same edges as correction capsule icons evenly split, top logs/settings rendered once visible with uniform 28px buttons/4px gaps, ONE shared sliding indicator centered on active, icon unfilled stroke 2.2/1.9, icon-only 22px)`);
+// Title-bar cluster at every breakpoint boundary (320 close-only,
+// 420 desktop minimum, 560/561 label+size jump, 767/768 shell jump):
+// logs/settings exactly once, uniform 4px gaps, close onscreen.
+for (const w of [320, 420, 560, 561, 767, 768]) {
+  await page("Emulation.setDeviceMetricsOverride", { width: w, height: 800, deviceScaleFactor: 1, mobile: w < 768 });
+  await page("Page.navigate", { url: `${origin}/?v=topcluster-${w}#tasks` });
+  await new Promise((r) => setTimeout(r, 900));
+  const tc = await evalJson(`(() => { const header=document.querySelector('.mb-titlebar'); const btns=[...header.querySelectorAll('.mb-titlebar-actions button')]; const r=btns.map((b)=>b.getBoundingClientRect()); const c=header.querySelector('[aria-label="关闭（收进托盘）"]'); const cr=c?.getBoundingClientRect(); const hit=cr?document.elementFromPoint(cr.left+cr.width/2,cr.top+cr.height/2):null; return { labels:btns.map((b)=>b.getAttribute('aria-label')), widths:r.map((x)=>Math.round(x.width)), gaps:r.slice(1).map((x,i)=>Math.round(x.left-r[i].right)), visible:r.every((x)=>x.width>0&&x.left>=-1&&x.right<=innerWidth+1), logsCount:document.querySelectorAll('button[aria-label="日志"]').length, settingsCount:document.querySelectorAll('button[aria-label="设置"]').length, closeVisible:!!cr&&cr.left>=-1&&cr.right<=innerWidth+1&&cr.width>=40&&(hit===c||c.contains(hit)), edgeOwnership:btns.every((b,i)=>{const x=r[i];const cy=x.top+x.height/2;const lh=document.elementFromPoint(x.left+1,cy);const rh=document.elementFromPoint(x.right-1,cy);return (lh===b||b.contains(lh))&&(rh===b||b.contains(rh));}) }; })()`);
+  const iconWidthsOk = w <= 560 ? tc.widths.every((x) => x === 28) : tc.widths.slice(2).every((x) => x === 32);
+  if (!tc || tc.labels.length !== 5 || !tc.visible || !iconWidthsOk || tc.gaps.some((g) => g !== 4) || tc.logsCount !== 1 || tc.settingsCount !== 1 || !tc.closeVisible || !tc.edgeOwnership) {
+    failures++; console.log(`geometry FAIL topcluster-${w}: ${JSON.stringify(tc)}`);
+  } else console.log(`geometry OK topcluster-${w} (logs/settings once, uniform 4px gaps, edge ownership, close visible)`);
+}
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.
@@ -754,17 +773,29 @@ const sideWide = await evalJson(`(() => {
   const btn = header ? [...header.querySelectorAll("button")].find((b) => /1MCP/.test(b.getAttribute("aria-label") || "")) : null;
   const bar = header;
   const hit = (el) => { if (!el) return 0; const r = el.getBoundingClientRect(); const ps = getComputedStyle(el, "::after"); const ex = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : Math.max(0, -n); }; return Math.round(r.height + ex(ps.top) + ex(ps.bottom)); };
+  const cluster=[...header.querySelectorAll('.mb-titlebar-actions button')];
+  const rects=cluster.map((b)=>b.getBoundingClientRect());
+  const close=header.querySelector('[aria-label="关闭（收进托盘）"]');
+  const cr=close?.getBoundingClientRect();
+  const closeHit=cr?document.elementFromPoint(cr.left+cr.width/2,cr.top+cr.height/2):null;
   return { asideW: aside ? Math.round(aside.getBoundingClientRect().width) : 0,
-    barShown: !!btn && !document.querySelector(".mb-statusbar"), barBtnHit: hit(btn) };
+    barShown: !!btn && !document.querySelector(".mb-statusbar"), barBtnHit: hit(btn),
+    topLabels: cluster.map((b)=>b.getAttribute('aria-label')),
+    topWidths: rects.map((r)=>Math.round(r.width)),
+    topGaps: rects.slice(1).map((r,i)=>Math.round(r.left-rects[i].right)),
+    logsCount: document.querySelectorAll('button[aria-label="日志"]').length,
+    settingsCount: document.querySelectorAll('button[aria-label="设置"]').length,
+    sidebarLogsSettings: [...aside.querySelectorAll('button')].filter((b)=>["日志","设置"].includes(b.getAttribute('aria-label'))).length,
+    closeVisible: !!cr && cr.right<=innerWidth+1 && cr.width>=40 && (closeHit===close || close.contains(closeHit)) };
 })()`);
 await evalJson(`localStorage.setItem("mb-sidebar-collapsed", "1")`);
 await page("Page.navigate", { url: `${origin}/?v=sidebar-pref#tasks` });
 await new Promise((r) => setTimeout(r, 1200));
 const sidePref = await evalJson(`Math.round(document.querySelector(".mb-sidebar")?.getBoundingClientRect().width || 0)`);
 await evalJson(`localStorage.removeItem("mb-sidebar-collapsed")`);
-if (!sideWide || sideWide.asideW !== 208 || !sideWide.barShown || sideWide.barBtnHit < 44 || sidePref !== 64) {
+if (!sideWide || sideWide.asideW !== 208 || !sideWide.barShown || sideWide.barBtnHit < 44 || sidePref !== 64 || sideWide.topLabels.length !== 5 || !sideWide.topLabels.includes("日志") || !sideWide.topLabels.includes("设置") || sideWide.topWidths.slice(2).some((w)=>w!==32) || sideWide.topGaps.some((g)=>g!==4) || sideWide.logsCount !== 1 || sideWide.settingsCount !== 1 || sideWide.sidebarLogsSettings !== 0 || !sideWide.closeVisible) {
   failures++; console.log(`geometry FAIL sidebar-default: ${JSON.stringify({ sideWide, sidePref })}`);
-} else console.log("geometry OK sidebar-default (wide expanded 208, stored pref folds to 64, top conn indicators, no status bar, 44 hit)");
+} else console.log("geometry OK sidebar-default (wide expanded 208, stored pref folds to 64, top conn+logs/settings/theme rendered once with uniform 4px gaps and close visible, no status bar, 44 hit)");
 ws.close();
 proc.kill();
 server.close();

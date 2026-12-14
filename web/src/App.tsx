@@ -84,7 +84,7 @@ function WindowControls() {
   const win = mygoWindow();
   if (!win) return null;
   const btn =
-    "app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+    "mb-window-btn app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
   return (
     <div data-mb-window-controls="" className="flex h-full shrink-0 items-stretch">
       <button className={btn} title="最小化" aria-label="最小化" onClick={() => win.minimize()}>
@@ -102,7 +102,7 @@ function WindowControls() {
         <SquareIcon className="size-3.5" />
       </button>
       <button
-        className="app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-window-close hover:text-window-close-foreground"
+        className="mb-window-close app-no-drag flex h-full w-[46px] items-center justify-center text-muted-foreground transition-colors hover:bg-window-close hover:text-window-close-foreground"
         title="关闭（收进托盘）"
         aria-label="关闭（收进托盘）"
         onClick={() => win.close()}
@@ -169,7 +169,7 @@ function TopConnIndicators({ onNavigate }: { onNavigate: (p: Page) => void }) {
   const etBad = !!connection && (!et || et.paused || !et.listening);
   const item = "mb-conn-btn mb-hit mb-hit-y8 app-no-drag flex h-7 shrink-0 items-center gap-1 px-1";
   return (
-    <div className="flex items-center gap-2" style={{ fontSize: 12 }}>
+    <div className="mb-conn-actions flex items-center" style={{ fontSize: 12 }}>
       <button className={item} onClick={() => onNavigate("tools")}
         title={!mcp ? "1MCP 检查中" : mcp.reachable ? `1MCP 已连接，${mcp.tools ?? 0} 个工具` : "1MCP 未连接，文件和工具暂时不可用"}
         aria-label={!mcp ? "1MCP 检查中" : mcp.reachable ? `1MCP 已连接，${mcp.tools ?? 0} 个工具` : "1MCP 未连接"}>
@@ -187,7 +187,7 @@ function TopConnIndicators({ onNavigate }: { onNavigate: (p: Page) => void }) {
         </span>
       </button>
       {connectionError && !connection && (
-        <span className="mb-conn-label font-medium whitespace-nowrap text-warn-foreground">状态读取失败</span>
+        <span className="mb-conn-error font-medium whitespace-nowrap text-warn-foreground">状态读取失败</span>
       )}
     </div>
   );
@@ -257,9 +257,9 @@ function Shell() {
             </span>
           ) : null}
         </div>
-        <div className="app-no-drag flex items-center gap-2 pr-3 pl-2">
+        <div className="mb-titlebar-actions app-no-drag pr-3 pl-2">
           <TopConnIndicators onNavigate={goPage} />
-          <div className="mb-top-actions items-center gap-1">
+          <div className="mb-top-actions">
           {NAV_TOP.map((item) => {
             const Icon = item.icon;
             const active = page === item.id;
@@ -290,17 +290,6 @@ function Shell() {
             ))}
           </nav>
           <div className="flex-1" />
-          <nav className="flex flex-col gap-1">
-            {NAV_TOP.map((item) => (
-              <NavButton
-                key={item.id}
-                item={item}
-                active={page === item.id}
-                iconOnly={collapsed}
-                onClick={() => goPage(item.id)}
-              />
-            ))}
-          </nav>
         </aside>
 
         <div className="mb-content-wrap flex min-w-0 flex-1 flex-col pb-2 pr-2">
