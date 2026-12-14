@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApprovalsPanel, approvalTitle, type Approval } from "./approvals-panel";
 
 const approval: Approval = {
@@ -19,11 +19,19 @@ const approval: Approval = {
   },
 };
 
-const mockState = vi.hoisted(() => ({ pending: [] as Approval[] }));
+const mockState = vi.hoisted(() => ({
+  pending: [] as Approval[],
+  error: null as string | null,
+}));
 vi.mock("@/lib/api", () => ({
-  getJson: () => Promise.resolve({ pending: mockState.pending }),
+  getJson: () => mockState.error
+    ? Promise.reject(new Error(mockState.error))
+    : Promise.resolve({ pending: mockState.pending }),
   postJson: () => Promise.resolve({}),
 }));
+
+beforeEach(() => { mockState.error = null; });
+afterEach(() => { vi.useRealTimers(); });
 
 describe("审批卡 Muse 形态", () => {
   beforeEach(() => { mockState.pending = [approval]; });
@@ -76,5 +84,56 @@ describe("审批卡底部排队形态", () => {
     render(<ApprovalsPanel taskId="t-1" />);
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByText(/允许 Muse/)).not.toBeInTheDocument();
+  });
+});
+
+describe("审批拉取失败不静默（P0：catch 吞掉装成无待批准）", () => {
+  it("从没读到就失败：可见错误态+重试，不报 0 个待批准，重试成功出卡", async () => {
+    mockState.pending = [approval];
+    mockState.error = "网关没响应";
+    const onCountChange = vi.fn();
+    render(<ApprovalsPanel taskId="t-1" onCountChange={onCountChange} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("待批准列表加载失败");
+    expect(screen.getByRole("alert")).toHaveTextContent("网关没响应");
+    expect(screen.queryByText(/允许 Muse/)).not.toBeInTheDocument();
+    // Unknown is not zero: parent reserves one slot for the banner.
+    expect(onCountChange).toHaveBeenLastCalledWith(1);
+
+    mockState.error = null;
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByText("允许 Muse 联网访问 example.com 吗")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("读到过卡后刷新失败：卡保留并标过期，可重试", async () => {
+    mockState.pending = [approval];
+    vi.useFakeTimers();
+    render(<ApprovalsPanel taskId="t-1" />);
+    await act(async () => {});
+    expect(screen.getByText("允许 Muse 联网访问 example.com 吗")).toBeInTheDocument();
+
+    mockState.error = "连接断了";
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByRole("alert")).toHaveTextContent(/可能已经过期/);
+    expect(screen.getByText("允许 Muse 联网访问 example.com 吗")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "重新加载" })).toBeInTheDocument();
+  });
+
+  it("读到过空后刷新失败：明说可能已经有了，不装无待批准", async () => {
+    mockState.pending = [];
+    vi.useFakeTimers();
+    render(<ApprovalsPanel taskId="t-1" />);
+    await act(async () => {});
+
+    mockState.error = "连接断了";
+    await act(async () => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByRole("alert")).toHaveTextContent(/现在可能已经有了/);
+    expect(screen.getByRole("button", { name: "重试" })).toBeInTheDocument();
+
+    mockState.error = null;
+    mockState.pending = [approval];
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    await act(async () => {});
+    expect(screen.getByText("允许 Muse 联网访问 example.com 吗")).toBeInTheDocument();
   });
 });

@@ -62,6 +62,39 @@ try {
   $attempts = @()
   if ($proxyUp) { $attempts += "proxy" }
   $attempts += "direct"
+  # Read-back verification: push exit 0 alone does not prove
+  # GitHub holds this main + these tags (the 2026-12-14 lag sat
+  # behind "successful" syncs). Compare ls-remote against the
+  # bare repo fingerprint; only a match clears the queue.
+  function Test-Mirrored {
+    param([string]$Mode)
+    if ($Mode -eq "proxy") {
+      $lines = git -C $BareRepo ls-remote github refs/heads/main "refs/tags/*" 2>$null
+    } else {
+      $lines = git -c http.proxy= -c https.proxy= -C $BareRepo ls-remote github refs/heads/main "refs/tags/*" 2>$null
+    }
+    if ($LASTEXITCODE -ne 0) { Log "read-back ls-remote failed via $Mode"; return $false }
+    $remoteMain = $null; $remoteTags = @()
+    foreach ($line in @($lines)) {
+      $parts = $line -split "\s+"
+      if ($parts.Count -lt 2) { continue }
+      if ($parts[1] -eq "refs/heads/main") { $remoteMain = $parts[0] }
+      elseif ($parts[1] -like "refs/tags/*" -and $parts[1] -notlike "*^{}") {
+        $remoteTags += "$($parts[1])=$($parts[0])"
+      }
+    }
+    $localMain = git -C $BareRepo rev-parse refs/heads/main 2>$null
+    $localTags = @(git -C $BareRepo for-each-ref --format='%(refname)=%(objectname)' refs/tags 2>$null)
+    if ($remoteMain -ne $localMain) {
+      Log "read-back mismatch: github main=$remoteMain bare main=$localMain"
+      return $false
+    }
+    if ((@($remoteTags | Sort-Object) -join ",") -ne (@($localTags | Sort-Object) -join ",")) {
+      Log "read-back mismatch: github tags=[$($remoteTags -join ',')] bare tags=[$($localTags -join ',')]"
+      return $false
+    }
+    return $true
+  }
   $ok = $false
   foreach ($mode in $attempts) {
     if ($mode -eq "proxy") {
@@ -71,15 +104,22 @@ try {
       Remove-Item Env:HTTPS_PROXY, Env:HTTP_PROXY -ErrorAction SilentlyContinue
       git -c http.proxy= -c https.proxy= -C $BareRepo push --force github main:main "refs/tags/*:refs/tags/*" 2>&1 | ForEach-Object { Log $_ }
     }
-    if ($LASTEXITCODE -eq 0) { $ok = $true; Log "mirrored to github ok via $mode"; break }
-    Log "github push failed via $mode"
+    if ($LASTEXITCODE -ne 0) { Log "github push failed via $mode"; continue }
+    if (Test-Mirrored $mode) { $ok = $true; Log "mirrored to github ok via $mode (read-back verified main+tags)"; break }
+    Log "push via $mode reported success but read-back does not match; treating as failure"
   }
   if (-not $ok) {
     Log "queued for retry"
     Get-Date -Format s | Set-Content $pending
     exit 1
   }
-  Fingerprint | Set-Content $stateFile
+  try {
+    Fingerprint | Set-Content $stateFile -ErrorAction Stop
+  } catch {
+    Log "mirrored and verified, but state file write failed: $_; queued for re-verify"
+    Get-Date -Format s | Set-Content $pending
+    exit 1
+  }
   Remove-Item $pending, $blocked -ErrorAction SilentlyContinue
 } finally {
   Remove-Item $lock -ErrorAction SilentlyContinue

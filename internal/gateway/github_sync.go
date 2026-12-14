@@ -2,6 +2,8 @@ package gateway
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"github.com/ASTACLE/MuseBridge/internal/procwin"
 	"net/http"
 	"os"
@@ -88,7 +90,7 @@ func probeGitHub() (loggedIn bool, repo string) {
 	if ghProbe.valid && time.Since(ghProbe.at) < 5*time.Minute {
 		return ghProbe.loggedIn, ghProbe.repo
 	}
-	ghProbe.loggedIn = githubCredentialExists()
+	ghProbe.loggedIn, _ = githubCredentialExists()
 	ghProbe.repo = githubRepoName()
 	ghProbe.at, ghProbe.valid = time.Now(), true
 	return ghProbe.loggedIn, ghProbe.repo
@@ -96,17 +98,22 @@ func probeGitHub() (loggedIn bool, repo string) {
 
 // githubCredentialExists checks the Windows credential manager
 // for a github.com entry without reading its value.
-func githubCredentialExists() bool {
+// (exists, err): err means "could not check" and must never be
+// read as "absent" — that would fake a successful disconnect.
+func githubCredentialExists() (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "cmdkey", "/list:git:https://github.com")
 	procwin.Hide(cmd)
 	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return false
-	}
 	s := string(out)
-	return strings.Contains(s, "github.com") && !strings.Contains(s, "*")
+	if strings.Contains(s, "* NONE *") {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("cmdkey 回读失败：%v（%s）", err, firstLine(s))
+	}
+	return strings.Contains(s, "github.com"), nil
 }
 
 var repoURLRe = regexp.MustCompile(`github\.com[:/]([^/]+/[^/.]+)`)
@@ -214,18 +221,47 @@ func (s *Server) mirrorPush(ctx context.Context) {
 		ghSync.set("error", "推送失败："+firstLine(string(out))+"。登录状态还在，点「立即同步」重试")
 		return
 	}
-	// Record success in the mirror log + clear queue, fill repo URL.
-	queue := filepath.Join(filepath.Dir(bareRepoPath()), ".mb-sync-queue")
-	_ = os.MkdirAll(queue, 0o755)
-	f, ferr := os.OpenFile(filepath.Join(queue, "mirror.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if ferr == nil {
-		_, _ = f.WriteString(time.Now().Format("2006-01-02T15:04:05") + " mirrored to github ok (via MB GitHub 同步插件)\n")
-		_ = f.Close()
+	// Read-back verify like pc-mirror.ps1: push exit 0 alone is
+	// not proof GitHub main matches the bare repo.
+	if verr := verifyMirrorReadBack(pushCtx); verr != nil {
+		ghSync.set("error", "推送后回读不一致，没报已同步："+verr.Error()+"。点「立即同步」重试")
+		return
 	}
-	_ = os.Remove(filepath.Join(queue, "pending.txt"))
+	// Record success in the mirror log + clear queue, fill repo URL.
+	// The push itself succeeded; local bookkeeping failures must
+	// still be visible instead of a clean "done" (a leftover
+	// pending marker re-pushes later, a missing log line hides
+	// the sync from the mirror history).
+	var warnings []string
+	queue := filepath.Join(filepath.Dir(bareRepoPath()), ".mb-sync-queue")
+	if err := os.MkdirAll(queue, 0o755); err != nil {
+		warnings = append(warnings, "同步队列目录建不了："+err.Error())
+	} else {
+		f, ferr := os.OpenFile(filepath.Join(queue, "mirror.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if ferr != nil {
+			warnings = append(warnings, "同步记录写不了："+ferr.Error())
+		} else {
+			if _, werr := f.WriteString(time.Now().Format("2006-01-02T15:04:05") + " mirrored to github ok (via MB GitHub 同步插件)\n"); werr != nil {
+				warnings = append(warnings, "同步记录写失败："+werr.Error())
+			}
+			if cerr := f.Close(); cerr != nil {
+				warnings = append(warnings, "同步记录关闭失败："+cerr.Error())
+			}
+		}
+		pendings, _ := filepath.Glob(filepath.Join(queue, "*.pending"))
+		for _, pf := range pendings {
+			if rerr := os.Remove(pf); rerr != nil && !os.IsNotExist(rerr) {
+				warnings = append(warnings, "待同步标记没清掉，之后会自动再推一次确认："+rerr.Error())
+			}
+		}
+	}
 	invalidateGHProbe()
 	if _, repo := probeGitHub(); repo != "" {
 		s.act.SetRepoURL("https://github.com/" + repo)
+	}
+	if len(warnings) > 0 {
+		ghSync.set("done", "已同步到 GitHub，但本地记录有问题："+strings.Join(warnings, "；"))
+		return
 	}
 	ghSync.set("done", "已同步到 GitHub，之后每次改动自动镜像")
 }
@@ -254,11 +290,28 @@ func (s *Server) localGitHubSyncDisconnectHandler(w http.ResponseWriter, r *http
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	// Remove stored github.com git credentials (values never read).
-	cmd := exec.CommandContext(ctx, "cmdkey", "/delete:git:https://github.com")
-	procwin.Hide(cmd)
-	_ = cmd.Run()
+	// Remove stored github.com git credentials (values never read),
+	// then read back: cmdkey also errors when the entry is already
+	// gone, so the delete exit code alone proves nothing either
+	// way. Only "credential no longer present" is success; a
+	// credential that survives must be reported, not hidden
+	// behind an "已删除" message.
+	err := deleteGitHubCredential(func() error {
+		cmd := exec.CommandContext(ctx, "cmdkey", "/delete:git:https://github.com")
+		procwin.Hide(cmd)
+		out, runErr := cmd.CombinedOutput()
+		if runErr != nil {
+			return fmt.Errorf("%v（%s）", runErr, firstLine(string(out)))
+		}
+		return nil
+	}, githubCredentialExists)
 	invalidateGHProbe()
+	if err != nil {
+		msg := "断开失败：" + err.Error() + "。GitHub 登录凭据可能还在这台电脑上，可在 Windows 凭据管理器里手动删 git:https://github.com"
+		ghSync.set("error", msg)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": msg})
+		return
+	}
 	ghSync.set("idle", "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "已断开，GitHub 登录凭据已从这台电脑删除"})
 }
@@ -275,4 +328,49 @@ func firstLine(s string) string {
 		return "没有返回具体原因"
 	}
 	return s
+}
+
+// deleteGitHubCredential runs the credential delete, then verifies
+// by read-back. Success means the credential is absent afterwards
+// (deleted now or never existed — cmdkey errors on a missing
+// entry, which must not fail an already-disconnected state).
+// Failure means it is still present, whatever the delete said.
+func deleteGitHubCredential(deleteFn func() error, existsFn func() (bool, error)) error {
+	delErr := deleteFn()
+	exists, checkErr := existsFn()
+	if checkErr != nil {
+		return fmt.Errorf("删后回读查不了，不能确认已删除：%w", checkErr)
+	}
+	if !exists {
+		return nil
+	}
+	if delErr != nil {
+		return fmt.Errorf("删除命令失败：%w，且回读确认凭据还在", delErr)
+	}
+	return errors.New("删除命令没报错，但回读确认凭据还在")
+}
+
+// verifyMirrorReadBack compares GitHub main (ls-remote) with the
+// bare repo main. Extra remote tags are reported with guidance
+// instead of an unexplained permanent mismatch.
+func verifyMirrorReadBack(ctx context.Context) error {
+	local := exec.CommandContext(ctx, "git", "-C", bareRepoPath(), "rev-parse", "refs/heads/main")
+	procwin.Hide(local)
+	localOut, err := local.Output()
+	if err != nil {
+		return fmt.Errorf("读本地裸仓 main 失败：%v", err)
+	}
+	remote := exec.CommandContext(ctx, "git", "-C", bareRepoPath(), "ls-remote", "github", "refs/heads/main")
+	procwin.Hide(remote)
+	remote.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	remoteOut, err := remote.Output()
+	if err != nil {
+		return fmt.Errorf("回读 GitHub main 失败：%v", err)
+	}
+	localSHA := strings.TrimSpace(string(localOut))
+	remoteSHA := strings.Fields(string(remoteOut))
+	if len(remoteSHA) == 0 || remoteSHA[0] != localSHA {
+		return fmt.Errorf("GitHub main 与本地不一致（本地 %s）", localSHA)
+	}
+	return nil
 }

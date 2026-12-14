@@ -47,6 +47,17 @@ export function ControlBar({ task }: { task: TaskInfo }) {
   const [text, setText] = useState("");
   const longPress = useRef<number | null>(null);
   const longFired = useRef(false);
+  /* A pointer press is handled on pointerup (or by the long-press
+   * timer); the click the browser fires right after must not send
+   * a second time. Keyboard / assistive-tech activation produces
+   * only a click, so onClick is the keyboard path and this flag
+   * tells the two apart. Cleared on any keydown on the button so
+   * a pointer press released outside can never eat a later
+   * keyboard activation. */
+  const suppressClick = useRef(false);
+  useEffect(() => () => {
+    if (longPress.current) window.clearTimeout(longPress.current);
+  }, []);
 
   const load = useCallback(() => {
     getJson<{ approval_mode?: string; auto_continue?: boolean }>("/local/v1/settings")
@@ -179,11 +190,24 @@ export function ControlBar({ task }: { task: TaskInfo }) {
           <button
             type="button"
             disabled={busy}
-            aria-label={finished ? "发送后续指令" : "发送纠偏（长按立即）"}
-            title={finished ? "发送后续指令（排队送达）" : "发送（排队送达）；长按立即纠偏"}
+            aria-label={finished ? "发送后续指令" : "发送纠偏（长按或按住 Shift 激活立即发送）"}
+            title={finished ? "发送后续指令（排队送达）" : "发送（排队送达）；长按或 Shift+回车立即纠偏"}
             className="mb-hit mb-hit-6 inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+            onKeyDown={() => { suppressClick.current = false; }}
+            onClick={(e) => {
+              /* Keyboard Enter/Space and assistive tech land here
+               * (native button activation); pointer presses were
+               * already handled on pointerup / long-press and set
+               * suppressClick. Shift is the keyboard equivalent of
+               * long-press: send immediately instead of queueing.
+               * Focus ring comes from the global :focus-visible
+               * rule in index.css, shared by capsule buttons. */
+              if (suppressClick.current) { suppressClick.current = false; return; }
+              void send(e.shiftKey && !finished);
+            }}
             onPointerDown={() => {
               longFired.current = false;
+              suppressClick.current = false;
               longPress.current = window.setTimeout(() => {
                 longFired.current = true;
                 void send(true);
@@ -191,7 +215,12 @@ export function ControlBar({ task }: { task: TaskInfo }) {
             }}
             onPointerUp={() => {
               if (longPress.current) window.clearTimeout(longPress.current);
+              suppressClick.current = true;
               if (!longFired.current) void send(false);
+            }}
+            onPointerCancel={() => {
+              if (longPress.current) window.clearTimeout(longPress.current);
+              longFired.current = false;
             }}
             onPointerLeave={() => {
               if (longPress.current) window.clearTimeout(longPress.current);

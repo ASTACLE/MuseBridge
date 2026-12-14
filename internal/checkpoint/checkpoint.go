@@ -59,12 +59,18 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-func untracked(ctx context.Context, root, pathspec string) []string {
+// untracked lists untracked files. An error is returned, never
+// folded into an empty list: "could not list" read as "none"
+// would let undo delete files that pre-date the task.
+func untracked(ctx context.Context, root, pathspec string) ([]string, error) {
 	out, err := git(ctx, root, "ls-files", "--others", "--exclude-standard", "--", pathspec)
-	if err != nil || out == "" {
-		return nil
+	if err != nil {
+		return nil, err
 	}
-	return strings.Split(out, "\n")
+	if out == "" {
+		return nil, nil
+	}
+	return strings.Split(out, "\n"), nil
 }
 
 // Take captures the save-point, retrying through transient git
@@ -302,7 +308,11 @@ func takeOnceInner(ctx context.Context, dir string) Info {
 	if err != nil {
 		return Info{Kind: "none", Undoable: false, Note: "仓库还没有任何提交，无法留存档点", RepoRoot: root, Pathspec: pathspec}
 	}
-	info := Info{RepoRoot: root, Pathspec: pathspec, Untracked: untracked(ctx, root, pathspec)}
+	untrackedBefore, err := untracked(ctx, root, pathspec)
+	if err != nil {
+		return Info{Kind: "none", Undoable: false, Note: "列不出任务开始前的未跟踪文件，怕撤销误删你原有的文件，没留存档点，改动不可撤销：" + err.Error(), RepoRoot: root, Pathspec: pathspec}
+	}
+	info := Info{RepoRoot: root, Pathspec: pathspec, Untracked: untrackedBefore}
 	// Force git to re-stat tracked files before judging dirtiness:
 	// a file edited in the same second the index was written can be
 	// "racily clean" and status would wrongly report a clean tree,
@@ -310,7 +320,17 @@ func takeOnceInner(ctx context.Context, dir string) Info {
 	if _, err := git(ctx, root, "update-index", "-q", "--refresh"); err != nil && strings.Contains(err.Error(), "index.lock") {
 		return Info{Kind: "none", Undoable: false, Note: "git 索引被占用（index.lock），存档点稍后重试", RepoRoot: root, Pathspec: pathspec}
 	}
-	status, _ := git(ctx, root, "status", "--porcelain", "--", pathspec)
+	// A failed status must never read as a clean tree: that
+	// checkpoints at HEAD and undo then eats the user's
+	// uncommitted edits. Fail closed (not undoable, said plainly).
+	status, err := git(ctx, root, "status", "--porcelain", "--", pathspec)
+	if err != nil {
+		note := "git status 失败，确认不了工作区是否干净，没留存档点，改动不可撤销：" + err.Error()
+		if strings.Contains(err.Error(), "index.lock") {
+			note = "git 索引被占用（index.lock），存档点稍后重试"
+		}
+		return Info{Kind: "none", Undoable: false, Note: note, RepoRoot: root, Pathspec: pathspec}
+	}
 	dirtyTracked := false
 	for _, line := range strings.Split(status, "\n") {
 		if line != "" && !strings.HasPrefix(line, "??") {
@@ -378,7 +398,11 @@ func Summary(ctx context.Context, info Info) ([]FileChange, error) {
 	for _, u := range info.Untracked {
 		before[u] = true
 	}
-	for _, u := range untracked(ctx, info.RepoRoot, info.Pathspec) {
+	untrackedNow, err := untracked(ctx, info.RepoRoot, info.Pathspec)
+	if err != nil {
+		return nil, fmt.Errorf("列不出未跟踪文件，改动汇总不完整：%w", err)
+	}
+	for _, u := range untrackedNow {
 		if before[u] || seen[u] {
 			continue
 		}
@@ -409,7 +433,11 @@ func Diff(ctx context.Context, info Info) (string, error) {
 	for _, u := range info.Untracked {
 		before[u] = true
 	}
-	for _, u := range untracked(ctx, info.RepoRoot, info.Pathspec) {
+	untrackedNow, err := untracked(ctx, info.RepoRoot, info.Pathspec)
+	if err != nil {
+		return "", fmt.Errorf("列不出未跟踪文件，diff 不完整：%w", err)
+	}
+	for _, u := range untrackedNow {
 		if before[u] {
 			continue
 		}
@@ -472,12 +500,28 @@ func Undo(ctx context.Context, info Info) (string, error) {
 	}
 
 	var moved []string
-	rollback := func() {
+	// rollback puts moved files back; failures are returned so
+	// the caller can say exactly what is still only in the backup
+	// instead of implying everything was restored.
+	rollback := func() error {
+		var errs []error
 		for _, rel := range moved {
 			dst := filepath.Join(info.RepoRoot, filepath.FromSlash(rel))
-			_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-			_ = os.Rename(filepath.Join(backupDir, "files", filepath.FromSlash(rel)), dst)
+			if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", rel, err))
+				continue
+			}
+			if err := os.Rename(filepath.Join(backupDir, "files", filepath.FromSlash(rel)), dst); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", rel, err))
+			}
 		}
+		return errors.Join(errs...)
+	}
+	failWithRollback := func(cause error) (string, error) {
+		if rerr := rollback(); rerr != nil {
+			return "", fmt.Errorf("%w；且回滚没完全成功，这些文件还在备份 %s 里：%v", cause, backupDir, rerr)
+		}
+		return "", cause
 	}
 	moveToBackup := func(rel string) error {
 		src := filepath.Join(info.RepoRoot, filepath.FromSlash(rel))
@@ -496,26 +540,29 @@ func Undo(ctx context.Context, info Info) (string, error) {
 	for _, rel := range stagedAdded {
 		if !before[rel] {
 			if err := moveToBackup(rel); err != nil {
-				rollback()
-				return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
+				return failWithRollback(fmt.Errorf("撤销前备份失败，已取消撤销：%w", err))
 			}
 		}
 		if _, err := git(ctx, info.RepoRoot, "rm", "--cached", "-q", "--ignore-unmatch", "--", rel); err != nil {
-			rollback()
-			return "", err
+			return failWithRollback(err)
 		}
 	}
-	for _, rel := range untracked(ctx, info.RepoRoot, info.Pathspec) {
+	untrackedNow, err := untracked(ctx, info.RepoRoot, info.Pathspec)
+	if err != nil {
+		return failWithRollback(fmt.Errorf("列不出未跟踪文件，已取消撤销（怕误删任务开始前的文件）：%w", err))
+	}
+	for _, rel := range untrackedNow {
 		if before[rel] {
 			continue
 		}
 		if err := moveToBackup(rel); err != nil {
-			rollback()
-			return "", fmt.Errorf("撤销前备份失败，已取消撤销：%w", err)
+			return failWithRollback(fmt.Errorf("撤销前备份失败，已取消撤销：%w", err))
 		}
 	}
 	if _, err := git(ctx, info.RepoRoot, "checkout", info.Ref, "--", info.Pathspec); err != nil {
-		rollback()
+		if rerr := rollback(); rerr != nil {
+			return "", fmt.Errorf("撤销失败（备份在 %s）：%w；且回滚没完全成功，这些文件还在备份里：%v", backupDir, err, rerr)
+		}
 		return "", fmt.Errorf("撤销失败（备份在 %s）：%w", backupDir, err)
 	}
 	writeUndoBackupReadme(backupDir, info, snapshot, head, moved)

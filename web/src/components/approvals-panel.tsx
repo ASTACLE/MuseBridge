@@ -3,6 +3,8 @@ import { ChevronDownIcon, ShieldAlertIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getJson, postJson } from "@/lib/api";
+import { useLoad } from "@/lib/use-load";
+import { LoadError, StaleBanner } from "@/components/async-state";
 import { toast } from "@/lib/toast";
 
 /* Approvals panel, Muse approval-card form + position
@@ -92,25 +94,34 @@ export function ApprovalsPanel({
   taskId?: string;
   onCountChange?: (n: number) => void;
 } = {}) {
-  const [pending, setPending] = useState<Approval[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [moreOpen, setMoreOpen] = useState<Record<string, boolean>>({});
   const [rejectArmed, setRejectArmed] = useState<Record<string, boolean>>({});
-  const load = () =>
-    getJson<{ pending: Approval[] }>("/local/v1/approvals")
-      .then((d) => setPending(d.pending ?? []))
-      .catch(() => {});
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 5000);
-    return () => clearInterval(t);
-  }, []);
+  /* Four-state load, same as every page: the old hand-rolled poll
+   * swallowed failures into the initial [], so a gateway that
+   * stayed down looked exactly like "nothing to approve" and the
+   * card simply never appeared. error = never read it, show
+   * failure + retry; stale = refresh failed over older data, keep
+   * showing it marked possibly out of date. */
+  const { data, status, error, reload } = useLoad(
+    () => getJson<{ pending: Approval[] }>("/local/v1/approvals")
+      .then((d) => d.pending ?? []),
+    { pollMs: 5000 },
+  );
+  const pending = data ?? [];
   const mine = taskId
     ? pending.filter((a) => !a.request.task_id || a.request.task_id === taskId)
     : pending;
+  /* The parent uses this count to reserve room above the capsule.
+   * When the list could not be read the honest count is "unknown",
+   * not zero: report one occupied slot so the error banner gets
+   * its room instead of overlapping the stream. */
+  const slotCount = mine.length > 0
+    ? mine.length
+    : status === "error" || status === "stale" ? 1 : 0;
   useEffect(() => {
-    onCountChange?.(mine.length);
-  }, [mine.length, onCountChange]);
+    onCountChange?.(slotCount);
+  }, [slotCount, onCountChange]);
 
   const decide = async (a: Approval, approve: boolean, grantScope = "") => {
     try {
@@ -120,19 +131,60 @@ export function ApprovalsPanel({
         grant_ttl_min: 120,
       });
       toast.success(approve ? "已批准，Muse 原样重试就会执行" : "已拒绝，理由已回传给 Muse");
-      void load();
+      reload();
     } catch {
       toast.error("处理失败，可能已过期，刷新看看");
-      void load();
+      reload();
     }
   };
 
-  if (mine.length === 0) return null;
+  /* Never read the list: say so, with a retry. Rendering nothing
+   * here is what made a dead gateway indistinguishable from
+   * "no approvals waiting". */
+  if (status === "error") {
+    return (
+      <LoadError
+        title="待批准列表"
+        error={error}
+        onRetry={() => reload()}
+        className="pointer-events-auto w-full shrink-0"
+      />
+    );
+  }
+  if (mine.length === 0) {
+    /* Last successful read said empty, but refreshing has since
+     * failed: new approvals may exist, so do not dress the old
+     * empty result up as current. */
+    if (status === "stale") {
+      return (
+        <div
+          role="alert"
+          className="pointer-events-auto flex w-full shrink-0 flex-wrap items-center gap-3 rounded-xl border border-warn/50 bg-warn-bg px-4 py-3 text-sm text-warn-foreground"
+        >
+          <span className="min-w-48 flex-1">
+            待批准列表刷新失败{error ? `：${error}` : ""}。上次读到时没有待批准，但现在可能已经有了，别当成没有。
+          </span>
+          <Button size="sm" variant="outline" onClick={() => reload()}>
+            重试
+          </Button>
+        </div>
+      );
+    }
+    return null;
+  }
   // Muse form: one approval card at a time above the composer;
   // further requests queue behind it instead of stacking up and
   // covering the stream.
   const a = mine[0];
   return (
+    <div className="pointer-events-none flex w-full shrink-0 flex-col gap-2">
+      {status === "stale" && (
+        <StaleBanner
+          error={error}
+          onRetry={() => reload()}
+          className="pointer-events-auto w-full shrink-0"
+        />
+      )}
     <div
       data-mb-approval-card=""
       role="alertdialog"
@@ -233,6 +285,7 @@ export function ApprovalsPanel({
           </div>
         )}
       </div>
+    </div>
     </div>
   );
 }

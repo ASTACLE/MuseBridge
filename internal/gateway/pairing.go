@@ -534,14 +534,35 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 		writeError(w, err)
 		return
 	}
+	// Persist the profile the user approved. Every setter writes
+	// the token file; a failure used to be swallowed and the
+	// response echoed the *requested* network switch, so the
+	// account silently ended up with networking off (or no
+	// avatar/device) while both sides believed it was on.
+	// Report what actually persisted, and surface failures.
+	var setAvatar, setDevice, setNetwork func() error
+	var avatarWarning string
 	if saved := s.saveAvatar(tok.ID, pr.Avatar); saved != "" {
-		_ = s.tokens.SetAvatar(tok.ID, saved)
+		setAvatar = func() error { return s.tokens.SetAvatar(tok.ID, saved) }
+	} else if pr.Avatar != "" {
+		avatarWarning = "头像没存上（保存头像文件失败）"
 	}
 	if pr.Device != "" {
-		_ = s.tokens.SetDevice(tok.ID, pr.Device)
+		setDevice = func() error { return s.tokens.SetDevice(tok.ID, pr.Device) }
 	}
 	if pr.NetworkEnabled {
-		_ = s.tokens.SetNetworkEnabled(tok.ID, true)
+		setNetwork = func() error { return s.tokens.SetNetworkEnabled(tok.ID, true) }
+	}
+	networkEnabled, persistFailures := persistPairingProfile(setAvatar, setDevice, setNetwork, pr.NetworkEnabled)
+	if avatarWarning != "" {
+		persistFailures = append([]string{avatarWarning}, persistFailures...)
+	}
+	if len(persistFailures) > 0 {
+		// NOTE: audit.Log returns no error (internal/audit), so a
+		// failed audit write is still silent here; the response
+		// warnings below are the visible channel until the audit
+		// package surfaces write errors to this wrapper.
+		s.auditLog(tok.ID, "pairing_profile", strings.Join(persistFailures, "; "), "failed")
 	}
 	pr.State = "done"
 	pr.Code = ""
@@ -551,11 +572,16 @@ func (s *Server) pairingExchangeHandler(w http.ResponseWriter, r *http.Request) 
 	// Official flow: the knock returns no credential and no code.
 	// The user copies the access key from the account row and
 	// pastes it into Muse's official connector connect card.
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok": true, "approved": true, "gateway": s.gatewayURL(),
-		"network_enabled": pr.NetworkEnabled,
+		"network_enabled": networkEnabled,
 		"next":            "approved; ask the user to copy the access key from the MuseBridge account row, then pop the official custom-connector connect card (Osaka gateway route) or install the custom.musebridge connector pointing at the Link gateway (direct EasyTier route) for them to paste it",
-	})
+	}
+	if len(persistFailures) > 0 {
+		resp["warnings"] = persistFailures
+		resp["next"] = "approved, but some account settings failed to save (see warnings); tell the user to check the account row in MuseBridge and re-enable networking there if needed. " + resp["next"].(string)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // onboardSentence is what the user pastes to a new Muse: the
@@ -570,4 +596,31 @@ func onboardSentence(repoURL, gateway, osakaEntry, code string) string {
 		readFirst = fmt.Sprintf("读 %s ONBOARDING.md，按它一条命令部署 MuseMesh 节点工具", strings.TrimSuffix(strings.TrimSpace(repoURL), "/"))
 	}
 	return fmt.Sprintf("接入 MuseMesh：%s。邀请码 %s（30 分钟内有效）。部署后它会自动敲门，我会在 MuseBridge 点批准，组网配置会自动下发，不要在聊天里问我要任何密钥或密码。连上后向 MuseBridge 报计划验证；只有要我点允许时才停下来找我。", readFirst, code)
+}
+
+// persistPairingProfile runs the non-nil profile setters and
+// reports the network switch as it actually persisted (requested
+// AND saved), plus a human-readable failure per setter that
+// errored. A nil setter means "nothing to save", not a failure.
+func persistPairingProfile(setAvatar, setDevice, setNetwork func() error, wantNetwork bool) (networkEnabled bool, failures []string) {
+	if setAvatar != nil {
+		if err := setAvatar(); err != nil {
+			failures = append(failures, "头像没存上："+err.Error())
+		}
+	}
+	if setDevice != nil {
+		if err := setDevice(); err != nil {
+			failures = append(failures, "设备名没存上："+err.Error())
+		}
+	}
+	if wantNetwork {
+		if setNetwork == nil {
+			failures = append(failures, "组网开关没存上：没有可用的保存路径")
+		} else if err := setNetwork(); err != nil {
+			failures = append(failures, "组网开关没存上（账号已建、组网仍是关的，可在账号页重新打开）："+err.Error())
+		} else {
+			networkEnabled = true
+		}
+	}
+	return networkEnabled, failures
 }

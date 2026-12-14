@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ASTACLE/MuseBridge/internal/activity"
@@ -78,12 +79,74 @@ func NewServer(cfg config.Config, mcpClient *mcp.Client, roots *files.Roots, gua
 	mux := http.NewServeMux()
 	s.registerRoutes(mux)
 	s.http = &http.Server{
-		Addr:         cfg.Addr,
-		Handler:      s.securityGuard(mux),
-		ReadTimeout:  30 * time.Second,
-		WriteTimeout: 120 * time.Second,
+		Addr:    cfg.Addr,
+		Handler: s.deadlineGuard(s.securityGuard(mux)),
+		// No global ReadTimeout/WriteTimeout: one pair of values
+		// cannot fit both ordinary requests and a 256 MiB mesh
+		// transfer or an indefinite SSE stream — the old
+		// Read 30s / Write 120s killed slow uploads/downloads
+		// mid-body and dropped the events stream every 2
+		// minutes. Headers and idle keep-alives are bounded
+		// here; per-request read/write deadlines are set by
+		// deadlineGuard and extended per route (transfer after
+		// auth in middleware.go, SSE in events.go).
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
 	}
 	return s
+}
+
+// Request deadline budget. Ordinary requests keep the historical
+// 30s read / 120s write bounds (pairing exchange blocks up to
+// 110s waiting for approval, exec long-poll caps at 20s, both
+// inside the write bound). Mesh file transfer gets long enough
+// for 256 MiB over a slow relay (~150 KiB/s). Vars, not consts,
+// so tests can shrink them and prove the separation.
+const (
+	readHeaderTimeout = 10 * time.Second
+	idleTimeout       = 120 * time.Second
+)
+
+var (
+	ordinaryReadTimeout  = 30 * time.Second
+	ordinaryWriteTimeout = 120 * time.Second
+	transferTimeout      = 30 * time.Minute
+)
+
+// deadlineGuard applies the ordinary per-request read/write
+// deadlines. It runs after headers are read (ReadHeaderTimeout
+// bounds that phase), so the read deadline covers the body and
+// the write deadline covers handler + response, matching the old
+// global ReadTimeout/WriteTimeout semantics for ordinary routes.
+func (s *Server) deadlineGuard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rc := http.NewResponseController(w)
+		now := time.Now()
+		_ = rc.SetReadDeadline(now.Add(ordinaryReadTimeout))
+		_ = rc.SetWriteDeadline(now.Add(ordinaryWriteTimeout))
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isTransferRequest reports whether r is a mesh file transfer
+// (256 MiB upload or download) needing extended deadlines.
+func isTransferRequest(r *http.Request) bool {
+	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/mesh/send-file" {
+		return true
+	}
+	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/api/v1/mesh/files/")
+}
+
+// extendTransferDeadlines lifts both deadlines for an
+// authenticated transfer. Called from requireAuth after the
+// token check, never before: an unauthenticated client trickling
+// a body at the upload route still hits the ordinary read
+// deadline.
+func extendTransferDeadlines(w http.ResponseWriter) {
+	rc := http.NewResponseController(w)
+	deadline := time.Now().Add(transferTimeout)
+	_ = rc.SetReadDeadline(deadline)
+	_ = rc.SetWriteDeadline(deadline)
 }
 
 // Start listens on the loopback address and serves until Shutdown or a

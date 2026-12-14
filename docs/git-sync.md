@@ -21,10 +21,15 @@
 
 ## 日常流程
 
-- Muse：改代码 → 本地提交 → `scripts/git-sync/vm-push.sh`（推 pc remote，
-  带超时与失败提示）。只推这一条腿。
+- Muse：改代码 → 本地提交 → `scripts/git-sync/vm-push.sh`（推 pc remote
+  的分支 **和全部 tag**，带超时；推完 `ls-remote` 回读比对分支+每个
+  tag，不一致非零退出、不许报已同步。`--dry-run` 只演练不真推）。
+  只推这一条腿。2026-12-14 根因：旧脚本只推分支不推 tag、且不回读，
+  裸仓库一度停在 v0.6.1、本地领先 14 个提交、tag 到 v0.6.3 没人发现。
 - 电脑：post-receive 钩子只写待推标记并启动 worker 计划任务（交互会话，
-  `conhost --headless` 无头运行，不弹终端窗口）：脱敏扫描 → 推 GitHub。
+  `conhost --headless` 无头运行，不弹终端窗口）：脱敏扫描 → 推 GitHub
+  main+tag → `ls-remote` 回读比对一致才清待推标记、写已镜像状态；
+  回读不一致按推送失败排队重试，不报成功。
   有新版本才跑（钩子触发 + 登录时补查一次），没有周期轮询；推送失败
   才由 worker 自己安排 5 分钟后重试，直到成功；脱敏拦截不重试，
   修好再推新版本时重新触发。
@@ -44,3 +49,19 @@
 失败排队重试（无周期轮询）、电脑工作副本 `MuseBridge-repo`。
 云电脑已真推 main + v0.3.0 tag 到电脑裸仓库。
 只差电脑首次登录 GitHub 一次（凭据管理器弹窗点登录），之后镜像全自动。
+
+## 本地提交门（lefthook）
+
+每个 clone 装一次，一条命令（版本锁死，不用 `@latest`，各机器同一道门）：
+
+- 云端/Linux：`bash scripts/install-lefthook.sh`
+- Windows：`powershell -ExecutionPolicy Bypass -File scripts\install-lefthook.ps1`
+
+需要 Go（lefthook v2.3.2 要求 go≥1.27.4，旧 Go 会自动切工具链下载）。
+脚本装好后回读确认 `.git/hooks/pre-commit` 真存在，装不上会明确报错、
+不假报成功。注意 Muse 云端 VM 的系统 git 配置把 `core.hooksPath`
+强制设为 `/dev/null`（沙箱禁用仓库钩子，本地改配置也被剥掉），云端
+clone 里 lefthook 装不上是预期行为、脚本会说清原因，云端靠 CI 把关；
+电脑上的 clone 正常安装。没装 lefthook 的 clone 只是没有本地
+pre-commit 快检查，CI 照常把关，其余功能不降级。
+单次紧急绕过：`LEFTHOOK=0 git commit`。

@@ -77,9 +77,11 @@ export default function Tasks() {
    * widths, so widening/narrowing the window re-folds live. */
   const [moreOpen, setMoreOpen] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState<{ id: string; request?: { task_id?: string } }[]>([]);
+  const [approvalsError, setApprovalsError] = useState("");
   useEffect(() => {
     const load = () => getJson<{ pending: { id: string; request?: { task_id?: string } }[] }>("/local/v1/approvals")
-      .then((d) => setPendingApprovals(d.pending ?? [])).catch(() => {});
+      .then((d) => { setPendingApprovals(d.pending ?? []); setApprovalsError(""); })
+      .catch((e: unknown) => setApprovalsError(e instanceof Error ? e.message : "没读到"));
     void load();
     const t = setInterval(() => void load(), 5000);
     return () => clearInterval(t);
@@ -182,6 +184,11 @@ export default function Tasks() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
       {activityError && <StaleBanner error={activityError} onRetry={refresh} />}
+      {approvalsError && pendingApprovals.length === 0 && (
+      <div className="flex shrink-0 flex-wrap items-center gap-2" role="alert">
+        <span className="rounded-full bg-muted px-3 py-2 text-xs text-muted-foreground">待批准没读到，别当成没有：{approvalsError}</span>
+      </div>
+      )}
       {pendingApprovals.length > 0 && (
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <Button variant="ghost" size="sm"

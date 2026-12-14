@@ -1,23 +1,38 @@
 // Package audit is the append-only audit log. Every token check,
 // file write, command submission, progress report, blocked tool
 // call, cancellation and token disable writes one JSON line: time,
-// token id, operation, detail, result. The file is only ever
-// appended to, never rewritten or deleted, and each line carries a
-// hash chain (the previous line's hash is folded into the next
-// line's hash), so rewriting or deleting a line is detectable by
-// Verify. The local UI reads it through Logger.Tail.
+// token id, operation, detail, result. Each line carries a hash
+// chain (the previous line's hash is folded into the next line's
+// hash), so rewriting or deleting a line inside the retained
+// window is detectable by Verify. The local UI reads it through
+// Logger.Tail.
+//
+// Retention is bounded: when audit.log reaches maxLogBytes it is
+// rotated to audit.log.1, older copies shift up, and anything past
+// keepLogFiles rotated copies is deleted. The first line of a
+// fresh file after rotation is an OpRotate marker whose Prev is
+// the last hash of the rotated file, so the chain continues across
+// files and Verify can replay the retained set oldest-to-newest.
+// Without this bound an unauthenticated request flood (one audit
+// line per failed auth, before the fix) grew the file until the
+// disk filled, and Tail/New/Verify read the whole file into
+// memory. Reads are now streaming or backwards-chunked.
 package audit
 
 import (
+	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Op names written to the audit log. Keep them stable.
@@ -48,6 +63,32 @@ const (
 	OpPolicyDeny    = "policy_deny"
 	OpApproval      = "approval"
 	OpSecurity      = "security_event"
+	// OpRotate marks the first line of a fresh file after size
+	// rotation; its Prev anchors to the rotated file's last hash.
+	OpRotate = "audit_rotate"
+)
+
+// Retention bounds. Total audit disk use is at most
+// (keepLogFiles+1) files of roughly maxLogBytes each (a file may
+// overshoot by one entry, and entries are size-capped below). A
+// legacy pre-rotation file larger than maxLogBytes is rotated
+// as-is on startup and ages out through the same count bound.
+const (
+	maxLogBytes  = 8 << 20 // 8 MiB per file
+	keepLogFiles = 4       // audit.log.1 .. audit.log.4
+
+	// maxFieldBytes caps Detail/Params per entry so one caller
+	// (e.g. an auth failure carrying a multi-kilobyte URL path)
+	// cannot make individual lines unbounded.
+	maxFieldBytes = 4096
+
+	// tailChunkBytes is the backwards-read chunk size for Tail
+	// and chain-head replay: reads stop once enough lines are
+	// collected instead of loading the whole file.
+	tailChunkBytes = 64 << 10
+
+	// maxTailEntries bounds Tail's result allocation.
+	maxTailEntries = 1_000_000
 )
 
 // Entry is one audit line. The structured fields (item 5) are
@@ -89,20 +130,35 @@ func RedactParams(s string) string {
 	return secretPattern.ReplaceAllString(s, "$1=<redacted>")
 }
 
-// Logger appends entries to one file. The file is opened with
-// O_APPEND, so a write can only add at the end; nothing in this
-// package ever truncates or rewrites it.
+// Logger appends entries to audit.log under a directory, rotating
+// by size. All methods are safe for concurrent use.
 type Logger struct {
-	mu   sync.Mutex
-	path string
-	f    *os.File
-	prev string
+	mu        sync.Mutex
+	path      string
+	f         *os.File
+	prev      string
+	size      int64
+	maxBytes  int64
+	keep      int
+	rotateErr time.Time // last failed rotation; retries are throttled
 }
 
 // New opens (creating) the audit file under dir and replays the
 // existing chain head so a restart continues the chain instead of
-// resetting it. A missing or empty file starts a fresh chain.
+// resetting it. A missing or empty file starts a fresh chain. An
+// existing file already at the size bound (e.g. a legacy
+// pre-rotation log) is rotated immediately.
 func New(dir string) (*Logger, error) {
+	return newWithLimits(dir, maxLogBytes, keepLogFiles)
+}
+
+func newWithLimits(dir string, maxBytes int64, keep int) (*Logger, error) {
+	if maxBytes <= 0 {
+		maxBytes = maxLogBytes
+	}
+	if keep < 0 {
+		keep = 0
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("create audit dir: %w", err)
 	}
@@ -111,18 +167,89 @@ func New(dir string) (*Logger, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open audit file: %w", err)
 	}
-	l := &Logger{path: path, f: f}
-	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
-		// Replay only the last line's hash: the chain head.
-		lines := splitLines(data)
-		if len(lines) > 0 {
-			var last Entry
-			if json.Unmarshal(lines[len(lines)-1], &last) == nil && last.Hash != "" {
-				l.prev = last.Hash
-			}
-		}
+	l := &Logger{path: path, f: f, maxBytes: maxBytes, keep: keep}
+	if info, err := f.Stat(); err == nil {
+		l.size = info.Size()
+	}
+	// Chain head from the tail of the current file only. If the
+	// current file is empty (crash between rename and recreate,
+	// or just rotated), the head is the rotated file's last hash.
+	l.prev = lastHash(path)
+	if l.prev == "" {
+		l.prev = lastHash(path + ".1")
+	}
+	if l.size >= l.maxBytes {
+		l.rotateLocked()
 	}
 	return l, nil
+}
+
+// lastHash returns the Hash of the last parseable entry in path,
+// reading only the file's tail. "" when there is none.
+func lastHash(path string) string {
+	lines, err := readLastLines(path, 8)
+	if err != nil {
+		return ""
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		var e Entry
+		if json.Unmarshal(lines[i], &e) == nil && e.Hash != "" {
+			return e.Hash
+		}
+	}
+	return ""
+}
+
+// readLastLines returns up to need complete lines from the end of
+// path, oldest first, reading backwards in tailChunkBytes chunks
+// and stopping as soon as enough lines are collected. A final
+// line without a trailing newline (crash mid-write) is included
+// as-is; callers skip it if it does not parse.
+func readLastLines(path string, need int) ([][]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	size := info.Size()
+	if size == 0 || need <= 0 {
+		return nil, nil
+	}
+	var chunks [][]byte
+	newlines := 0
+	pos := size
+	// need+1 newlines guarantee `need` complete lines plus the
+	// partial fragment before them (dropped below), unless the
+	// start of file is reached first.
+	for pos > 0 && newlines <= need {
+		n := int64(tailChunkBytes)
+		if n > pos {
+			n = pos
+		}
+		pos -= n
+		b := make([]byte, n)
+		if _, err := f.ReadAt(b, pos); err != nil {
+			return nil, err
+		}
+		newlines += bytes.Count(b, []byte{'\n'})
+		chunks = append(chunks, b)
+	}
+	buf := make([]byte, 0, size-pos)
+	for i := len(chunks) - 1; i >= 0; i-- {
+		buf = append(buf, chunks[i]...)
+	}
+	lines := splitLines(buf)
+	if pos > 0 && len(lines) > 0 {
+		lines = lines[1:] // partial line at the chunk boundary
+	}
+	if len(lines) > need {
+		lines = lines[len(lines)-need:]
+	}
+	return lines, nil
 }
 
 func splitLines(data []byte) [][]byte {
@@ -140,37 +267,56 @@ func splitLines(data []byte) [][]byte {
 	return out
 }
 
-// Tail returns the last n entries, oldest first. It only reads the
-// file; the hash chain is untouched. A missing file means no entries.
-// The local console's log page uses it (read-only: the log file is
-// never rewritten through this path).
+// rotatedPath returns the i-th rotated sibling (i>=1).
+func (l *Logger) rotatedPath(i int) string {
+	return fmt.Sprintf("%s.%d", l.path, i)
+}
+
+// Tail returns the last n entries, oldest first, spanning rotated
+// files when the current file holds fewer than n. It reads
+// backwards in chunks and stops once n lines are collected; it
+// never loads a whole file. A missing file means no entries.
 func (l *Logger) Tail(n int) ([]Entry, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	data, err := os.ReadFile(l.path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []Entry{}, nil
-		}
-		return nil, fmt.Errorf("read audit file: %w", err)
-	}
 	if n <= 0 {
 		n = 200
 	}
-	lines := splitLines(data)
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+	if n > maxTailEntries {
+		n = maxTailEntries
 	}
-	out := make([]Entry, 0, len(lines))
-	for _, line := range lines {
-		if len(line) == 0 {
+	var segments [][][]byte // newest file first
+	need := n
+	for i := 0; i <= l.keep && need > 0; i++ {
+		path := l.path
+		if i > 0 {
+			path = l.rotatedPath(i)
+		}
+		lines, err := readLastLines(path, need)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, fmt.Errorf("read audit file: %w", err)
+		}
+		if len(lines) == 0 {
 			continue
 		}
-		var e Entry
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
+		segments = append(segments, lines)
+		need -= len(lines)
+	}
+	out := make([]Entry, 0, n-need)
+	for i := len(segments) - 1; i >= 0; i-- {
+		for _, line := range segments[i] {
+			if len(line) == 0 {
+				continue
+			}
+			var e Entry
+			if err := json.Unmarshal(line, &e); err != nil {
+				continue
+			}
+			out = append(out, e)
 		}
-		out = append(out, e)
 	}
 	return out, nil
 }
@@ -185,7 +331,12 @@ func (l *Logger) Path() string { return l.path }
 func (l *Logger) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.f.Close()
+	if l.f == nil {
+		return nil
+	}
+	err := l.f.Close()
+	l.f = nil
+	return err
 }
 
 // Log appends one entry. Detail must never contain a token or PIN
@@ -193,14 +344,56 @@ func (l *Logger) Close() error {
 func (l *Logger) Log(tokenID, op, detail, result string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := Entry{
-		Time:    time.Now().UTC().Format(time.RFC3339),
-		TokenID: tokenID,
-		Op:      op,
-		Detail:  detail,
-		Result:  result,
-		Prev:    l.prev,
+	l.appendLocked(Entry{TokenID: tokenID, Op: op, Detail: detail, Result: result})
+}
+
+// LogEvent appends one structured entry (params redacted here so
+// no caller can accidentally log a credential).
+func (l *Logger) LogEvent(ev Event) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.appendLocked(Entry{
+		TokenID: ev.TokenID, Op: ev.Op, Detail: ev.Detail, Result: ev.Result,
+		TaskID: ev.TaskID, NodeID: ev.NodeID, Tool: ev.Tool,
+		Params: RedactParams(ev.Params), Policy: ev.Policy,
+		DurationMs: ev.DurationMs, Security: ev.Security,
+	})
+}
+
+// appendLocked stamps, chains and writes one entry, rotating
+// first when the current file is at the size bound. Write errors
+// are swallowed by design (audit must not break the operation it
+// records); the chain head only advances on a successful write.
+func (l *Logger) appendLocked(e Entry) {
+	if l.f == nil {
+		// Rotation failure may have left no handle; retry reopen
+		// (throttled) instead of silently dying until restart.
+		if time.Since(l.rotateErr) < time.Minute && !l.rotateErr.IsZero() {
+			return
+		}
+		f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			l.rotateErr = time.Now()
+			return
+		}
+		l.f = f
+		if info, err := f.Stat(); err == nil {
+			l.size = info.Size()
+		}
 	}
+	if l.size >= l.maxBytes {
+		l.rotateLocked()
+		if l.f == nil {
+			return
+		}
+	}
+	e.Time = time.Now().UTC().Format(time.RFC3339)
+	e.Detail = capField(e.Detail)
+	e.Tool = capField(e.Tool)
+	e.TaskID = capField(e.TaskID)
+	e.NodeID = capField(e.NodeID)
+	e.Params = capField(e.Params)
+	e.Prev = l.prev
 	e.Hash = hashEntry(e)
 	data, err := json.Marshal(e)
 	if err != nil {
@@ -210,7 +403,94 @@ func (l *Logger) Log(tokenID, op, detail, result string) {
 	if _, err := l.f.Write(data); err != nil {
 		return
 	}
+	l.size += int64(len(data))
 	l.prev = e.Hash
+}
+
+// capField bounds one free-text field and guarantees valid UTF-8
+// (invalid bytes would be replaced by encoding/json, which would
+// break the hash chain on Verify).
+func capField(s string) string {
+	if len(s) > maxFieldBytes {
+		s = s[:maxFieldBytes]
+		for len(s) > 0 && !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+		s += "…(truncated)"
+		return s
+	}
+	if !utf8.ValidString(s) {
+		s = string([]rune(s)) // invalid bytes become U+FFFD
+	}
+	return s
+}
+
+// rotateLocked shifts audit.log -> audit.log.1 -> ... deleting
+// past the keep bound, opens a fresh audit.log and writes the
+// OpRotate anchor marker chaining to the rotated file's head.
+// Best effort: on failure it reopens the original file for append
+// and throttles retries, so a transient rename failure (e.g. a
+// scanner holding the file on Windows) neither loses the log nor
+// retries on every entry.
+func (l *Logger) rotateLocked() {
+	if time.Since(l.rotateErr) < time.Minute && !l.rotateErr.IsZero() {
+		return
+	}
+	_ = l.f.Close()
+	l.f = nil
+	fail := func() {
+		l.rotateErr = time.Now()
+		if f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600); err == nil {
+			l.f = f
+			if info, err := f.Stat(); err == nil {
+				l.size = info.Size()
+			}
+		}
+	}
+	for i := l.keep - 1; i >= 1; i-- {
+		src, dst := l.rotatedPath(i), l.rotatedPath(i+1)
+		if _, err := os.Stat(src); err == nil {
+			if err := os.Rename(src, dst); err != nil {
+				fail()
+				return
+			}
+		}
+	}
+	if l.keep >= 1 {
+		if err := os.Rename(l.path, l.rotatedPath(1)); err != nil {
+			fail()
+			return
+		}
+	} else {
+		if err := os.Remove(l.path); err != nil && !os.IsNotExist(err) {
+			fail()
+			return
+		}
+	}
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		fail()
+		return
+	}
+	l.f = f
+	l.size = 0
+	l.rotateErr = time.Time{}
+	marker := Entry{
+		Time:    time.Now().UTC().Format(time.RFC3339),
+		TokenID: "system",
+		Op:      OpRotate,
+		Detail:  fmt.Sprintf("audit log rotated at %d bytes; keeping %d rotated file(s)", l.maxBytes, l.keep),
+		Result:  "ok",
+		Prev:    l.prev,
+	}
+	marker.Hash = hashEntry(marker)
+	if data, err := json.Marshal(marker); err == nil {
+		data = append(data, '\n')
+		if _, err := l.f.Write(data); err == nil {
+			l.size += int64(len(data))
+			l.prev = marker.Hash
+		}
+	}
 }
 
 func hashEntry(e Entry) string {
@@ -224,55 +504,98 @@ func hashEntry(e Entry) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// LogEvent appends one structured entry (params redacted here so
-// no caller can accidentally log a credential).
-func (l *Logger) LogEvent(ev Event) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	e := Entry{
-		Time: time.Now().UTC().Format(time.RFC3339), TokenID: ev.TokenID,
-		Op: ev.Op, Detail: ev.Detail, Result: ev.Result, TaskID: ev.TaskID,
-		NodeID: ev.NodeID, Tool: ev.Tool, Params: RedactParams(ev.Params),
-		Policy: ev.Policy, DurationMs: ev.DurationMs, Security: ev.Security,
-		Prev: l.prev,
-	}
-	e.Hash = hashEntry(e)
-	data, err := json.Marshal(e)
-	if err != nil {
-		return
-	}
-	data = append(data, '\n')
-	if _, err := l.f.Write(data); err != nil {
-		return
-	}
-	l.prev = e.Hash
-}
-
-// Verify replays the file and checks the hash chain: every line's
-// stored hash must match its contents and every line's Prev must
-// equal the previous line's hash. A rewritten or deleted line breaks
-// the chain and Verify reports it.
+// Verify replays the retained audit files oldest-to-newest
+// (rotated siblings of path when path is audit.log) and checks
+// the hash chain: every line's stored hash must match its
+// contents and every line's Prev must equal the previous line's
+// hash, across file boundaries. The very first retained line may
+// anchor to a rotated-away predecessor only when it is an
+// OpRotate marker; a genesis file must start with Prev="". A
+// rewritten or deleted line inside the retained window breaks
+// the chain and Verify reports it. Streaming: memory use is one
+// line, not the whole log.
 func Verify(path string) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return fmt.Errorf("read audit file: %w", err)
+	paths := verifyPaths(path)
+	if len(paths) == 0 {
+		// Surface the real open error (missing file etc.).
+		f, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("read audit file: %w", err)
+		}
+		f.Close()
+		return nil
 	}
 	prev := ""
-	for i, line := range splitLines(data) {
-		if len(line) == 0 {
-			continue
+	first := true
+	lineNo := 0
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			return fmt.Errorf("read audit file: %w", err)
 		}
-		var e Entry
-		if err := json.Unmarshal(line, &e); err != nil {
-			return fmt.Errorf("line %d: bad JSON: %w", i+1, err)
+		r := bufio.NewReader(f)
+		for {
+			raw, rerr := r.ReadBytes('\n')
+			line := bytes.TrimSpace(raw)
+			if len(line) > 0 {
+				lineNo++
+				var e Entry
+				if err := json.Unmarshal(line, &e); err != nil {
+					f.Close()
+					return fmt.Errorf("%s line %d: bad JSON: %w", filepath.Base(p), lineNo, err)
+				}
+				if first {
+					if e.Prev != "" && e.Op != OpRotate {
+						f.Close()
+						return fmt.Errorf("%s line %d: prev hash mismatch (line rewritten or deleted)", filepath.Base(p), lineNo)
+					}
+				} else if e.Prev != prev {
+					f.Close()
+					return fmt.Errorf("%s line %d: prev hash mismatch (line rewritten or deleted)", filepath.Base(p), lineNo)
+				}
+				if e.Hash != hashEntry(e) {
+					f.Close()
+					return fmt.Errorf("%s line %d: hash mismatch (line rewritten)", filepath.Base(p), lineNo)
+				}
+				prev = e.Hash
+				first = false
+			}
+			if rerr == io.EOF {
+				break
+			}
+			if rerr != nil {
+				f.Close()
+				return fmt.Errorf("read audit file: %w", rerr)
+			}
 		}
-		if e.Prev != prev {
-			return fmt.Errorf("line %d: prev hash mismatch (line rewritten or deleted)", i+1)
-		}
-		if e.Hash != hashEntry(e) {
-			return fmt.Errorf("line %d: hash mismatch (line rewritten)", i+1)
-		}
-		prev = e.Hash
+		f.Close()
 	}
 	return nil
+}
+
+// verifyPaths lists the retained files for path oldest first:
+// audit.log.N .. audit.log.1, audit.log (existing ones only).
+// A non-audit.log path verifies alone.
+func verifyPaths(path string) []string {
+	if filepath.Base(path) != "audit.log" {
+		if _, err := os.Stat(path); err != nil {
+			return nil
+		}
+		return []string{path}
+	}
+	var rotated []string
+	for i := 1; i <= 64; i++ {
+		p := fmt.Sprintf("%s.%d", path, i)
+		if _, err := os.Stat(p); err == nil {
+			rotated = append(rotated, p)
+		}
+	}
+	paths := make([]string, 0, len(rotated)+1)
+	for i := len(rotated) - 1; i >= 0; i-- {
+		paths = append(paths, rotated[i])
+	}
+	if _, err := os.Stat(path); err == nil {
+		paths = append(paths, path)
+	}
+	return paths
 }

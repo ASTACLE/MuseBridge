@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -26,25 +27,87 @@ import (
 // loopback; they take no Bearer token (token management never goes
 // through a Muse-facing route).
 
-// unauthLimiter caps unauthenticated /api/v1/ attempts: 1000 per
-// 60 seconds (design doc section 2), then 429. It counts only
-// requests that failed authentication, so a valid token never trips it.
+// unauthLimiter caps unauthenticated /api/v1/ attempts and, just
+// as importantly, their audit lines. Root cause of the audit
+// disk-fill P0: every failed auth wrote one audit line BEFORE the
+// limiter was consulted, and requireScope had no limiter at all,
+// so a request flood grew audit.log without bound (the 429 only
+// capped the response code, never the writes). Now one decision
+// drives both: past unauthAuditPerMinute failures in a window,
+// individual lines are suppressed and counted, and the count is
+// emitted as one aggregate line per unauthAggregateEvery
+// suppressed failures (plus the remainder when the window rolls).
+// Audit volume from unauthenticated traffic is therefore bounded
+// no matter the request rate, while the first failures and the
+// total volume stay visible. Responses keep the old contract:
+// 1000 failures per 60 seconds, then 429. Only failed auth
+// counts, so a valid token never trips it.
+const (
+	unauthLimitPerMinute = 1000
+	unauthAuditPerMinute = 10
+	unauthAggregateEvery = 1000
+)
+
 type unauthLimiter struct {
 	mu          sync.Mutex
 	windowStart time.Time
 	count       int
+	audited     int
+	suppressed  int
 }
 
-func (l *unauthLimiter) exceeded() bool {
+// unauthDecision is recordFailure's verdict for one failed auth.
+type unauthDecision struct {
+	exceeded   bool // answer 429 instead of 401/403
+	audit      bool // write this failure's own audit line
+	suppressed int  // >0: write one aggregate line for this many suppressed failures
+}
+
+func (l *unauthLimiter) recordFailure(now time.Time) unauthDecision {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := time.Now()
-	if now.Sub(l.windowStart) >= time.Minute {
+	var d unauthDecision
+	if l.windowStart.IsZero() || now.Sub(l.windowStart) >= time.Minute {
+		d.suppressed = l.suppressed // flush last window's remainder
 		l.windowStart = now
 		l.count = 0
+		l.audited = 0
+		l.suppressed = 0
 	}
 	l.count++
-	return l.count > 1000
+	d.exceeded = l.count > unauthLimitPerMinute
+	if l.audited < unauthAuditPerMinute {
+		l.audited++
+		d.audit = true
+	} else {
+		l.suppressed++
+		if l.suppressed >= unauthAggregateEvery {
+			d.suppressed += l.suppressed
+			l.suppressed = 0
+		}
+	}
+	return d
+}
+
+// rejectUnauth answers a failed authentication through the
+// limiter: audit (individual or aggregate) is decided before any
+// line is written, and every auth-guarded wrapper — requireAuth,
+// requireOp and requireScope — goes through here so no route can
+// bypass the bound.
+func (s *Server) rejectUnauth(w http.ResponseWriter, r *http.Request, status int) {
+	d := s.unauth.recordFailure(time.Now())
+	if d.suppressed > 0 {
+		s.auditLog("", audit.OpTokenAuthFail,
+			fmt.Sprintf("aggregated %d suppressed unauthenticated failures", d.suppressed), "unauthorized")
+	}
+	if d.audit {
+		s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
+	}
+	if d.exceeded {
+		writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many unauthenticated requests"})
+		return
+	}
+	writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
 }
 
 // authenticate checks the Authorization header and returns the token
@@ -72,13 +135,15 @@ func (s *Server) requireAuth(next func(w http.ResponseWriter, r *http.Request, t
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, status := s.authenticate(r)
 		if status != 0 {
-			s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
-			if status == http.StatusUnauthorized && s.unauth.exceeded() {
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many unauthenticated requests"})
-				return
-			}
-			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
+			s.rejectUnauth(w, r, status)
 			return
+		}
+		if isTransferRequest(r) {
+			// Authenticated 256 MiB upload/download: lift the
+			// ordinary request deadlines (see server.go). Only
+			// after auth, so an unauthenticated slow body still
+			// dies on the ordinary read deadline.
+			extendTransferDeadlines(w)
 		}
 		// Polling endpoints (node claim/status/whoami) run every few
 		// seconds; auditing each success would bury real mesh audit
@@ -107,12 +172,7 @@ func (s *Server) requireOp(op token.Op, tool string, next func(w http.ResponseWr
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, status := s.authenticate(r)
 		if status != 0 {
-			s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
-			if status == http.StatusUnauthorized && s.unauth.exceeded() {
-				writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "too many unauthenticated requests"})
-				return
-			}
-			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
+			s.rejectUnauth(w, r, status)
 			return
 		}
 		s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "ok")
@@ -219,8 +279,7 @@ func (s *Server) requireScope(op token.Op, next func(w http.ResponseWriter, r *h
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, status := s.authenticate(r)
 		if status != 0 {
-			s.auditLog("", audit.OpTokenAuthFail, r.Method+" "+r.URL.Path, "unauthorized")
-			writeJSON(w, status, map[string]any{"error": http.StatusText(status)})
+			s.rejectUnauth(w, r, status)
 			return
 		}
 		if !tok.Scopes.Allows(op) {

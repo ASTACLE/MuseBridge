@@ -1,7 +1,10 @@
 # Fast pre-commit checks only (seconds). Heavy gates live in CI:
-# daily light, tag full. Install once per clone:
-#   go install github.com/evilmartians/lefthook/v2@latest
-#   lefthook install
+# daily light, tag full. Install once per clone (pinned version,
+# one command; @latest is not used so every machine gates alike):
+#   bash scripts/install-lefthook.sh        (Linux/macOS/cloud)
+#   powershell -ExecutionPolicy Bypass -File scripts\install-lefthook.ps1  (Windows)
+# Without it the clone has no local pre-commit checks; CI still
+# gates and nothing else degrades.
 # Emergency bypass for one commit: LEFTHOOK=0 git commit (CI still gates).
 pre-commit:
   parallel: true
