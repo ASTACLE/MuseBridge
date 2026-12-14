@@ -278,10 +278,12 @@ for (const [needle, msg] of [
   ["--radius-lg: 1rem", "inner-block radius must stay 16px"],
   [".mb-bottom-nav{display:flex", "bottom nav capsule container missing"],
   ["border-radius:999px;background:color-mix(in oklch,var(--card)", "bottom nav must be a filled pill container"],
-  [".mb-bottom-active .mb-bottom-pill{background:var(--accent)", "selected bottom item must carry the light pill fill"],
+  [".mb-bottom-indicator{position:absolute;inset:0;border-radius:999px;background:var(--accent)}", "selected bottom item must carry ONE shared sliding indicator pill"],
+  [".mb-bottom-item:active{transform:scale(.97)}", "bottom press must stay restrained 97% (94% read as coarse)"],
 ]) {
   if (!css.includes(needle)) { console.log(`index.css: ${msg}`); bad++; }
 }
+if (/\.mb-bottom-active svg\{fill:/.test(css)) { console.log("index.css: bottom icon must never be force-filled (stroke icon turns into black blob)"); bad++; }
 {
   const approvals = readFileSync(join(src, "components/approvals-panel.tsx"), "utf8");
   if (!approvals.includes("rounded-xl bg-card p-5 shadow-panel"))

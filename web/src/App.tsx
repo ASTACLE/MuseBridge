@@ -342,9 +342,22 @@ function Shell() {
           return (
             <button key={item.id} onClick={() => goPage(item.id)} aria-label={label} title={label} aria-current={active ? "page" : undefined} className={cn("mb-bottom-item mb-hit mb-hit-y4", active && "mb-bottom-active")}>
               <span className="mb-bottom-pill relative">
-                <Icon className="size-6" />
+                {active && (
+                  <motion.span
+                    layoutId="mb-bottom-pill"
+                    className="mb-bottom-indicator"
+                    transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34, mass: 0.7 }}
+                  />
+                )}
+                <motion.span
+                  className="mb-bottom-icon"
+                  animate={{ scale: active ? 1.04 : 1 }}
+                  transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 32 }}
+                >
+                  <Icon className="size-6" strokeWidth={active ? 2.2 : 1.9} />
+                </motion.span>
                 {badge > 0 && (
-                  <span className="absolute -top-1 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive/70 px-1 text-xs font-medium text-destructive-foreground">
+                  <span className="absolute -top-1 -right-2 z-10 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive/70 px-1 text-xs font-medium text-destructive-foreground">
                     {badge > 99 ? "99+" : badge}
                   </span>
                 )}

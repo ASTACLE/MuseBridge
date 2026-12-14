@@ -370,12 +370,22 @@
    * restrained gap — never bare icons on a hairline bar. Selected
    * item gets the light-grey pill fill inside the container. */
   .mb-bottom-nav{display:flex;position:sticky;bottom:0;z-index:40;box-sizing:border-box;justify-content:center;gap:0;width:fit-content;max-width:calc(100% - 32px);margin:0 auto calc(8px + env(safe-area-inset-bottom));padding:3px;border-radius:999px;background:color-mix(in oklch,var(--card) 92%,transparent);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:0 2px 6px rgba(30,35,45,.04),0 12px 32px -12px rgba(30,35,45,.14)}
-  .mb-bottom-item{flex:0 0 auto;width:46px;min-width:46px;height:40px;min-height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--muted-foreground);transition:color 150ms var(--ease-standard),transform 150ms var(--ease-standard);-webkit-tap-highlight-color:transparent}
-  .mb-bottom-item:active{transform:scale(.94)}
+  .mb-bottom-item{flex:0 0 auto;width:46px;min-width:46px;height:40px;min-height:40px;display:flex;align-items:center;justify-content:center;border-radius:999px;color:var(--muted-foreground);transition:color 150ms var(--ease-standard),transform 120ms cubic-bezier(.23,1,.32,1);-webkit-tap-highlight-color:transparent}
+  .mb-bottom-item:active{transform:scale(.97)}
   .mb-bottom-pill{display:flex;align-items:center;justify-content:center;width:42px;height:36px;border-radius:999px;transition:background-color 150ms var(--ease-standard)}
-  .mb-bottom-active{color:var(--foreground);font-weight:600}
-  .mb-bottom-active .mb-bottom-pill{background:var(--accent);color:var(--foreground)}
-  .mb-bottom-active svg{fill:currentColor}
+  /* Shared selected pill (2026-12-14 Xiaowen scheme 2): ONE
+   * indicator slides between items (Motion layoutId, spring
+   * 420/34) instead of each item fading its own fill. Icon is
+   * never force-filled — Lucide is a stroke icon set, fill
+   * turned it into a black blob on tap; selected reads via
+   * darker grey + wider stroke (2.2 vs 1.9) + 104% scale. */
+  .mb-bottom-indicator{position:absolute;inset:0;border-radius:999px;background:var(--accent)}
+  .mb-bottom-icon{position:relative;z-index:1;display:flex}
+  .mb-bottom-active{color:color-mix(in oklch,var(--foreground) 82%,var(--muted-foreground));font-weight:600}
+  @media (hover:hover){
+    .mb-bottom-item:hover .mb-bottom-pill{background:color-mix(in oklch,var(--foreground) 8%,transparent)}
+    .mb-bottom-item.mb-bottom-active:hover .mb-bottom-pill{background:transparent}
+  }
 }
 @media (max-width:480px){.mb-plan-elapsed{display:none}}
 /* Narrowest title bar (2026-12-14 Xiaowen): connection status
@@ -409,7 +419,10 @@
 
 /* Muse mobile icons: thicker round strokes everywhere. */
 .lucide{stroke-width:2.2}
-.mb-bottom-nav .lucide{stroke-width:2;width:22px;height:22px}
+/* Bottom icon stroke: global .lucide 2.2 would override the
+   strokeWidth prop, so scope both states here (2.2 active). */
+.mb-bottom-nav .lucide{width:22px;height:22px;stroke-width:1.9}
+.mb-bottom-nav .mb-bottom-active .lucide{stroke-width:2.2}
 
 /* Capsule input font fixed 14px at every width (2026-12-14):
    text-sm loses to form-control inheritance on wide (15px),

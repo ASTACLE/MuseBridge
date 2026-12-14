@@ -50,16 +50,19 @@ param(
     # once. Root fix: when deploy runs as an MB exec job, stopping
     # MB killed the deploy child mid-switch. Detached survives.
     [switch]$Detached,
-    [switch]$DetachedChild
+    [switch]$DetachedChild,
+    # Detached child writes its transcript here (no cmd.exe
+    # redirection shell: that was the black-window source).
+    [string]$LogFile = ""
 )
 
 if ($Detached -and -not $DetachedChild) {
     $logDir = Join-Path $env:TEMP "musebridge-deploy"
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null
     $log = Join-Path $logDir ("deploy-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-$PID.log")
-    $deployArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-DetachedChild")
+    $deployArgs = @("-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", $PSCommandPath, "-DetachedChild", "-LogFile", $log)
     foreach ($kv in $PSBoundParameters.GetEnumerator()) {
-        if ($kv.Key -eq "Detached") { continue }
+        if ($kv.Key -eq "Detached" -or $kv.Key -eq "LogFile") { continue }
         if ($kv.Value -is [switch]) { if ($kv.Value) {  $deployArgs += "-$($kv.Key)" } }
         else {  $deployArgs += "-$($kv.Key)";  $deployArgs += [string]$kv.Value }
     }
@@ -68,9 +71,17 @@ if ($Detached -and -not $DetachedChild) {
     # killed when the job ends; WMI create is access-denied under
     # the restricted token. A scheduled task runs in the user
     # session, outside the job.
+    # NEVER make cmd.exe/powershell.exe the task action: in the
+    # interactive session Windows allocates a visible console
+    # before -WindowStyle Hidden can apply (Win11 hands it to
+    # Windows Terminal) — that was the recurring black window
+    # (2026-12-14 screenshot, title cmd.exe). conhost --headless
+    # creates no window at all; same form as the git-mirror task.
+    # The child logs via Start-Transcript (-LogFile), so no
+    # cmd redirection shell is needed.
     $taskName = "MuseBridge-DeployOnce"
-    $argLine = '/c powershell.exe ' + (($deployArgs | ForEach-Object { if ($_ -match "\s") { '"' + $_ + '"' } else { $_ } }) -join ' ') + ' > "' + $log + '" 2> "' + $log + '.err"'
-    $action = New-ScheduledTaskAction -Execute "cmd.exe" -Argument $argLine
+    $argLine = '--headless powershell.exe ' + (($deployArgs | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
+    $action = New-ScheduledTaskAction -Execute "conhost.exe" -Argument $argLine
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)
     Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Force | Out-Null
     Start-ScheduledTask -TaskName $taskName
@@ -81,6 +92,10 @@ if ($Detached -and -not $DetachedChild) {
 }
 
 $ErrorActionPreference = "Stop"
+
+if ($DetachedChild -and $LogFile) {
+    Start-Transcript -Path $LogFile -Force | Out-Null
+}
 
 function Step($msg) { Write-Host "==> $msg" }
 

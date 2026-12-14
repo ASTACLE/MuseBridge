@@ -712,7 +712,12 @@ const narrowChrome = await evalJson(`(() => {
     connLeftOfLogs: (() => { const c=document.querySelector('[aria-label="关闭（收进托盘）"]'); if(!c) return false; const cr=c.getBoundingClientRect(); const hit=document.elementFromPoint(cr.left+cr.width/2, cr.top+cr.height/2); return cr.right<=innerWidth+1 && cr.width>=40 && (hit===c||c.contains(hit)); })(),
     itemTexts: items.map((b) => b.textContent.trim()),
     iconW: Math.round(items[0]?.querySelector("svg")?.getBoundingClientRect().width || 0),
-    pillBg: getComputedStyle(items[0]?.querySelector(".mb-bottom-pill")).backgroundColor,
+    pillBg: getComputedStyle(items[0]?.querySelector(".mb-bottom-indicator") || items[0]).backgroundColor,
+    indicatorCount: nav.querySelectorAll(".mb-bottom-indicator").length,
+    indicatorCentered: (() => { const ind=nav.querySelector(".mb-bottom-indicator"); const act=nav.querySelector(".mb-bottom-active"); if(!ind||!act) return false; const ir=ind.getBoundingClientRect(), ar=act.getBoundingClientRect(); return Math.abs((ir.left+ir.right)/2-(ar.left+ar.right)/2)<=2 && Math.abs((ir.top+ir.bottom)/2-(ar.top+ar.bottom)/2)<=2; })(),
+    activeFill: getComputedStyle(nav.querySelector(".mb-bottom-active svg")).fill,
+    activeStroke: parseFloat(getComputedStyle(nav.querySelector(".mb-bottom-active svg")).strokeWidth),
+    idleStroke: parseFloat(getComputedStyle(nav.querySelector("button:not(.mb-bottom-active) svg")).strokeWidth),
     groupCentered: (() => { const r=items.map((b)=>b.getBoundingClientRect()); const mid=(r[0].left+r[r.length-1].right)/2; return Math.abs(mid-innerWidth/2)<=2; })(),
     itemW: Math.round(items[0]?.getBoundingClientRect().width || 0),
     navCapsule: (() => { const r=nav.getBoundingClientRect(); const cs=getComputedStyle(nav);
@@ -725,14 +730,14 @@ const narrowChrome = await evalJson(`(() => {
 await shot("tasks-narrow-topconn-nav.png");
 if (!narrowChrome || narrowChrome.hasStatusBar || narrowChrome.connBtns !== 2 || narrowChrome.connLabelsVisible !== 0 || !narrowChrome.connLeftOfLogs ||
     narrowChrome.itemTexts.some((t) => t !== "" && !/^\d+$/.test(t)) ||
-    narrowChrome.iconW !== 22 || !narrowChrome.groupCentered || narrowChrome.itemW !== 46 ||
+    (narrowChrome.iconW < 22 || narrowChrome.iconW > 24) || !narrowChrome.groupCentered || narrowChrome.itemW !== 46 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.pillBg || "") ||
     narrowChrome.navCapsule.radius < 24 || narrowChrome.navCapsule.left < 8 || narrowChrome.navCapsule.rightGap < 8 ||
     narrowChrome.navCapsule.bottomGap < 6 || narrowChrome.navCapsule.borderTop !== 0 ||
     /rgba\(0, 0, 0, 0\)|transparent/.test(narrowChrome.navCapsule.bg || "") ||
-    narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside) {
+    narrowChrome.navCapsule.pillH !== 36 || !narrowChrome.navCapsule.allInside || narrowChrome.indicatorCount !== 1 || !narrowChrome.indicatorCentered || narrowChrome.activeFill !== "none" || narrowChrome.activeStroke !== 2.2 || narrowChrome.idleStroke !== 1.9) {
   failures++; console.log(`geometry FAIL narrow-chrome: ${JSON.stringify(narrowChrome)}`);
-} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule container inset from edges, selected light pill fill, icon-only 22px)`);
+} else console.log(`geometry OK narrow-chrome (no bottom status bar, top 1MCP+EasyTier dots only left of logs, close unoccluded, bottom nav ONE pill capsule container inset from edges, ONE shared sliding indicator centered on active, icon unfilled stroke 2.2/1.9, icon-only 22px)`);
 // ---------- sidebar default + status bar on wide ----------
 // No stored preference: wide starts expanded, status bar shows,
 // its buttons reach 44 via expansion. Stored preference wins.
