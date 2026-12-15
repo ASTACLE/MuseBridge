@@ -45,6 +45,10 @@ remote_fingerprint() {
     | { grep -v '\^{}' || true; } | sort -k2
 }
 
+# Pre-push desensitize gate (kept after the in-app GitHub sync
+# tool was removed 2026-12-15): scan the exact tree being pushed
+# before anything leaves this machine; a hit blocks the push.
+"$(dirname "$0")/desensitize-scan.sh" . "$BRANCH"
 echo "pushing $BRANCH + tags -> $REMOTE (PC mirror; PC then mirrors to GitHub)"
 if [ "$DRY_RUN" = 1 ]; then
   timeout 120 git push --dry-run "$REMOTE" "$BRANCH" 'refs/tags/*:refs/tags/*'

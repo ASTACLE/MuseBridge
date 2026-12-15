@@ -220,7 +220,7 @@ func readLastLines(path string, need int) ([][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return nil, err
@@ -629,7 +629,7 @@ func Verify(path string) error {
 		if err != nil {
 			return fmt.Errorf("read audit file: %w", err)
 		}
-		f.Close()
+		_ = f.Close()
 		return nil
 	}
 	prev := ""
@@ -644,7 +644,7 @@ func Verify(path string) error {
 			// Same trap as readLastLines: a directory in place
 			// of the log must fail verification, never replay
 			// as an empty, valid chain.
-			f.Close()
+			_ = f.Close()
 			return fmt.Errorf("read audit file: %s is a directory, not an audit log file", p)
 		}
 		r := bufio.NewReader(f)
@@ -655,20 +655,20 @@ func Verify(path string) error {
 				lineNo++
 				var e Entry
 				if err := json.Unmarshal(line, &e); err != nil {
-					f.Close()
+					_ = f.Close()
 					return fmt.Errorf("%s line %d: bad JSON: %w", filepath.Base(p), lineNo, err)
 				}
 				if first {
 					if e.Prev != "" && e.Op != OpRotate {
-						f.Close()
+						_ = f.Close()
 						return fmt.Errorf("%s line %d: prev hash mismatch (line rewritten or deleted)", filepath.Base(p), lineNo)
 					}
 				} else if e.Prev != prev {
-					f.Close()
+					_ = f.Close()
 					return fmt.Errorf("%s line %d: prev hash mismatch (line rewritten or deleted)", filepath.Base(p), lineNo)
 				}
 				if e.Hash != hashEntry(e) {
-					f.Close()
+					_ = f.Close()
 					return fmt.Errorf("%s line %d: hash mismatch (line rewritten)", filepath.Base(p), lineNo)
 				}
 				prev = e.Hash
@@ -678,11 +678,11 @@ func Verify(path string) error {
 				break
 			}
 			if rerr != nil {
-				f.Close()
+				_ = f.Close()
 				return fmt.Errorf("read audit file: %w", rerr)
 			}
 		}
-		f.Close()
+		_ = f.Close()
 	}
 	return nil
 }

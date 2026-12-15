@@ -519,7 +519,7 @@ func Undo(ctx context.Context, info Info) (string, error) {
 	}
 	failWithRollback := func(cause error) (string, error) {
 		if rerr := rollback(); rerr != nil {
-			return "", fmt.Errorf("%w；且回滚没完全成功，这些文件还在备份 %s 里：%v", cause, backupDir, rerr)
+			return "", fmt.Errorf("%w；且回滚没完全成功，这些文件还在备份 %s 里：%w", cause, backupDir, rerr)
 		}
 		return "", cause
 	}
@@ -561,7 +561,7 @@ func Undo(ctx context.Context, info Info) (string, error) {
 	}
 	if _, err := git(ctx, info.RepoRoot, "checkout", info.Ref, "--", info.Pathspec); err != nil {
 		if rerr := rollback(); rerr != nil {
-			return "", fmt.Errorf("撤销失败（备份在 %s）：%w；且回滚没完全成功，这些文件还在备份里：%v", backupDir, err, rerr)
+			return "", fmt.Errorf("撤销失败（备份在 %s）：%w；且回滚没完全成功，这些文件还在备份里：%w", backupDir, err, rerr)
 		}
 		return "", fmt.Errorf("撤销失败（备份在 %s）：%w", backupDir, err)
 	}

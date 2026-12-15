@@ -109,7 +109,7 @@ func runDiagnose(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	status := "OK"
 	if runErr != nil {
 		status = "FAIL"

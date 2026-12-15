@@ -179,7 +179,6 @@ fallback（如 helper 里经尾网 9444 的备用路）随之失效——EasyTie
 | 授权工作区根目录 | `MUSEBRIDGE_WORKSPACE_ROOT` | `workspace_root` | 文件路由拒绝该根；旧部署首次启动自动从现有账号记录的共同根目录迁移并落盘 |
 | 中继成员地址（手机 UI 入口） | `MUSEBRIDGE_LOCAL_RELAY_IP`（`none` 关闭） | `local_relay_ip` | 用网段约定地址（中继成员的保留位） |
 | Link 初始节点 | `MUSEBRIDGE_LINK_PEERS`（逗号分隔 `tcp://`/`udp://`） | `link-config.json` 的 `peers`（设置页保存时落盘，已保存的值优先于环境变量） | 保存 Link 密码/批准新节点时明确报未配置，不下发空节点包 |
-| GitHub 镜像裸仓 | `MB_GIT_MIRROR` | 派生：`<授权根目录>/git-mirror/MuseBridge.git` | 镜像状态报未就绪 |
 
 已有部署升级注意：Link 初始节点在当初保存 Link 密码时已落盘
 到 `link-config.json`，工作区根目录首次启动自动迁移，两者都

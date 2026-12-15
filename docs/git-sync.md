@@ -1,7 +1,11 @@
 # git 同步链（2026-12-09 已打通：电脑已登录 GitHub，自动镜像）
 
-拓扑：**云电脑 Muse →（EasyTier Link 内网 SSH）→ 小文电脑仓库 →（小文自己的凭据）→ GitHub**。
-（尾网已移除，不要再走尾网 SSH。）
+拓扑：**云电脑 Muse →（SSH）→ 小文电脑裸仓库 →（小文自己的凭据）→ GitHub**。
+按社区共识不留应用内 GitHub 同步工具（工具页入口与后端接口
+2026-12-15 已撤）：同步就是标准 git 推分支 + tag，GitHub 收到
+push 后由 CI（main 与 v* tag）与 release（v* tag）工作流自动触发。
+脱敏门禁保留在推前检查：vm-push.sh 推前先扫待推树，命中不推；
+电脑镜像推 GitHub 前再扫一次。
 云端不存 GitHub 凭据；GitHub 那条腿失败不阻塞云电脑↔电脑同步，排队重试。
 
 ## 一次性搭建（小文在场时做，约 10 分钟）
@@ -13,9 +17,9 @@
    公开仓库加 `-Public`：镜像前脱敏扫描，命中就拦下并写日志，不往外发；
    还可加 `-RequireApproval`：每次镜像前等小文在电脑上确认（生成待批文件，
    删掉批准文件才放行——机制见脚本注释，默认关）。
-2. 云电脑仓库加 remote 指向电脑裸仓库（Link 内网 SSH）：
-   `git remote add pc ssh://<电脑用户>@<电脑 Link 地址>/D:/Workspace/Claude/git-mirror/MuseBridge.git`
-   （主机名/路径按实际改；第一次连接的批准卡小文点一次。）
+2. 云电脑仓库加 remote 指向电脑裸仓库（SSH，Windows 盘符路径
+   用 scp 写法 `用户@主机:D:/...`，不要加前导斜杠）：
+   `git remote add pc <电脑用户>@<电脑地址>:D:/Workspace/Muse/git-mirror/MuseBridge.git`
 3. 电脑工作区仓库把裸仓库加为 remote，平时 `git pull pc main` 拉 Muse 的提交，
    自己改的提交 `git push pc main`，钩子自动镜像 GitHub。
 

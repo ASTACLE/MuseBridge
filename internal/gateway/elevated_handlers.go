@@ -126,7 +126,7 @@ func (s *Server) runDiagnose(req elevated.Request) {
 		s.audit.Log("local", "elevated_diagnose_result", req.ID+" pipe listen failed", "failed")
 		return
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	exe, _ := os.Executable()
 	helper := filepath.Join(filepath.Dir(exe), "musebridge-elevated.exe")
 	type pipeResult struct {
@@ -141,7 +141,7 @@ func (s *Server) runDiagnose(req elevated.Request) {
 			resCh <- pipeResult{err: err}
 			return
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		if err := elevated.VerifyPipeClient(conn, helper); err != nil {
 			resCh <- pipeResult{err: err}
 			return

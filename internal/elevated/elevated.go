@@ -32,7 +32,7 @@ type Request struct {
 	Key       string `json:"key,omitempty"`
 	Requester string `json:"requester,omitempty"` // token id, audit + result ownership
 	Status    string `json:"status"`
-	Created  string `json:"created"`
+	Created   string `json:"created"`
 	Result   string `json:"result,omitempty"`
 }
 

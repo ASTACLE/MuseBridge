@@ -39,10 +39,6 @@ type Group = {
  * the single bridge-blue accent; identity comes from the icon. */
 type Market = { groups: Group[]; total: number; exposed: number; connected: boolean };
 type OneMCP = { settings: { auto_update: boolean; status: string; message: string; last_check?: string; last_update?: string; versions?: Record<string,string>; managed: boolean; embedded?: boolean; pid?: number }; installer: boolean; runtime: string };
-type GitHubSync = {
-  logged_in: boolean; phase: string; message: string; repo: string;
-  last_sync_at: string; last_sync_result: string; mirror_ready: boolean;
-};
 
 // 工具说明中文化：按名字关键词给人话说明，不露英文原文。
 function toolDesc(name: string): string {
@@ -98,8 +94,6 @@ export default function Tools() {
   const [cat, setCat] = useState("全部");
   const [detail, setDetail] = useState<Group | null>(null);
   const [testing, setTesting] = useState("");
-  const ghLoad = useLoad<GitHubSync>(() => getJson<GitHubSync>("/local/v1/github-sync"));
-  const gh = ghLoad.data;
   const onemcpLoad = useLoad<OneMCP>(() => getJson<OneMCP>("/local/v1/onemcp/settings"));
   const onemcp = onemcpLoad.data;
   const [testResults, setTestResults] = useState<Record<string,{ok:boolean;message:string;ms:number}>>({});
@@ -111,13 +105,11 @@ export default function Tools() {
   // pre-switch state. Plain load() paints from cache instantly and
   // the background refresh swaps new data in via the event below.
   const { reload: reloadMarket, setData: setMarket, updateData: updateMarket, markStale: markMarketStale } = marketLoad;
-  const { reload: reloadGh } = ghLoad;
   const { reload: reloadOnemcp } = onemcpLoad;
   const load = useCallback((fresh = false) => {
     reloadMarket(fresh);
-    reloadGh();
     reloadOnemcp();
-  }, [reloadMarket, reloadGh, reloadOnemcp]);
+  }, [reloadMarket, reloadOnemcp]);
   useEffect(() => {
     const offUpdated = subscribeCacheUpdated<Market>("/local/v1/market", setMarket);
     const offError = subscribeCacheError("/local/v1/market", markMarketStale);
@@ -127,14 +119,9 @@ export default function Tools() {
     if (location.hash === "#tools-detail") {
       getJson<Market>("/local/v1/market").then((m) => setDetail(m.groups?.[1] ?? m.groups?.[0] ?? null)).catch(() => {});
     }
-    const id = setInterval(() => { reloadGh(); reloadOnemcp(); }, 15000);
+    const id = setInterval(reloadOnemcp, 15000);
     return () => clearInterval(id);
-  }, [reloadGh, reloadOnemcp]);
-  useEffect(() => {
-    if (gh?.phase !== "waiting") return;
-    const id = setInterval(load, 2000);
-    return () => clearInterval(id);
-  }, [gh?.phase, load]);
+  }, [reloadOnemcp]);
 
   const cats = useMemo(() => {
     const s = new Set<string>(["全部"]);
@@ -142,9 +129,6 @@ export default function Tools() {
     return [...s];
   }, [market]);
 
-  const match = (name: string, desc: string, category: string) =>
-    (cat === "全部" || category === cat) &&
-    (name + desc).toLowerCase().includes(query.trim().toLowerCase());
 
   const switchGroup = async (g: Group, enabled: boolean) => {
     const prev = market;
@@ -192,29 +176,6 @@ export default function Tools() {
       g.tools.some((t) => (t.name + toolDesc(t.name)).toLowerCase().includes(q))));
   const detailGroup = detail ? market.groups.find((g) => g.id === detail.id) ?? detail : null;
 
-  const ghInstall = async () => {
-    try {
-      const r = await postJson<{ message?: string }>("/local/v1/github-sync/install", {});
-      toast.success(r.message ?? "浏览器会打开 GitHub 登录页");
-      load(true);
-    } catch { toast.error("没能打开登录窗口，再试一次"); }
-  };
-  const ghSyncNow = async () => {
-    try {
-      const r = await postJson<{ ok: boolean; message: string }>("/local/v1/github-sync/sync", {});
-      if (r.ok) toast.success(r.message); else toast.error(r.message);
-      load(true);
-    } catch { toast.error("同步没启动，再试一次"); }
-  };
-  const ghDisconnect = async () => {
-    if (!(await confirm({ key: "github-disconnect", title: "断开 GitHub 同步？", description: "这台电脑上存的 GitHub 登录凭据会被删除，之后自动同步会停。", confirmLabel: "断开", destructive: true }))) return;
-    try {
-      const r = await postJson<{ message: string }>("/local/v1/github-sync/disconnect", {});
-      toast.success(r.message);
-      load(true);
-    } catch { toast.error("断开失败"); }
-  };
-  const ghMatches = match("GitHub 同步", "把代码自动推到 GitHub 仓库", "开发");
 
   const appIcon = (Icon: LucideIcon) => (
     <span className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-secondary text-secondary-foreground">
@@ -236,20 +197,9 @@ export default function Tools() {
       {onemcpLoad.status === "loading" && <div className="pt-6"><LoadSkeleton /></div>}
       {onemcpLoad.status === "error" && <LoadError className="mt-6" title="1MCP 设置" error={onemcpLoad.error} onRetry={() => onemcpLoad.reload()} />}
       {onemcpLoad.status === "stale" && <StaleBanner className="mt-6" error={onemcpLoad.error} onRetry={() => onemcpLoad.reload()} />}
-      {ghLoad.status === "error" && <LoadError className="mt-3" title="GitHub 同步状态" error={ghLoad.error} onRetry={() => ghLoad.reload()} />}
-      {ghLoad.status === "stale" && <StaleBanner className="mt-3" error={ghLoad.error} onRetry={() => ghLoad.reload()} />}
 
       <section className="pt-6"><div className="flex items-end justify-between"><h2 className="text-xl font-bold">已连接</h2><span className="text-xs text-muted-foreground">{groups.length} 个工具组</span></div>
           <div className="grid gap-x-8 sm:grid-cols-2">
-            {gh && ghMatches && (
-              <div className="flex min-w-0 items-center gap-3 py-3">
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  {appIcon(GitBranchIcon)}
-                  <span className="min-w-0"><span className="block truncate font-semibold">GitHub 同步</span><span className="block truncate text-sm text-muted-foreground">把代码自动推到你的 GitHub 仓库{gh.last_sync_at?` · 上次同步 ${gh.last_sync_at.replace("T"," ")} ${gh.last_sync_result}`:""}</span></span>
-                </div>
-                {gh.logged_in ? <span className="flex shrink-0 gap-1"><Button size="sm" variant="outline" disabled={gh.phase==="waiting"} onClick={ghSyncNow}>立即同步</Button><Button size="sm" variant="destructive-outline" onClick={ghDisconnect}>断开</Button></span>
-                : <Button variant="ghost" disabled={gh.phase==="waiting"} onClick={ghInstall} className="shrink-0 hover:text-primary">{gh.phase==="waiting"?"等登录…":"连接"}</Button>}
-              </div>)}
             {groups.map((g) => { const Icon = ICONS[g.icon] ?? PuzzleIcon; return (
               <div key={g.id} className={cn("flex min-w-0 items-center gap-3 py-3", !g.enabled && "opacity-60")}>
                 <button onClick={()=>setDetail(g)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
