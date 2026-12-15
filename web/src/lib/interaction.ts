@@ -23,6 +23,22 @@ export function returnSummary(added: number, status: string, needUser: boolean):
 export function nearBottom(scrollHeight: number, scrollTop: number, clientHeight: number): boolean {
   return scrollHeight - scrollTop - clientHeight < 80;
 }
+/** 步骤栏随滚动收起/带出：向内容下方滚动（scrollTop 增大）累计过阈值收起，
+ * 向内容上方滚动累计过阈值带出；方向反转清零重计防抖，回到顶部立即带出。
+ * 纯函数，调用方只把用户滚动喂进来（程序滚动须先过滤）。 */
+export const PLAN_SCROLL_THRESHOLD = 96;
+const PLAN_SCROLL_EVENT_CAP = 60; // 单事件贡献封顶：一格滚轮(~100px)不立刻翻栏
+export function planScrollStep(
+  acc: number, delta: number, scrollTop: number,
+): { acc: number; action: "collapse" | "reveal" | null } {
+  if (scrollTop <= 24 && delta <= 0) return { acc: 0, action: "reveal" };
+  if (delta === 0) return { acc, action: null };
+  const capped = Math.max(-PLAN_SCROLL_EVENT_CAP, Math.min(PLAN_SCROLL_EVENT_CAP, delta));
+  const next = acc !== 0 && Math.sign(acc) !== Math.sign(capped) ? capped : acc + capped;
+  if (next >= PLAN_SCROLL_THRESHOLD) return { acc: 0, action: "collapse" };
+  if (next <= -PLAN_SCROLL_THRESHOLD) return { acc: 0, action: "reveal" };
+  return { acc: next, action: null };
+}
 export const draftKey = (taskId: string) => `mb-draft-${taskId}`;
 export const scrollKey = (taskId: string) => `mb-scroll-${taskId}`;
 export const planExpandKey = (taskId: string) => `mb-plan-expand-${taskId}`;

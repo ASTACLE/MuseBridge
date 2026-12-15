@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckIcon, ChevronDownIcon,
   ChevronRightIcon, ChevronUpIcon, CircleIcon, LoaderIcon } from "lucide-react";
 import type { ActivityEvent, TaskInfo } from "@/lib/api";
@@ -12,7 +12,7 @@ import { ControlBar } from "@/components/task-controls";
 import { JumpToBottomButton } from "@/components/jump-button";
 import { ApprovalsPanel } from "@/components/approvals-panel";
 import { Button } from "@/components/ui/button";
-import { nearBottom, notifyTier, planExpandKey, returnSummary, scrollKey } from "@/lib/interaction";
+import { nearBottom, notifyTier, planExpandKey, planScrollStep, returnSummary, scrollKey } from "@/lib/interaction";
 
 export { useNow } from "@/components/task-stream";
 
@@ -81,6 +81,18 @@ export function TaskCard({
   const [approvalCount, setApprovalCount] = useState(0);
   const [approvalOverride, setApprovalOverride] = useState<boolean | null>(null);
   const [approvalSlot, setApprovalSlot] = useState(0);
+  // 步骤栏随滚动收起/带出（2026-12-15）：只收起自己展开的栏，
+  // 带出只撤销自己的收起；手动展开优先，抑制自动收起直到上划重新武装。
+  const [scrollCollapsed, setScrollCollapsed] = useState(false);
+  const scrollAccRef = useRef(0);
+  const lastScrollTopRef = useRef<number | null>(null);
+  const programmaticUntilRef = useRef(0);
+  const programmaticTargetRef = useRef<number | null>(null);
+  const manualExpandSuppressRef = useRef(false);
+  const suppressUntilTopRef = useRef(0);
+  const lastScrollAtRef = useRef(0);
+  const lastToggleAtRef = useRef(0);
+  const distBottomRef = useRef(0);
   /* Muse-form capsule (2026-12-14): resident full-width input
    * bar, centered chevron above collapses it. No three-dot fold. */
   const lastEventKey = events.length ? `${events[events.length-1].at}-${events.length}` : "";
@@ -111,6 +123,7 @@ export function TaskCard({
       // Already pinned to the bottom: follow instantly, no
       // smooth-scroll fighting the reader's own gesture.
       el.scrollTop = el.scrollHeight;
+      programmaticTargetRef.current = el.scrollTop;
     } else if (added > 0) {
       // Reading history: new events must not drag the view
       // down; count them on the jump button instead.
@@ -120,6 +133,30 @@ export function TaskCard({
   }, [lastEventKey, events.length, task.status, task.doing]);
   const onStreamScroll = () => {
     const el = streamRef.current; if (!el) return;
+    const top = el.scrollTop;
+    const last = lastScrollTopRef.current;
+    lastScrollTopRef.current = top;
+    distBottomRef.current = el.scrollHeight - top - el.clientHeight;
+    // 程序滚动（贴底跟随按目标位置标记、回到底部按时间窗）不算用户滚动。
+    const isProgrammatic = (programmaticTargetRef.current !== null && Math.abs(top - programmaticTargetRef.current) <= 2)
+      || Date.now() <= programmaticUntilRef.current;
+    if (isProgrammatic) programmaticTargetRef.current = null;
+    if (manualExpandSuppressRef.current && top > suppressUntilTopRef.current) manualExpandSuppressRef.current = false;
+    if (last !== null && !isProgrammatic && approvalCount === 0) {
+      if (Date.now() - lastScrollAtRef.current > 2000) scrollAccRef.current = 0; // 累计过期
+      const step = planScrollStep(scrollAccRef.current, top - last, top);
+      scrollAccRef.current = step.acc;
+      const cooled = Date.now() - lastToggleAtRef.current > 500;
+      const focusInBar = document.activeElement?.closest("[data-mb-plan-bar]") != null;
+      if (step.action === "collapse" && cooled && !focusInBar && !manualExpandSuppressRef.current) {
+        lastToggleAtRef.current = Date.now(); setScrollCollapsed(true);
+      }
+      if (step.action === "reveal" && cooled && scrollCollapsed) {
+        lastToggleAtRef.current = Date.now(); setScrollCollapsed(false); manualExpandSuppressRef.current = false;
+        if (finished) { setManual("0"); try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, "0"); } catch { /* ignore */ } }
+      }
+    }
+    lastScrollAtRef.current = Date.now();
     const nb = nearBottom(el.scrollHeight, el.scrollTop, el.clientHeight);
     stickRef.current = nb; setShowJump(!nb); if (nb) setUnseen(0);
     if (!scrollSavePending.current) { scrollSavePending.current = true; requestAnimationFrame(() => { scrollSavePending.current = false; try { sessionStorage.setItem(scrollKey(task.id), stickRef.current ? "bottom" : String(streamRef.current?.scrollTop ?? 0)); } catch { /* ignore */ } }); }
@@ -127,6 +164,7 @@ export function TaskCard({
   const jumpBottom = () => {
     const el = streamRef.current; if (!el) return;
     stickRef.current = true; setShowJump(false); setUnseen(0);
+    programmaticUntilRef.current = Date.now() + 2000;
     el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
   };
   const prevFinished = useRef(finished);
@@ -138,13 +176,25 @@ export function TaskCard({
     }
     prevFinished.current = finished;
   }, [finished, task.id]);
-  const collapsed = approvalCount > 0 && approvalOverride === null ? true : approvalOverride !== null ? approvalOverride : manual !== null ? manual === "1" : finished; // 审批自动折叠，手动展开临时覆盖不写偏好
+  const collapsed = approvalCount > 0 && approvalOverride === null ? true : approvalCount > 0 && approvalOverride !== null ? approvalOverride : scrollCollapsed ? true : manual !== null ? manual === "1" : finished; // 审批自动折叠优先，其次滚动收起，手动展开临时覆盖不写偏好
   const toggleCollapsed = () => {
+    if (collapsed) { // 手动展开优先：清滚动收起并抑制到下次上划
+      setScrollCollapsed(false);
+      manualExpandSuppressRef.current = true;
+      suppressUntilTopRef.current = (streamRef.current?.scrollTop ?? 0) + 400; // 抑制一段距离后恢复
+      scrollAccRef.current = 0;
+    }
     if (approvalCount > 0) { setApprovalOverride(!collapsed); return; }
     const next = collapsed ? "0" : "1";
     setManual(next);
     try { localStorage.setItem(`mb-plan-collapsed-${task.id}`, next); } catch { /* ignore */ }
   };
+  useLayoutEffect(() => { // 步骤栏收起/带出改变流高度：真贴底才重钉，布局钳制 delta 不喂给判定
+    const el = streamRef.current; if (!el) return;
+    programmaticUntilRef.current = Date.now() + 120;
+    if (distBottomRef.current <= 4) { el.scrollTop = el.scrollHeight; programmaticTargetRef.current = el.scrollTop; }
+    lastScrollTopRef.current = el.scrollTop;
+  }, [scrollCollapsed]);
   const projectName = task.project && !/^[?\s]+$/.test(task.project) ? task.project : "未命名任务";
   const elapsedWord = elapsed(task, endMs);
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
@@ -191,7 +241,7 @@ export function TaskCard({
           onClick={toggleCollapsed}
           title="展开计划"
           aria-expanded={false}
-          className="mb-anim-fade flex shrink-0 flex-col gap-1 px-1 py-1 text-left"
+          data-mb-plan-bar="" className="mb-anim-fade flex shrink-0 flex-col gap-1 px-1 py-1 text-left"
         >
           <span className="flex w-full items-center gap-2 border-y py-2">
             <StatusDot status={task.status} size="md" />
@@ -212,7 +262,7 @@ export function TaskCard({
           </span>
         </button>
       ) : (
-        <div className="mb-anim-fade flex shrink-0 flex-col gap-1 border-b pb-3">
+        <div data-mb-plan-bar="" className="mb-anim-fade flex shrink-0 flex-col gap-1 border-b pb-3">
           <div className="flex items-center gap-2">
             <StatusDot status={task.status} />
             {finished
