@@ -247,6 +247,8 @@ export default function Dashboard({
                     layout
                     initial={{ opacity: 0, y: -4 }}
                     animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, height: 0, overflow: "hidden", transition: { duration: 0.15 } }}
+                    transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
                     className={cn(
                       "flex items-center gap-3 rounded-full px-3 py-2 text-sm",
                       e.highlight && "bg-warn-bg/60",
@@ -316,8 +318,12 @@ export default function Dashboard({
         ) : (
           <Card variant="list">
             <CardContent className="flex flex-col">
+              <AnimatePresence initial={false}>
               {jobs.map((j) => (
-                <ListRowButton key={j.job_id} onClick={() => setPeek(j)}>
+                <motion.div key={j.job_id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, height: 0, overflow: "hidden", transition: { duration: 0.15 } }}
+                  transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}>
+                <ListRowButton onClick={() => setPeek(j)}>
                   <StatusDot tone={j.status === "done" ? "ok" : j.status === "failed" || j.status === "timeout" ? "bad" : "warn"} />
                   <span title={jobCommand(j)} className="min-w-0 flex-1 truncate font-mono text-sm">
                     {jobCommand(j)}
@@ -331,7 +337,9 @@ export default function Dashboard({
                     {timeAgo(j.created_at)}
                   </span>
                 </ListRowButton>
+                </motion.div>
               ))}
+              </AnimatePresence>
             </CardContent>
           </Card>
         )}

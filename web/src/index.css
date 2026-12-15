@@ -298,8 +298,17 @@
   --text-display: 1.75rem;
   --text-display--line-height: 1.25;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  /* Motion tokens (2026-12-15 动效补齐): ONE duration scale for
+   * the whole app — fast 120 / standard 200 / slow 280, strong
+   * ease-out on entry, exits at 0.7x. Only transform+opacity
+   * animate (height via grid-rows where unavoidable), so
+   * reversing mid-animation never jumps layout. */
+  --dur-fast: 120ms;
+  --dur: 200ms;
+  --dur-slow: 280ms;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --spacing: 0.25rem;
-  --animate-pop-in: pop-in 150ms cubic-bezier(0.2, 0, 0, 1);
+  --animate-pop-in: pop-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
   --default-transition-duration: 150ms;
   --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
   --font-sans: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
@@ -366,7 +375,31 @@
 .app-no-drag {
   --app-region: no-drag;
 }
-@keyframes pop-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes pop-in{from{opacity:0;transform:scale(.96) translateY(2px)}to{opacity:1;transform:none}}
+/* Motion entry classes: applied only to genuinely new items
+ * (stream bubbles track seen keys), never replayed on history. */
+@keyframes mb-rise-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes mb-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes mb-check-pop{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:scale(1)}}
+@keyframes mb-card-in{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+.mb-anim-card{animation:mb-card-in 240ms var(--ease-out)}
+@keyframes mb-control-in{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+@keyframes mb-ring-once{from{box-shadow:0 0 0 0 color-mix(in oklch,var(--ok) 45%,transparent)}to{box-shadow:0 0 0 6px transparent}}
+@keyframes mb-done-glow{from{box-shadow:0 0 0 2px color-mix(in oklch,var(--primary) 55%,transparent)}to{box-shadow:0 0 0 2px transparent}}
+.mb-anim-bubble{animation:mb-rise-in var(--dur) var(--ease-out)}
+.mb-anim-fade{animation:mb-fade-in var(--dur) var(--ease-out)}
+.mb-anim-check{animation:mb-check-pop 160ms var(--ease-out)}
+.mb-anim-control{animation:mb-control-in var(--dur) var(--ease-out)}
+.mb-anim-ring{animation:mb-ring-once 400ms var(--ease-out)}
+.mb-anim-done{animation:mb-rise-in var(--dur) var(--ease-out),mb-done-glow 600ms var(--ease-out)}
+/* Number swap: keyed span re-mounts, fades/slides 4px. */
+@keyframes mb-num-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.mb-anim-num{display:inline-block;animation:mb-num-in 160ms var(--ease-out)}
+/* Skeleton -> content crossfade. */
+.mb-anim-swap{animation:mb-fade-in var(--dur) var(--ease-out)}
+/* Press feedback unified: 0.97 / 120ms (0.95 read coarse). */
+.mb-press{transition:transform var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out),opacity var(--dur-fast) var(--ease-out)}
+.mb-press:active{transform:scale(.97)}
 
 /* Touch targets (2026-12-13 batch 2): control sizes were set at
  * desktop mouse density (36/32/28/22px) with no touch floor and
@@ -429,7 +462,7 @@
 /* Correction capsule: size/surface/shadow from the floating-
  * capsule tokens above — no per-component h-11/size-8/shadow
  * copies to drift from the bottom nav. */
-.mb-capsule-bar{height:var(--capsule-height);background:var(--float-surface);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:var(--shadow-float)}
+.mb-capsule-bar{height:var(--capsule-height);background:var(--float-surface);transition:background-color var(--dur) var(--ease-out),box-shadow var(--dur) var(--ease-out);backdrop-filter:blur(20px) saturate(1.5);-webkit-backdrop-filter:blur(20px) saturate(1.5);box-shadow:var(--shadow-float)}
 .mb-capsule-btn{width:var(--capsule-btn);height:var(--capsule-btn)}
 .mb-jump-pill{height:var(--capsule-btn);background:var(--accent-tint);color:var(--accent-tint-foreground);box-shadow:var(--shadow-float)}
 .mb-jump-pill:hover{background:color-mix(in oklab,var(--primary) 18%,var(--card))}
@@ -558,8 +591,8 @@
   *,*::before,*::after{animation-duration:0.01ms !important;transition-duration:0.01ms !important;scroll-behavior:auto !important}
 }
 
-.mb-user-bubble{background:var(--user-bubble)}
-.mb-assistant-bubble{background:var(--assistant-bubble)}
+.mb-user-bubble{background:var(--user-bubble);transition:background-color var(--dur) var(--ease-out)}
+.mb-assistant-bubble{background:var(--assistant-bubble);transition:background-color var(--dur) var(--ease-out)}
 
 /* Muse mobile icons: thicker round strokes everywhere. */
 .lucide{stroke-width:2.2}
@@ -580,3 +613,5 @@
 
 /* 长流锚定：overflow-anchor 保持展开明细时视口锚定（不用 content-visibility，估高会毁滚动记忆） */
 [data-mb-stream-scroll]{overflow-anchor:auto}
+
+.mb-dot{transition:background-color 300ms var(--ease-out)}

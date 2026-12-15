@@ -39,6 +39,21 @@ export function TaskCard({
     : task.finished_at ? new Date(task.finished_at).getTime() : now;
   const doneCount = task.plan.filter((s) => s.status === "done").length;
   const stream = buildStream(events);
+  // Bubble entry plays only for items that arrive after first
+  // render; history (initial keys) never replays.
+  const [seenKeys] = useState(() => new Set(stream.map((i) => i.key)));
+  const [enterMap] = useState(() => new Map<string, string>());
+  const enterCls = (key: string, done = false) => {
+    // Persist the class once assigned: the 1s clock re-render
+    // must not strip it mid-animation and snap the bubble.
+    const prev = enterMap.get(key);
+    if (prev) return prev;
+    if (seenKeys.has(key)) return undefined;
+    seenKeys.add(key);
+    const cls = done ? "mb-anim-done" : "mb-anim-bubble";
+    enterMap.set(key, cls);
+    return cls;
+  };
   // Change summary is part of the assistant's last bubble
   // (semantic unification), never a bare row under the stream.
   const changesHost = (() => {
@@ -135,7 +150,7 @@ export function TaskCard({
   const stepRow = (step: (typeof task.plan)[number], i: number) => (
     <li key={i} className={cn("flex items-center gap-2 px-1 py-1 text-sm leading-relaxed", step.status === "in_progress" && "font-medium")}>
       {step.status === "done" ? (
-        <CheckIcon className="size-3.5 shrink-0 text-ok-foreground" />
+        <CheckIcon key="done" className="mb-anim-check size-3.5 shrink-0 text-ok-foreground" />
       ) : step.status === "in_progress" ? (
         <LoaderIcon className={cn("size-3.5 shrink-0 text-primary", task.status === "running" && "animate-spin")} />
       ) : (
@@ -176,14 +191,14 @@ export function TaskCard({
           onClick={toggleCollapsed}
           title="展开计划"
           aria-expanded={false}
-          className="flex shrink-0 flex-col gap-1 px-1 py-1 text-left"
+          className="mb-anim-fade flex shrink-0 flex-col gap-1 px-1 py-1 text-left"
         >
           <span className="flex w-full items-center gap-2 border-y py-2">
             <StatusDot status={task.status} size="md" />
             {finished
               ? <span className="shrink-0 text-sm font-semibold tabular-nums">已处理 {elapsedWord}</span>
               : <span className="shrink-0 text-sm font-semibold">{statusWord}</span>}
-            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· <span key={doneCount} className="mb-anim-num">{doneCount}</span>/{task.plan.length} 步</span>}
             {!finished && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· 已处理 {elapsedWord}</span>}
             {silence !== "normal" && (
               <span className="shrink-0 rounded-full bg-warn-bg/50 px-2 py-1 text-xs font-medium text-warn-foreground">
@@ -197,7 +212,7 @@ export function TaskCard({
           </span>
         </button>
       ) : (
-        <div className="flex shrink-0 flex-col gap-1 border-b pb-3">
+        <div className="mb-anim-fade flex shrink-0 flex-col gap-1 border-b pb-3">
           <div className="flex items-center gap-2">
             <StatusDot status={task.status} />
             {finished
@@ -208,7 +223,7 @@ export function TaskCard({
               {task.status === "running" && `最后活动 ${timeAgo(task.last_activity_at)}`}
               {task.waiting && `等待中：${task.waiting}`}
             </span>
-            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· {doneCount}/{task.plan.length} 步</span>}
+            {task.plan.length > 0 && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· <span key={doneCount} className="mb-anim-num">{doneCount}</span>/{task.plan.length} 步</span>}
             {!finished && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">· 已处理 {elapsedWord}</span>}
             <span className="shrink-0 text-xs text-muted-foreground">计划</span>
             <Button variant="ghost" size="icon-sm" onClick={toggleCollapsed} title="折叠计划" aria-label="折叠计划" aria-expanded={true} className="shrink-0 text-muted-foreground">
@@ -300,7 +315,7 @@ export function TaskCard({
                     ? item.detail
                     : "";
                   return (
-                    <AssistantBubble key={item.key} wide={item.groups.length > 0 || idx === changesHost}>
+                    <AssistantBubble key={item.key} wide={item.groups.length > 0 || idx === changesHost} className={enterCls(item.key)}>
                       {item.text && <span>{item.text}{detail && <span className="text-muted-foreground"> {detail}</span>}</span>}
                       {item.groups.map((g, i) => (
                         <GroupLine key={i} category={g.category} events={g.events} now={now} bare={!item.text && i === 0} />
@@ -310,16 +325,16 @@ export function TaskCard({
                   );
                 }
                 case "finish":
-                  return <FinishLine key={item.key} e={item.e} groups={item.groups} now={now}>{idx === changesHost && <Changes task={task} />}</FinishLine>;
+                  return <FinishLine key={item.key} e={item.e} groups={item.groups} now={now} className={enterCls(item.key, true)}>{idx === changesHost && <Changes task={task} />}</FinishLine>;
                 case "system":
                   return (
-                    <p key={item.key} className="px-1 text-xs leading-relaxed text-muted-foreground">
+                    <p key={item.key} className={cn("px-1 text-xs leading-relaxed text-muted-foreground", enterCls(item.key))}>
                       · {item.text}{item.count > 1 ? `（共 ${item.count} 次，已合并）` : ""}
                     </p>
                   );
                 case "directive":
                   return (
-                    <div key={item.key} className="ml-auto w-fit max-w-3/4 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md">
+                    <div key={item.key} className={cn("ml-auto w-fit max-w-3/4 rounded-xl mb-user-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md", enterCls(item.key))}>
                       {item.text}
                     </div>
                   );
@@ -327,11 +342,11 @@ export function TaskCard({
                   // In-stream at its effective-time position
                   // (buildStream sorts by at), not pinned on top.
                   return (
-                    <p key={item.key} className="rounded-xl bg-ok-bg px-4 py-3 text-xs text-ok-foreground">{item.text}</p>
+                    <p key={item.key} className={cn("rounded-xl bg-ok-bg px-4 py-3 text-xs text-ok-foreground", enterCls(item.key))}>{item.text}</p>
                   );
                 case "blocked":
                   return (
-                    <p key={item.key} className="max-w-prose rounded-xl bg-bad-bg/50 px-4 py-3 text-sm leading-relaxed">
+                    <p key={item.key} className={cn("max-w-prose rounded-xl bg-bad-bg/50 px-4 py-3 text-sm leading-relaxed", enterCls(item.key))}>
                       {blockedText(item.e)}{item.count > 1 ? `（重复 ${item.count} 次，已合并）` : ""}
                     </p>
                   );

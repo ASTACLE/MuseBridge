@@ -26,7 +26,7 @@ export function JumpToBottomButton({
       onClick={onClick}
       aria-label={label}
       title={label}
-      className="mb-jump-pill mb-hit mb-hit-y4 pointer-events-auto inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-4 text-sm font-medium whitespace-nowrap transition active:scale-95"
+      className="mb-jump-pill mb-hit mb-hit-y4 pointer-events-auto inline-flex shrink-0 items-center justify-center gap-1 rounded-full px-4 text-sm font-medium whitespace-nowrap transition mb-press"
     >
       <ArrowDownIcon className="size-4 shrink-0" />
       {unseen > 0 ? `${unseen > 99 ? "99+" : unseen} 条新动态` : "回到底部"}

@@ -137,7 +137,11 @@ export function ApprovalsPanel({
     if (!typing) { if (!prevFocus.current) prevFocus.current = ae; cardRef.current?.focus({ preventScroll: true }); }
     return () => { if (prevFocus.current instanceof HTMLElement && document.contains(prevFocus.current)) prevFocus.current.focus({ preventScroll: true }); prevFocus.current = null; };
   }, [headId]);
+  const [decidingId, setDecidingId] = useState("");
+  const deciding = decidingId === headId && headId !== undefined;
   const decide = async (a: Approval, approve: boolean, grantScope = "") => {
+    if (decidingId === a.id) return;
+    setDecidingId(a.id);
     try {
       await postJson<OkResponse>(`/local/v1/approvals/${a.id}/${approve ? "approve" : "reject"}`, {
         reason: reasons[a.id] ?? "",
@@ -148,6 +152,7 @@ export function ApprovalsPanel({
       reload();
     } catch {
       toast.error("处理失败，可能已过期，刷新看看");
+      setDecidingId("");
       reload();
     }
   };
@@ -200,10 +205,11 @@ export function ApprovalsPanel({
         />
       )}
     <div
+      key={a.id}
       data-mb-approval-card="" ref={cardRef} tabIndex={-1}
       role="alertdialog"
       aria-label={approvalTitle(a)}
-      className="pointer-events-auto w-full max-w-full shrink-0 rounded-xl bg-card p-5 shadow-panel"
+      className="mb-anim-card pointer-events-auto w-full max-w-full shrink-0 rounded-xl bg-card p-5 shadow-panel"
     >
       <div className="flex flex-col gap-3 text-sm">
         {/* Title owns its row (Muse card): the queue count used to
@@ -246,7 +252,7 @@ export function ApprovalsPanel({
           <Button
             variant="secondary"
             size="lg"
-            className="mb-hit mb-hit-y8 h-11 flex-1"
+            className="mb-hit mb-hit-y8 h-11 flex-1" disabled={deciding}
             onClick={() => {
               // First tap opens the reason box (never send an
               // empty-reason reject by accident); second confirms.
@@ -263,7 +269,7 @@ export function ApprovalsPanel({
           >
             {rejectArmed[a.id] ? "确认拒绝（理由可不填）" : "拒绝"}
           </Button>
-          <Button size="lg" className="mb-hit mb-hit-y8 h-11 flex-1" onClick={() => void decide(a, true)}>
+          <Button size="lg" className="mb-hit mb-hit-y8 h-11 flex-1" disabled={deciding} onClick={() => void decide(a, true)}>
             批准
           </Button>
         </div>
@@ -280,12 +286,12 @@ export function ApprovalsPanel({
           />
         </Button>
         {moreOpen[a.id] && (
-          <div className="flex flex-col gap-2">
+          <div className="mb-anim-fade flex flex-col gap-2">
             <div className="flex flex-wrap gap-2">
-              <Button size="lg" variant="outline" className="mb-hit mb-hit-y8 h-11" onClick={() => void decide(a, true, "task")}>
+              <Button size="lg" variant="outline" className="mb-hit mb-hit-y8 h-11" disabled={deciding} onClick={() => void decide(a, true, "task")}>
                 本任务内同类都批（2 小时）
               </Button>
-              <Button size="lg" variant="outline" className="mb-hit mb-hit-y8 h-11" onClick={() => void decide(a, true, "dir")}>
+              <Button size="lg" variant="outline" className="mb-hit mb-hit-y8 h-11" disabled={deciding} onClick={() => void decide(a, true, "dir")}>
                 本目录同类都批（2 小时）
               </Button>
             </div>

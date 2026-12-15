@@ -228,7 +228,7 @@ export default function Tools() {
         <Input value={query} onChange={(e)=>setQuery(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" className="h-12 rounded-full border-2 pr-12 pl-12 text-base shadow-none" />
       </div>
       <div className="flex flex-wrap gap-2 pt-4 pb-1">
-        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} aria-pressed={cat===c} onClick={()=>setCat(c)} className="shrink-0 rounded-full active:scale-95">{c}</Button>))}
+        {(catOpen?cats:cats.slice(0,6)).map((c)=>(<Button key={c} variant={cat===c?"default":"secondary"} aria-pressed={cat===c} onClick={()=>setCat(c)} className="shrink-0 rounded-full mb-press">{c}</Button>))}
         {cats.length>6 && <Button variant="secondary" onClick={()=>setCatOpen(v=>!v)} className="shrink-0 rounded-full">{catOpen?"收起":"更多 ⌄"}</Button>}
       </div>
       <div className="flex flex-wrap gap-2 pt-2 text-xs"><Badge variant={market.connected?"ok":"bad"}>{market.connected?"1MCP 已连接":"1MCP 未连接"}</Badge><Badge variant="secondary">已加载 {market.total} 个工具</Badge><Badge variant="secondary">开放 {market.exposed} 个</Badge></div>

@@ -157,7 +157,7 @@ export function ControlBar({ task, onSent }: { task: TaskInfo; onSent?: () => vo
   const statusWord = TASK_STATUS_LABEL[task.status];
   const clock = clockElapsed(task, finished && task.finished_at ? new Date(task.finished_at).getTime() : waiting && task.waiting_since ? new Date(task.waiting_since).getTime() : now);
   const typing = text.trim().length > 0 && !(finished && task.status !== "done");
-  const iconBtn = "mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground active:scale-95 disabled:opacity-50";
+  const iconBtn = "mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:text-foreground mb-press disabled:opacity-50";
   const menuItem = "h-auto w-full justify-start gap-2 rounded-full px-3 py-2 text-left font-normal";
 
   return (
@@ -197,7 +197,7 @@ export function ControlBar({ task, onSent }: { task: TaskInfo; onSent?: () => vo
             disabled={busy}
             aria-label={finished ? "发送后续指令" : "发送纠偏（长按或按住 Shift 激活立即发送）"}
             title={finished ? "发送后续指令（排队送达）" : "发送（排队送达）；长按或 Shift+回车立即纠偏"}
-            className="mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+            className="mb-anim-control mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 mb-press disabled:opacity-50"
             onKeyDown={() => { suppressClick.current = false; }}
             onClick={(e) => {
               /* Keyboard Enter/Space and assistive tech land here
@@ -234,11 +234,11 @@ export function ControlBar({ task, onSent }: { task: TaskInfo; onSent?: () => vo
             <ArrowUpIcon className="size-4" />
           </button>
         ) : (
-          <>
+          <span key="controls" className="mb-anim-control flex shrink-0 items-center gap-1">
             {!finished && (<>
             <button
               type="button" disabled={busy} aria-label="停止" title="停止"
-              className="mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 active:scale-95 disabled:opacity-50"
+              className="mb-capsule-btn mb-hit mb-hit-6 inline-flex shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition hover:bg-primary/90 mb-press disabled:opacity-50"
               onClick={async () => {
                 if (await confirm({ key: "stop-task", title: "停止这个任务？", description: "不可逆：后续写文件/跑命令会被拒绝，正在跑的命令会被取消。保留：已改文件和任务记录不动。", confirmLabel: "停止", destructive: true })) void act("stop");
               }}
@@ -289,7 +289,7 @@ export function ControlBar({ task, onSent }: { task: TaskInfo; onSent?: () => vo
               <FolderIcon className="size-4" />
             </button>
             </>)}
-          </>
+          </span>
         )}
         {menu && (
           <>

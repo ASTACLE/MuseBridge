@@ -153,7 +153,7 @@ function NavButton({
           <Icon className="size-4 shrink-0" />
         </span>
         {showBadge && (
-          <span className="mb-nav-badge">{badge > 99 ? "99+" : badge}</span>
+          <span className="mb-nav-badge"><span key={badge} className="mb-anim-num">{badge > 99 ? "99+" : badge}</span></span>
         )}
       </span>
       <span className="mb-nav-label">{item.label}</span>
@@ -206,16 +206,17 @@ function Shell() {
     return isPage(h) ? h : "tasks";
   });
   const [history, setHistory] = useState<Page[]>([]);
-  const goPage = (p: Page) => { if (p !== page) { setHistory(h => [...h.slice(-20), page]); setPage(p); window.history.replaceState(null, "", `#${p}`); } };
-  const goBack = () => { const prev = history[history.length-1]; if (prev) { setHistory(h => h.slice(0,-1)); setPage(prev); window.history.replaceState(null, "", `#${prev}`); } };
+  const [pageDir, setPageDir] = useState(1);
+  const goPage = (p: Page) => { if (p !== page) { setPageDir(Math.sign(PAGES.indexOf(p) - PAGES.indexOf(page)) || 1); setHistory(h => [...h.slice(-20), page]); setPage(p); window.history.replaceState(null, "", `#${p}`); } };
+  const goBack = () => { const prev = history[history.length-1]; if (prev) { setPageDir(-1); setHistory(h => h.slice(0,-1)); setPage(prev); window.history.replaceState(null, "", `#${prev}`); } };
   useEffect(() => {
     const onHash = () => {
       const h = location.hash.replace("#", "");
-      if (isPage(h)) setPage(h);
+      if (isPage(h)) { setPageDir(Math.sign(PAGES.indexOf(h) - PAGES.indexOf(page)) || 1); setPage(h); }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [page]);
   // Default follows the narrow-shell breakpoint (lib/breakpoints
   // is the one source; CSS switches at the same width): wide
   // windows start expanded, narrow start folded. A manual toggle
@@ -307,10 +308,10 @@ function Shell() {
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={page}
-                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.2, 0, 0, 1] }}
+                  initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: 16 * pageDir }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, transition: { duration: reduceMotion ? 0 : 0.15 } }}
+                  transition={{ duration: reduceMotion ? 0 : 0.2, ease: [0.23, 1, 0.32, 1] }}
                   className={cn("mb-page mx-auto w-full px-6", page === "tasks" ? "mb-tasks-page h-full max-w-none pt-4 pb-2" : "max-w-6xl py-6")}
                 >
                   <ErrorBoundary key={page}>
@@ -333,7 +334,7 @@ function Shell() {
 }
 
 function PageSkeleton() {
-  return <div className="flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>;
+  return <div className="mb-anim-swap flex flex-col gap-3" aria-label="加载中"><Skeleton className="h-8 w-48" /><Skeleton className="h-4 w-72" /><Skeleton className="h-40 w-full" /></div>;
 }
 
 export default function App() {

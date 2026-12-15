@@ -368,11 +368,11 @@ export function buildStream(events: ActivityEvent[]): StreamItem[] {
  * is explicit 24px on all corners (Muse mobile sample); width
  * floors when the bubble carries folded rows so the summary
  * label can never be squeezed into vertical text. */
-export function AssistantBubble({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
+export function AssistantBubble({ children, wide = false, className }: { children: ReactNode; wide?: boolean; className?: string }) {
   return (
     <div data-mb-assistant-bubble="" className={cn(
       "mr-auto max-w-3/4 rounded-xl mb-assistant-bubble px-4 py-3 text-sm leading-relaxed sm:max-w-md",
-      wide ? "w-full" : "w-fit",
+      wide ? "w-full" : "w-fit", className,
     )}>{children}</div>
   );
 }
@@ -454,7 +454,7 @@ export function GroupLine({ category, events, now, defaultOpen = false, bare = f
         <ChevronRightIcon className={cn("mt-1 size-3.5 shrink-0 transition-transform", shown && "rotate-90")} />
       </button>
       {shown && (
-        <div className="ml-2 border-l pl-3">
+        <div className="mb-anim-fade ml-2 border-l pl-3">
           {events.map((e) => (
             <EventDetail key={e.id} e={e} />
           ))}
@@ -468,11 +468,11 @@ export function GroupLine({ category, events, now, defaultOpen = false, bare = f
  * the narrative flow (no big card), then one grey summary line
  * （验证通过 · N 个测试 · 已部署 · 改动 N 个文件） that expands
  * to the evidence/file detail on click. */
-export function FinishLine({ e, groups = [], now, children }: { e: ActivityEvent; groups?: ToolGroup[]; now?: number; children?: ReactNode }) {
+export function FinishLine({ e, groups = [], now, children, className }: { e: ActivityEvent; groups?: ToolGroup[]; now?: number; children?: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
   const { conclusion, line, details } = finishSummary(e);
   return (
-    <AssistantBubble wide={groups.length > 0 || !!children}>
+    <AssistantBubble wide={groups.length > 0 || !!children} className={className}>
       <p className="flex items-start gap-2 text-sm leading-relaxed">
         <CheckIcon className="mt-1 size-4 shrink-0 text-ok-foreground" />
         <span className="min-w-0 flex-1">{conclusion}</span>
@@ -490,7 +490,7 @@ export function FinishLine({ e, groups = [], now, children }: { e: ActivityEvent
         </Button>
       )}
       {open && details.length > 0 && (
-        <ul className="mt-1 ml-2 flex flex-col gap-1 border-l pl-3">
+        <ul className="mb-anim-fade mt-1 ml-2 flex flex-col gap-1 border-l pl-3">
           {details.map((d) => (
             <li key={d} className="text-xs leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{d}</li>
           ))}
