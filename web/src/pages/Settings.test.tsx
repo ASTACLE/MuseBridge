@@ -159,4 +159,45 @@ describe("Settings unknown state", () => {
     render(<Settings />);
     expect(await screen.findByText(/审查者在线（最近 5 分钟内有轮询），待审查队列 1 条/)).toBeInTheDocument();
   });
+
+  it("云端独立审查进程一键启用：唯一在线节点默认选，下发不带明文", async () => {
+    const posts: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/local/v1/reviewer/provision" && init?.method === "POST") {
+        posts.push({ url, body: JSON.parse(String(init.body)) });
+        return { ok: true, json: async () => ({ ok: true, token_id: "tok_r", job_id: "mesh_1", node_id: "tok_b", node_name: "云端节点", file_name: "reviewer-token.txt", created: true }) };
+      }
+      if (url === "/local/v1/settings")
+        return { ok: true, json: async () => ({ auto_continue: true, approval_mode: "auto" }) };
+      if (url === "/local/v1/nodes")
+        return {
+          ok: true,
+          json: async () => ({
+            nodes: [
+              { token_id: "tok_b", name: "云端节点", role: "worker", online: true, mesh: { file_transfer: true } },
+              { token_id: "tok_r", name: "云端独立审查进程", role: "reviewer", online: true, mesh: { file_transfer: false } },
+              { token_id: "tok_off", name: "离线节点", role: "worker", online: false, mesh: { file_transfer: true } },
+            ],
+          }),
+        };
+      if (url === "/local/v1/security-stats")
+        return {
+          ok: true,
+          json: async () => ({
+            policy: { allowed: 0, asked: 0, denied: 0, granted: 0, approved: 0, rejected: 0, replayed: 0 },
+            approval_pass_rate: 0, stall_false_alarm_rate: 0, stall: { episodes: 0, false_alarms: 0 },
+            review_queue_depth: 0, reviewer_online: false, reviewer_last_seen: null,
+          }),
+        };
+      return { ok: true, json: async () => ({ autostart: true }) };
+    }));
+    render(<Settings />);
+    expect(await screen.findByText(/只有一个在线节点，已默认选「云端节点」/)).toBeInTheDocument();
+    expect(screen.getByText(/审查者是云端独立审查进程（不用副账号）/)).toBeInTheDocument();
+    expect(screen.queryByText(/独立 Muse 身份/)).not.toBeInTheDocument();
+    const select = screen.getByLabelText("审查进程下发节点") as HTMLSelectElement;
+    expect(select.value).toBe("tok_b");
+    await userEvent.click(screen.getByRole("button", { name: "一键启用/轮换审查者" }));
+    expect(posts).toEqual([{ url: "/local/v1/reviewer/provision", body: { node_id: "tok_b" } }]);
+  });
 });

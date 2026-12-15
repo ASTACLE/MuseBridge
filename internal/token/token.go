@@ -23,12 +23,28 @@ const (
 	StatusDisabled = "disabled"
 )
 
+// Role values for a token. Worker is the ordinary Muse account
+// credential (absent in old records = worker). Reviewer is the
+// cloud independent-review process identity (2026-12-15): it
+// holds no operation scopes and no roots, and the gateway
+// confines it to the review queue / verdict / whoami routes —
+// it can judge grey approvals but can never touch files, exec,
+// mesh or reports. The role is enforced in middleware, not by
+// scopes alone, so even a mis-edited scope cannot widen it.
+const (
+	RoleWorker   = "worker"
+	RoleReviewer = "reviewer"
+)
+
 // Token is one Muse's credential. Hash is the SHA-256 hex of the
 // plaintext token; the plaintext itself is never stored anywhere.
 type Token struct {
-	ID     string   `json:"id"`
-	Name   string   `json:"name"`
-	Hash   string   `json:"hash"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Hash string `json:"hash"`
+	// Role is worker (default, absent in old records) or
+	// reviewer (cloud independent-review process; see Role*).
+	Role   string   `json:"role,omitempty"`
 	Scopes Scopes   `json:"scopes"`
 	Roots  []string `json:"roots"`
 	Status string   `json:"status"`
@@ -60,6 +76,7 @@ type Token struct {
 type Public struct {
 	ID             string    `json:"id"`
 	Name           string    `json:"name"`
+	Role           string    `json:"role"`
 	Scopes         Scopes    `json:"scopes"`
 	Roots          []string  `json:"roots"`
 	Status         string    `json:"status"`
@@ -72,12 +89,21 @@ type Public struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// EffectiveRole returns the token's role: reviewer only when
+// stored as such, worker otherwise (old records have no role).
+func (t *Token) EffectiveRole() string {
+	if t.Role == RoleReviewer {
+		return RoleReviewer
+	}
+	return RoleWorker
+}
+
 // Public returns the token without its hash.
 func (t *Token) Public() Public {
 	roots := make([]string, len(t.Roots))
 	copy(roots, t.Roots)
 	return Public{
-		ID: t.ID, Name: t.Name, Scopes: t.Scopes, Roots: roots,
+		ID: t.ID, Name: t.Name, Role: t.EffectiveRole(), Scopes: t.Scopes, Roots: roots,
 		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, VirtualIP: t.VirtualIP, Mesh: t.Mesh.Normalized(), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
 }
@@ -121,9 +147,10 @@ func (t *Token) Matches(plaintext string) bool {
 }
 
 // AllowsOp reports whether this token may perform op. A disabled
-// token allows nothing.
+// token allows nothing; a reviewer token allows no operation at
+// all, even if its stored scopes were somehow widened.
 func (t *Token) AllowsOp(op Op) bool {
-	return t.Status == StatusActive && t.Scopes.Allows(op)
+	return t.Status == StatusActive && t.EffectiveRole() != RoleReviewer && t.Scopes.Allows(op)
 }
 
 // AllowsPath reports whether abs (already resolved through the path

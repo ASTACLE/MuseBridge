@@ -24,7 +24,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/whoami", s.requireAuth(func(w http.ResponseWriter, r *http.Request, tok *token.Token) {
 		// Auth-only identity check for node tools: no MCP, no file
 		// access, just "this key is valid and belongs to X".
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token_id": tok.ID, "name": tok.Name})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "token_id": tok.ID, "name": tok.Name, "role": tok.EffectiveRole()})
 	}))
 	mux.HandleFunc("/api/v1/watchdog/tasks", s.requireAuth(s.watchdogTasksHandler))
 	mux.HandleFunc("/api/v1/watchdog/claim", s.requireAuth(s.watchdogClaimHandler))
@@ -92,6 +92,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/grants/{id}/revoke", s.localGrantRevokeHandler)
 	mux.HandleFunc("/local/v1/security-stats", s.localSecurityStatsHandler)
 	mux.HandleFunc("/local/v1/auto-review/resume", s.localAutoReviewResumeHandler)
+	mux.HandleFunc("/local/v1/reviewer/provision", s.localReviewerProvisionHandler)
 	mux.HandleFunc("/local/v1/events", s.localEventsHandler)
 	mux.HandleFunc("/local/v1/tasks/{id}/changes", s.localTaskChangesHandler)
 	mux.HandleFunc("/local/v1/tasks/{id}/undo", s.localTaskUndoHandler)
@@ -141,10 +142,6 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/local/v1/market", s.localMarketHandler)
 	mux.HandleFunc("/local/v1/market/switch", s.localMarketSwitchHandler)
 	mux.HandleFunc("/local/v1/market/test", s.localMarketTestHandler)
-	mux.HandleFunc("/local/v1/github-sync", s.localGitHubSyncHandler)
-	mux.HandleFunc("/local/v1/github-sync/install", s.localGitHubSyncInstallHandler)
-	mux.HandleFunc("/local/v1/github-sync/sync", s.localGitHubSyncNowHandler)
-	mux.HandleFunc("/local/v1/github-sync/disconnect", s.localGitHubSyncDisconnectHandler)
 	mux.HandleFunc("/local/v1/mcp/upgrade", s.localMCPUpgradeHandler)
 	mux.HandleFunc("/local/v1/onemcp/settings", s.localOneMCPSettingsHandler)
 	mux.HandleFunc("/local/v1/onemcp/update", s.localOneMCPUpdateHandler)

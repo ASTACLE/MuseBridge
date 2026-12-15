@@ -22,7 +22,10 @@ import (
 
 // tokenRequest is the POST /local/v1/tokens body.
 type tokenRequest struct {
-	Name   string   `json:"name"`
+	Name string `json:"name"`
+	// Role: "" / "worker" (default) or "reviewer" (cloud
+	// independent-review process; scopes/roots forced empty).
+	Role   string   `json:"role"`
 	Search bool     `json:"search"`
 	Read   bool     `json:"read"`
 	Write  bool     `json:"write"`
@@ -70,6 +73,21 @@ func (s *Server) tokensCreateHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	var req tokenRequest
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if req.Role == token.RoleReviewer {
+		// Reviewer identity: no scopes, no roots, no 1MCP root
+		// validation — the store forces all of that empty.
+		tok, plaintext, err := s.tokens.CreateWithRole(req.Name, token.Scopes{}, nil, token.RoleReviewer)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, tokenResponse{Public: tok.Public(), Plaintext: plaintext})
+		return
+	}
+	if req.Role != "" && req.Role != token.RoleWorker {
+		writeAPIError(w, http.StatusBadRequest, "role 只能是 worker 或 reviewer")
 		return
 	}
 	roots := s.resolveTokenRoots(req.Roots)

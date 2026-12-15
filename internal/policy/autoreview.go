@@ -14,7 +14,7 @@ import (
 //   - AutoSafe: the rule table itself is sure (read-only GET/HEAD
 //     to an allowlisted host, no payload) — approved directly,
 //     audited, weak line in the stream.
-//   - AutoGrey: an independent reviewer Muse (a different account
+//   - AutoGrey: the cloud independent-review process (separate
 //     identity, isolated context: only the user's original
 //     instruction, the current plan step and the full action —
 //     never the worker's own narration or tool outputs) decides.

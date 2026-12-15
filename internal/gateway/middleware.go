@@ -127,6 +127,40 @@ func (s *Server) authenticate(r *http.Request) (*token.Token, int) {
 	return tok, 0
 }
 
+// reviewerAllowedPath is the whole surface a reviewer-role
+// token (cloud independent-review process) may reach: read the
+// grey queue, deliver a verdict, and whoami. Everything else —
+// report, roots, heartbeat, node status, mesh, files, exec —
+// is 403 at the middleware layer, before any handler runs, so
+// a leaked reviewer credential cannot be repurposed as a
+// worker even if its scopes were somehow widened.
+func reviewerAllowedPath(path string) bool {
+	switch path {
+	case "/api/v1/approvals/review-queue", "/api/v1/whoami":
+		return true
+	}
+	const prefix = "/api/v1/approvals/"
+	if strings.HasPrefix(path, prefix) && strings.HasSuffix(path, "/review") {
+		id := strings.TrimSuffix(strings.TrimPrefix(path, prefix), "/review")
+		return id != "" && !strings.Contains(id, "/")
+	}
+	return false
+}
+
+// rejectReviewerOutOfScope answers 403 when a reviewer token
+// reaches outside its three routes. Returns true when it
+// answered (caller must stop). Applied in every auth wrapper
+// (requireAuth/requireOp/requireScope) so no route family can
+// forget it.
+func (s *Server) rejectReviewerOutOfScope(w http.ResponseWriter, r *http.Request, tok *token.Token) bool {
+	if tok.EffectiveRole() != token.RoleReviewer || reviewerAllowedPath(r.URL.Path) {
+		return false
+	}
+	s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "forbidden: reviewer role")
+	writeJSON(w, http.StatusForbidden, map[string]any{"error": "审查者身份只能访问审查队列和裁决接口"})
+	return true
+}
+
 // requireAuth wraps a handler that needs any valid token (no
 // operation switch), for example /api/v1/roots. Every check — pass
 // or fail — writes one audit line (design doc section 3 item 10);
@@ -136,6 +170,9 @@ func (s *Server) requireAuth(next func(w http.ResponseWriter, r *http.Request, t
 		tok, status := s.authenticate(r)
 		if status != 0 {
 			s.rejectUnauth(w, r, status)
+			return
+		}
+		if s.rejectReviewerOutOfScope(w, r, tok) {
 			return
 		}
 		if isTransferRequest(r) {
@@ -173,6 +210,9 @@ func (s *Server) requireOp(op token.Op, tool string, next func(w http.ResponseWr
 		tok, status := s.authenticate(r)
 		if status != 0 {
 			s.rejectUnauth(w, r, status)
+			return
+		}
+		if s.rejectReviewerOutOfScope(w, r, tok) {
 			return
 		}
 		s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "ok")
@@ -280,6 +320,9 @@ func (s *Server) requireScope(op token.Op, next func(w http.ResponseWriter, r *h
 		tok, status := s.authenticate(r)
 		if status != 0 {
 			s.rejectUnauth(w, r, status)
+			return
+		}
+		if s.rejectReviewerOutOfScope(w, r, tok) {
 			return
 		}
 		if !tok.Scopes.Allows(op) {

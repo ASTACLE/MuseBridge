@@ -209,7 +209,7 @@ func (s *Server) localNodesHandler(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for _, tok := range tokens {
 		entry := map[string]any{
-			"token_id": tok.ID, "name": tok.Name, "device": tok.Device,
+			"token_id": tok.ID, "name": tok.Name, "role": tok.Role, "device": tok.Device,
 			"network_enabled": tok.NetworkEnabled, "online": false, "mesh": tok.Mesh.Normalized(),
 		}
 		if n, ok := reported[tok.ID]; ok {

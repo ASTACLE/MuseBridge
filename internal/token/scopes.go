@@ -51,12 +51,21 @@ func (s Scopes) Any() bool {
 // roots that are absolute paths. Whether the roots are inside the
 // 1MCP allowed directories is checked separately by the caller, which
 // has the MCP client (store.go has none).
-func ValidateCreate(name string, scopes Scopes, roots []string) error {
+// ValidateName checks only the display name. Reviewer tokens
+// carry no scopes/roots, so this is their whole validation.
+func ValidateName(name string) error {
 	if strings.TrimSpace(name) == "" {
 		return fmt.Errorf("先给这个账号起个名字")
 	}
 	if len(name) > 64 {
 		return fmt.Errorf("名字太长了，最多 64 个字")
+	}
+	return nil
+}
+
+func ValidateCreate(name string, scopes Scopes, roots []string) error {
+	if err := ValidateName(name); err != nil {
+		return err
 	}
 	if !scopes.Any() {
 		return fmt.Errorf("至少勾一个权限（搜索、读、写、执行）")

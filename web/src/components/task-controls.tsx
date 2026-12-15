@@ -298,7 +298,7 @@ export function ControlBar({ task, onSent }: { task: TaskInfo; onSent?: () => vo
               <div className="flex flex-col px-1 py-1" role="radiogroup" aria-label="审批档位">
                 {([
                   ["ask", "默认审批", "越界问你"],
-                  ["auto", "自动审查", "规则+独立 Muse 审查"],
+                  ["auto", "自动审查", "规则+云端独立审查进程"],
                   ["full", "完全允许", "多数不问；读受保护路径/越界/跨节点仍弹卡，deny 硬线直接拒绝"],
                 ] as const).map(([value, label, desc]) => (
                   <Button key={value} type="button" variant="ghost" role="radio" aria-checked={mode === value}

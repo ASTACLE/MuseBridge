@@ -22,6 +22,11 @@ type SettingsData = {
   net_allowlist?: string[];
 };
 
+type ReviewerNode = {
+  token_id: string; name?: string; node_name?: string; role?: string;
+  online?: boolean; mesh?: { file_transfer?: boolean };
+};
+
 type SecurityStats = {
   policy: { allowed: number; asked: number; denied: number; granted: number; approved: number; rejected: number; replayed: number; auto_approved?: number; review_approved?: number; review_rejected?: number };
   auto_paused?: boolean;
@@ -60,6 +65,31 @@ export default function Settings() {
     : settingsLoad.data?.auto_continue ? "auto" : "ask";
   const sandboxOn = settingsLoad.data?.sandbox_enabled ?? true;
   const statsLoad = useLoad<SecurityStats>(() => getJson<SecurityStats>("/local/v1/security-stats"), { pollMs: 5000 });
+  /* Cloud reviewer provision: pick an online node, MB mints/
+   * rotates the reviewer identity and delivers it as
+   * reviewer-token.txt through the mesh file channel. The
+   * plaintext never reaches this page. */
+  const nodesLoad = useLoad<ReviewerNode[]>(
+    () => getJson<{ nodes?: ReviewerNode[] }>("/local/v1/nodes").then((d) => d.nodes ?? []),
+    { pollMs: 5000 },
+  );
+  const onlineNodes = (nodesLoad.data ?? []).filter((n) => n.online && n.role !== "reviewer");
+  const [reviewerNodePick, setReviewerNodePick] = useState<string | null>(null);
+  const reviewerNodeId = reviewerNodePick && onlineNodes.some((n) => n.token_id === reviewerNodePick)
+    ? reviewerNodePick
+    : onlineNodes.length === 1 ? onlineNodes[0].token_id : "";
+  const reviewerNode = onlineNodes.find((n) => n.token_id === reviewerNodeId);
+  const [provisioning, setProvisioning] = useState(false);
+  const provisionReviewer = async () => {
+    if (!reviewerNodeId || provisioning) return;
+    setProvisioning(true);
+    try {
+      const out = await postJson<{ node_name?: string; created?: boolean }>("/local/v1/reviewer/provision", { node_id: reviewerNodeId });
+      toast.success(`审查者身份已${out.created ? "创建" : "轮换"}并下发到「${out.node_name ?? reviewerNode?.name ?? "所选节点"}」，云端审查进程读 share/inbox/reviewer-token.txt 后开始轮询`);
+      statsLoad.reload?.();
+    } catch (e) { toast.error(`启用失败：${errorText(e)}`); }
+    finally { setProvisioning(false); }
+  };
   const autostart = autostartLoad.data?.autostart ?? false;
   const settingsReady = settingsLoad.ready;
   const saveRepo = async () => {
@@ -310,7 +340,7 @@ export default function Settings() {
           <div className="flex flex-col gap-1" role="radiogroup" aria-label="审批档位">
             {([
               ["ask", "默认审批 Ask for approval", "越界动作问你，批准卡在胶囊上方"],
-              ["auto", "自动审查 Approve for me", "规则表明确安全直接批，灰区独立 Muse 审查，敏感永不自批等你"],
+              ["auto", "自动审查 Approve for me", "规则表明确安全直接批，灰区云端独立审查进程审查，敏感永不自批等你"],
               ["full", "完全允许 Full access", "多数动作不问直接放行；仍弹卡：读受保护路径、越界、跨节点；deny 硬线直接拒绝，沙箱开关独立"],
             ] as const).map(([value, label, desc]) => (
               <Button key={value} type="button" variant="ghost" role="radio" aria-checked={approvalMode === value}
@@ -342,14 +372,54 @@ export default function Settings() {
             </p>
           )}
           <p className="text-muted-foreground">
-            自动审查的审查者是独立 Muse 身份，隔离上下文只看你的原指令、计划当前步和完整动作，干活的 Muse 不能审自己；
-            没人审查就等你，不无审查放行；连续拒绝 3 次自动暂停。沙箱与审批档位分开，改档位不动沙箱。
+            自动审查的审查者是云端独立审查进程（不用副账号）：它和干活的 Muse 同机但独立进程、独立上下文，
+            只看你的原指令、计划当前步和完整动作，干活的 Muse 不能审自己；审查者身份只能看审查队列和裁决，
+            碰不了文件、执行和组网。没人审查就等你，不无审查放行；连续拒绝 3 次自动暂停。沙箱与审批档位分开，改档位不动沙箱。
             {statsLoad.data && typeof statsLoad.data.reviewer_online === "boolean" ? (
               statsLoad.data.reviewer_online
                 ? ` 审查者在线（最近 5 分钟内有轮询），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条。`
                 : ` 审查者未接入（最近 5 分钟内没人轮询审查队列），待审查队列 ${statsLoad.data.review_queue_depth ?? 0} 条；灰区会等你批准，不会自动批。`
             ) : statsLoad.data ? " 审查者状态未知（接口没返回）。" : " 审查者状态加载中…"}
           </p>
+          <div className="flex flex-col gap-2">
+            <div className="font-medium">云端独立审查进程</div>
+            <p className="text-muted-foreground">
+              一键创建或轮换审查者身份，并经文件互传下发到所选在线节点（reviewer-token.txt，落到节点 share/inbox/）。
+              令牌明文不会显示在这页；再次点击即轮换，旧令牌立刻失效。目标节点要在线且文件互传档位已开。
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="审查进程下发节点"
+                className="h-9 max-w-xs rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50"
+                value={reviewerNodeId}
+                disabled={onlineNodes.length === 0 || provisioning}
+                onChange={(e) => setReviewerNodePick(e.target.value)}
+              >
+                {onlineNodes.length === 0 && <option value="">没有在线节点</option>}
+                {onlineNodes.length > 1 && reviewerNodeId === "" && <option value="">选一个在线节点</option>}
+                {onlineNodes.map((n) => (
+                  <option key={n.token_id} value={n.token_id}>
+                    {n.node_name && n.node_name !== n.name ? `${n.name}（${n.node_name}）` : n.name}
+                  </option>
+                ))}
+              </select>
+              <Button variant="outline" disabled={!reviewerNodeId || provisioning} onClick={() => void provisionReviewer()}>
+                {provisioning ? "下发中…" : "一键启用/轮换审查者"}
+              </Button>
+            </div>
+            <p className="text-muted-foreground">
+              {!nodesLoad.data
+                ? "在线节点加载中…"
+                : onlineNodes.length === 0
+                  ? "现在没有在线节点：先让云端节点的 MuseMesh 上线，再回来启用。"
+                  : onlineNodes.length === 1
+                    ? `只有一个在线节点，已默认选「${onlineNodes[0].name}」。`
+                    : `有 ${onlineNodes.length} 个在线节点，选审查进程跑在哪个节点上。`}
+              {reviewerNode && reviewerNode.mesh?.file_transfer === false
+                ? " 所选节点的文件互传没开：先在节点总控把档位开到「可传文件」或以上，否则下发会被拒绝。"
+                : ""}
+            </p>
+          </div>
         </CardContent>
       </Card>
 
@@ -385,7 +455,7 @@ export default function Settings() {
               审批通过率 {Math.round(statsLoad.data.approval_pass_rate * 100)}%（批 {statsLoad.data.policy.approved} / 拒 {statsLoad.data.policy.rejected}）·
               静默误判率 {Math.round(statsLoad.data.stall_false_alarm_rate * 100)}%（{statsLoad.data.stall.false_alarms}/{statsLoad.data.stall.episodes} 次）·
               审批重放拦截 {statsLoad.data.policy.replayed} 次 ·
-              自动审查：规则直批 {statsLoad.data.policy.auto_approved ?? 0} · 独立审查批 {statsLoad.data.policy.review_approved ?? 0} ·
+              自动审查：规则直批 {statsLoad.data.policy.auto_approved ?? 0} · 审查进程批 {statsLoad.data.policy.review_approved ?? 0} ·
               审查转你 {statsLoad.data.policy.review_rejected ?? 0}
               {statsLoad.data.auto_paused ? " · 已熔断暂停" : ""}
             </p>
@@ -394,7 +464,7 @@ export default function Settings() {
           )}
           {statsLoad.data?.auto_paused && (
             <div className="flex items-center gap-2">
-              <p className="flex-1 text-warn-foreground">独立审查连续拒绝 3 次，自动审查已暂停，批准请求都等你。</p>
+              <p className="flex-1 text-warn-foreground">审查进程连续拒绝 3 次，自动审查已暂停，批准请求都等你。</p>
               <Button variant="outline" onClick={async () => {
                 try { await postJson<OkResponse>("/local/v1/auto-review/resume", {}); toast.success("自动审查已恢复"); statsLoad.reload?.(); }
                 catch { toast.error("恢复失败"); }

@@ -80,7 +80,7 @@ func (s *Server) accountsListHandler(w http.ResponseWriter, r *http.Request) {
 			state = "online"
 		}
 		row := map[string]any{
-			"id": a.ID, "name": a.Name, "scopes": a.Scopes, "roots": a.Roots,
+			"id": a.ID, "name": a.Name, "role": a.Role, "scopes": a.Scopes, "roots": a.Roots,
 			"state": state, "running_tasks": running[a.ID],
 			"created_at": a.CreatedAt, "has_access_key": hasKey[a.ID],
 			"network_enabled": a.NetworkEnabled, "mesh": a.Mesh.Normalized(),
@@ -219,13 +219,21 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 	if req.Roots != nil {
 		roots = s.resolveTokenRoots(*req.Roots)
 	}
-	if err := token.ValidateCreate(name, scopes, roots); err != nil {
-		writeError(w, err)
-		return
-	}
-	if err := s.validateTokenRoots(r.Context(), roots); err != nil {
-		writeError(w, err)
-		return
+	if cur.EffectiveRole() == token.RoleReviewer {
+		// Reviewer identity: rename only. Scopes/roots are
+		// forced empty in the store; never validate them as a
+		// worker account (that would refuse every rename) and
+		// never let this form widen it.
+		scopes, roots = token.Scopes{}, []string{}
+	} else {
+		if err := token.ValidateCreate(name, scopes, roots); err != nil {
+			writeError(w, err)
+			return
+		}
+		if err := s.validateTokenRoots(r.Context(), roots); err != nil {
+			writeError(w, err)
+			return
+		}
 	}
 	tok, err := s.tokens.Update(r.PathValue("id"), name, scopes, roots)
 	if err != nil {

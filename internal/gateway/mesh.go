@@ -139,6 +139,12 @@ func (s *Server) meshJobStillAllowed(j *meshJob) bool {
 	}
 	switch j.Kind {
 	case meshKindFile:
+		if j.FromID == "local" {
+			// User-initiated from the local console (e.g.
+			// reviewer provision): no sender account exists,
+			// only the receiver's switch gates delivery.
+			return to.Mesh.CanFileTransfer()
+		}
 		from, err := s.tokens.Get(j.FromID)
 		return err == nil && from.Status == token.StatusActive && from.Mesh.CanFileTransfer() && to.Mesh.CanFileTransfer()
 	case meshKindFolderList, meshKindFolderRead:
@@ -167,6 +173,9 @@ func (s *Server) meshSpoolDir() string {
 // meshCreate validates permissions and enqueues a job. from is nil for
 // user-initiated jobs from the local console.
 func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*meshJob, int, string) {
+	if to.EffectiveRole() == token.RoleReviewer {
+		return nil, http.StatusForbidden, "reviewer identity is not a mesh node"
+	}
 	if to.Status != token.StatusActive {
 		return nil, http.StatusForbidden, "target account is disabled"
 	}
@@ -181,7 +190,10 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	}
 	switch job.Kind {
 	case meshKindFile:
-		if from == nil || !from.Mesh.CanFileTransfer() || !to.Mesh.CanFileTransfer() {
+		// from == nil is the local user (console/provision):
+		// only the receiver's file switch gates it. A node
+		// sender needs its own switch too.
+		if !to.Mesh.CanFileTransfer() || (from != nil && !from.Mesh.CanFileTransfer()) {
 			return nil, http.StatusForbidden, "file transfer switch is off for sender or receiver"
 		}
 	case meshKindFolderList, meshKindFolderRead:
@@ -256,6 +268,55 @@ func (s *Server) meshCreate(from *token.Token, to *token.Token, job *meshJob) (*
 	}
 	s.auditLog(fromID, op, fmt.Sprintf("%s %s -> %s %s %s", cp.ID, fromName, to.Name, cp.Kind, meshJobSubject(cp)), cp.Status)
 	return cp, http.StatusOK, ""
+}
+
+// meshSpoolFileJob queues an in-memory file for delivery to a
+// node through the same spool + meshCreate path as node uploads
+// (job persisted before the spool rename; a crash in between
+// leaves a job startup recovery marks failed). For small
+// server-minted files (reviewer provision); node uploads keep
+// their streaming/quota path in meshSendFileHandler. Content
+// is never audited — meshCreate logs only the file name.
+func (s *Server) meshSpoolFileJob(from *token.Token, to *token.Token, name string, content []byte) (*meshJob, int, string) {
+	store := s.ensureMesh()
+	if int64(len(content)) > store.limits.maxFileBytes {
+		return nil, http.StatusRequestEntityTooLarge, "file exceeds mesh relay limit"
+	}
+	if err := os.MkdirAll(s.meshSpoolDir(), 0o700); err != nil {
+		return nil, http.StatusInternalServerError, "spool dir: " + err.Error()
+	}
+	tmp, err := os.CreateTemp(s.meshSpoolDir(), "upload-*")
+	if err != nil {
+		return nil, http.StatusInternalServerError, "spool temp: " + err.Error()
+	}
+	tmpName := tmp.Name()
+	// Spool holds the bytes until the node collects them: owner
+	// only, same as the token store.
+	_ = tmp.Chmod(0o600)
+	if _, err := tmp.Write(content); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return nil, http.StatusInternalServerError, "spool write: " + err.Error()
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return nil, http.StatusInternalServerError, "spool close: " + err.Error()
+	}
+	sum := sha256.Sum256(content)
+	job, status, msg := s.meshCreate(from, to, &meshJob{
+		Kind: meshKindFile, FileName: name,
+		FileSize: int64(len(content)), SHA256: hex.EncodeToString(sum[:]),
+	})
+	if msg != "" {
+		_ = os.Remove(tmpName)
+		return nil, status, msg
+	}
+	if err := os.Rename(tmpName, filepath.Join(s.meshSpoolDir(), job.ID)); err != nil {
+		_ = os.Remove(tmpName)
+		s.meshFailJob(job.ID, "spool rename failed: "+err.Error())
+		return nil, http.StatusInternalServerError, "spool rename: " + err.Error()
+	}
+	return job, http.StatusOK, ""
 }
 
 // meshPayloadHash binds approval to the exact job payload.

@@ -85,7 +85,7 @@ func (s *Server) checkPolicy(w http.ResponseWriter, tok *token.Token, req policy
 		// Auto-approve scheme 1 (2026-12-14): switch on means
 		// independent review, not countdown release. Safe class
 		// is approved by the rule table directly; grey parks for
-		// a reviewer Muse (different identity); never waits for
+		// the cloud independent-review process; never waits for
 		// the user. Switch off or circuit-breaker paused: all
 		// wait for the user.
 		if s.act.ApprovalMode() == activity.ApprovalFull &&
@@ -305,8 +305,11 @@ func (s *Server) localSecurityStatsHandler(w http.ResponseWriter, r *http.Reques
 }
 
 // --- independent reviewer channel (scheme 1) ---
-// Reusable by design: any second Muse account identity can act as
-// reviewer by polling this queue with its own gateway credential.
+// The reviewer is the cloud independent-review process: a
+// separate process with its own reviewer-role credential and
+// isolated context (2026-12-15; no second Muse account). A
+// different worker token with exec scope can still review via
+// the old path.
 // The reviewer sees ONLY the user's original instruction (+ latest
 // follow-up), the current plan step and the full action — never
 // the worker's narration or tool outputs (isolated context). The
@@ -321,8 +324,9 @@ func (s *Server) reviewQueueHandler(w http.ResponseWriter, r *http.Request, tok 
 	// declare reviewer intent (?reviewer=1, sent by the musemesh
 	// review consumer) count: a worker token merely reading the
 	// queue must not light up "reviewer online" (false positive
-	// found in independent review).
-	if r.URL.Query().Get("reviewer") == "1" {
+	// found in independent review). A reviewer-role token needs
+	// no flag: polling the queue is its only job.
+	if r.URL.Query().Get("reviewer") == "1" || tok.EffectiveRole() == token.RoleReviewer {
 		s.policyMgr().RecordReviewerSeen(tok.ID)
 	}
 	type item struct {
@@ -365,8 +369,13 @@ func (s *Server) reviewVerdictHandler(w http.ResponseWriter, r *http.Request, to
 		writeAPIError(w, http.StatusBadRequest, "bad json")
 		return
 	}
-	if !tok.Scopes.Exec {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "审查者账号需要执行权限"})
+	// Reviewer-role tokens (cloud independent-review process)
+	// judge without any operation scope — that is their whole
+	// job. The old path stays: a different worker token with
+	// exec scope may also review. Self-review is refused in
+	// ReviewVerdict either way.
+	if tok.EffectiveRole() != token.RoleReviewer && !tok.Scopes.Exec {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "审查需要审查者身份，或另一个带执行权限的账号"})
 		return
 	}
 	if !req.Approve && strings.TrimSpace(req.Reason) == "" {

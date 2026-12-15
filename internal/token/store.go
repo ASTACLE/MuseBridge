@@ -115,12 +115,32 @@ func (s *Store) List() ([]Public, error) {
 	return out, nil
 }
 
-// Create mints a token, stores only its hash, and returns the token
-// plus its plaintext. The plaintext is returned exactly once, to the
-// caller that shows it in the local UI; it is never written to disk.
+// Create mints a worker token (the historical signature; old
+// callers keep working unchanged).
 func (s *Store) Create(name string, scopes Scopes, roots []string) (*Token, string, error) {
-	if err := ValidateCreate(name, scopes, roots); err != nil {
-		return nil, "", err
+	return s.CreateWithRole(name, scopes, roots, RoleWorker)
+}
+
+// CreateWithRole mints a token with an explicit role, stores
+// only its hash, and returns the token plus its plaintext. The
+// plaintext is returned exactly once to the caller; it is never
+// written to disk. A reviewer token is forced to no scopes and
+// no roots whatever the caller passed: the role must never be
+// widenable through creation inputs.
+func (s *Store) CreateWithRole(name string, scopes Scopes, roots []string, role string) (*Token, string, error) {
+	switch role {
+	case "", RoleWorker:
+		role = RoleWorker
+		if err := ValidateCreate(name, scopes, roots); err != nil {
+			return nil, "", err
+		}
+	case RoleReviewer:
+		if err := ValidateName(name); err != nil {
+			return nil, "", err
+		}
+		scopes, roots = Scopes{}, []string{}
+	default:
+		return nil, "", fmt.Errorf("unknown token role %q (worker|reviewer)", role)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -138,7 +158,7 @@ func (s *Store) Create(name string, scopes Scopes, roots []string) (*Token, stri
 	}
 	now := time.Now().UTC()
 	tok := &Token{
-		ID: id, Name: name, Hash: HashPlaintext(plaintext),
+		ID: id, Name: name, Hash: HashPlaintext(plaintext), Role: role,
 		Scopes: scopes, Roots: CleanRoots(roots),
 		Status: StatusActive, CreatedAt: now, UpdatedAt: now,
 	}
@@ -147,6 +167,64 @@ func (s *Store) Create(name string, scopes Scopes, roots []string) (*Token, stri
 		return nil, "", err
 	}
 	return tok, plaintext, nil
+}
+
+// CreateOrRotateReviewer mints or rotates THE cloud reviewer
+// identity: if a reviewer token already exists its credential
+// is rotated in place (same id, scopes/roots forced empty,
+// re-activated) and any other reviewer tokens are disabled, so
+// at most one reviewer credential is ever live. Otherwise a
+// fresh reviewer token is created. Returns the token, the new
+// plaintext (once, to the caller that delivers it), and whether
+// it was newly created.
+func (s *Store) CreateOrRotateReviewer(name string) (*Token, string, bool, error) {
+	if err := ValidateName(name); err != nil {
+		return nil, "", false, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return nil, "", false, err
+	}
+	plaintext, err := GeneratePlaintext()
+	if err != nil {
+		return nil, "", false, err
+	}
+	now := time.Now().UTC()
+	var target *Token
+	for _, tok := range f.Tokens {
+		if tok.EffectiveRole() != RoleReviewer {
+			continue
+		}
+		if target == nil {
+			target = tok
+		} else if tok.Status != StatusDisabled {
+			tok.Status = StatusDisabled
+			tok.UpdatedAt = now
+		}
+	}
+	created := false
+	if target == nil {
+		id, err := NewID()
+		if err != nil {
+			return nil, "", false, err
+		}
+		target = &Token{ID: id, CreatedAt: now}
+		f.Tokens = append(f.Tokens, target)
+		created = true
+	}
+	target.Name = name
+	target.Role = RoleReviewer
+	target.Hash = HashPlaintext(plaintext)
+	target.Scopes = Scopes{}
+	target.Roots = []string{}
+	target.Status = StatusActive
+	target.UpdatedAt = now
+	if err := s.save(f); err != nil {
+		return nil, "", false, err
+	}
+	return target, plaintext, created, nil
 }
 
 // Rotate replaces a token's hash with a fresh one. The old plaintext
@@ -257,9 +335,6 @@ func (s *Store) Authenticate(plaintext string) (*Token, error) {
 // (the account-management UI edits these; the credential itself is
 // untouched, so the account stays connected).
 func (s *Store) Update(id, name string, scopes Scopes, roots []string) (*Token, error) {
-	if err := ValidateCreate(name, scopes, roots); err != nil {
-		return nil, err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	f, err := s.load()
@@ -269,6 +344,16 @@ func (s *Store) Update(id, name string, scopes Scopes, roots []string) (*Token, 
 	for _, tok := range f.Tokens {
 		if tok.ID != id {
 			continue
+		}
+		if tok.EffectiveRole() == RoleReviewer {
+			// A reviewer can be renamed but never widened:
+			// scopes/roots stay empty whatever was passed.
+			if err := ValidateName(name); err != nil {
+				return nil, err
+			}
+			scopes, roots = Scopes{}, []string{}
+		} else if err := ValidateCreate(name, scopes, roots); err != nil {
+			return nil, err
 		}
 		tok.Name = name
 		tok.Scopes = scopes

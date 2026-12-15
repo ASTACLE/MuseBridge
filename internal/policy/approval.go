@@ -57,7 +57,7 @@ type Approval struct {
 	ExpiresAt   time.Time  `json:"expires_at"`
 	DecidedAt   *time.Time `json:"decided_at,omitempty"`
 	// Auto-review (scheme 1): queued = waiting for an independent
-	// reviewer Muse; rejected = reviewer said no/unsure, card is
+	// review process; rejected = reviewer said no/unsure, card is
 	// back with the user (still pending, not a final rejection).
 	ReviewState  string `json:"review_state,omitempty"`
 	ReviewReason string `json:"review_reason,omitempty"`
