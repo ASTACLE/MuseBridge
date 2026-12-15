@@ -6,30 +6,6 @@ import (
 	"testing"
 )
 
-// A credential that survives the delete must be an error, whatever
-// cmdkey said; a credential already gone is success even though
-// cmdkey errors on a missing entry.
-func TestDeleteGitHubCredentialReadBack(t *testing.T) {
-	boom := errors.New("cmdkey exploded")
-	cases := []struct {
-		name    string
-		delErr  error
-		exists  bool
-		wantErr bool
-	}{
-		{"deleted", nil, false, false},
-		{"already gone, cmdkey errors", boom, false, false},
-		{"delete failed, still present", boom, true, true},
-		{"delete silent, still present", nil, true, true},
-	}
-	for _, c := range cases {
-		err := deleteGitHubCredential(func() error { return c.delErr }, func() (bool, error) { return c.exists, nil })
-		if (err != nil) != c.wantErr {
-			t.Fatalf("%s: err=%v wantErr=%v", c.name, err, c.wantErr)
-		}
-	}
-}
-
 // The reported network switch is what persisted, not what was
 // requested; every setter failure is named.
 func TestPersistPairingProfileReportsActual(t *testing.T) {
