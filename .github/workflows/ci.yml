@@ -44,7 +44,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # pnpm version single source: web/package.json packageManager.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
       - uses: actions/setup-node@v4
