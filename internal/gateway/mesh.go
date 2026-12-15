@@ -1143,6 +1143,13 @@ func (s *Server) localMeshPermsHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	req.Mesh.ExecWhitelist = whitelist
 	id := r.PathValue("id")
+	if cur, err := s.tokens.Get(id); err == nil && cur.EffectiveRole() == token.RoleReviewer && !req.Mesh.Empty() {
+		// A reviewer is not a mesh node: no file transfer, no
+		// remote folder, no cross-exec. Clearing back to the
+		// empty/report tier stays allowed.
+		writeAPIError(w, http.StatusBadRequest, "审查者身份不能设置组网/互传权限（mesh）：它不是节点，只能看审查队列和裁决")
+		return
+	}
 	if err := s.tokens.SetMesh(id, req.Mesh); err != nil {
 		writeError(w, err)
 		return

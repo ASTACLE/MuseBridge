@@ -164,6 +164,17 @@ func ProtectedPath(abs string) string {
 		base = parts[len(parts)-1]
 	}
 	switch base {
+	case "reviewer-token.txt":
+		// The cloud reviewer credential file (delivered to the
+		// node's share/inbox/). Unconditional, wherever it sits:
+		// a worker reaching it through the gateway — read tool,
+		// write tool, or a shell command naming it — hits the
+		// same protected logic as any credential file (read tool
+		// deny, write deny, exec mention ask.protected-read /
+		// deny when it looks like a write). This guards the
+		// gateway path only; it is not cryptographic isolation
+		// from a same-user local shell on the cloud node.
+		return "这是云端审查者令牌文件，里面的明文不许碰"
 	case "audit.log", "tokens.json", "settings.json", "seen.json", "tasks.json", "mesh-jobs.json", "link-secret.json":
 		// Only MB's own data files: they live under a musebridge data
 		// dir. A project settings.json elsewhere is ordinary work.

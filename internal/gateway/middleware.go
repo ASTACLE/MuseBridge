@@ -151,12 +151,25 @@ func reviewerAllowedPath(path string) bool {
 // reaches outside its three routes. Returns true when it
 // answered (caller must stop). Applied in every auth wrapper
 // (requireAuth/requireOp/requireScope) so no route family can
-// forget it.
+// forget it. The 403 is unconditional, but its audit lines go
+// through the same aggregate limiter as unauthenticated
+// failures: a leaked/misbehaving reviewer credential flooding
+// out-of-scope routes must not grow audit.log without bound —
+// the first failures per minute are logged individually, the
+// rest are counted into aggregate lines.
 func (s *Server) rejectReviewerOutOfScope(w http.ResponseWriter, r *http.Request, tok *token.Token) bool {
 	if tok.EffectiveRole() != token.RoleReviewer || reviewerAllowedPath(r.URL.Path) {
 		return false
 	}
-	s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "forbidden: reviewer role")
+	d := s.reviewerAudit.recordFailure(time.Now())
+	if d.suppressed > 0 {
+		s.auditLog(tok.ID, audit.OpTokenAuth,
+			fmt.Sprintf("aggregated %d suppressed reviewer out-of-scope failures", d.suppressed),
+			"forbidden: reviewer role")
+	}
+	if d.audit {
+		s.auditLog(tok.ID, audit.OpTokenAuth, r.Method+" "+r.URL.Path, "forbidden: reviewer role")
+	}
 	writeJSON(w, http.StatusForbidden, map[string]any{"error": "审查者身份只能访问审查队列和裁决接口"})
 	return true
 }

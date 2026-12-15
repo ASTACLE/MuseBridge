@@ -18,8 +18,11 @@ import (
 //     identity, isolated context: only the user's original
 //     instruction, the current plan step and the full action —
 //     never the worker's own narration or tool outputs) decides.
-//     The worker can never review itself: the gateway refuses a
-//     verdict from the requesting token. No reviewer answering
+//     The gateway refuses a verdict from the requesting token
+//     (token-level separation; a same-machine, same-user local
+//     shell is not cryptographic isolation — reviewer-token.txt
+//     is a protected path on the gateway path, and never/deny
+//     are re-checked server-side at verdict time). No reviewer answering
 //     means the card simply waits for the user; it never degrades
 //     to unreviewed release.
 //   - AutoNever: delete, publish/push, credentials or sensitive
@@ -90,7 +93,7 @@ func ClassifyAuto(req Request, dec Decision, allowlist []string) (AutoClass, str
 }
 
 var (
-	credentialRefRe = regexp.MustCompile(`(?i)(\.env(\.[a-z0-9_-]+)?\b|id_rsa|id_ed25519|\.(pem|key)\b|\.npmrc\b|credentials\b|\$env:[a-z0-9_]*(key|token|secret|password|credential)[a-z0-9_]*|\$\{?[a-z0-9_]*(api_?key|token|secret|password)[a-z0-9_]*\}?)`)
+	credentialRefRe = regexp.MustCompile(`(?i)(reviewer-token\.txt\b|\.env(\.[a-z0-9_-]+)?\b|id_rsa|id_ed25519|\.(pem|key)\b|\.npmrc\b|credentials\b|\$env:[a-z0-9_]*(key|token|secret|password|credential)[a-z0-9_]*|\$\{?[a-z0-9_]*(api_?key|token|secret|password)[a-z0-9_]*\}?)`)
 	filePayloadRe   = regexp.MustCompile(`(?i)((--data(-binary|-raw|-urlencode)?|--json|--form|-InFile|--upload-file)(\s+|=)@?|\s-[a-z]*[dFT]\s*@)`)
 	execSegmentRe   = regexp.MustCompile(`(?i)^(powershell|pwsh|cmd|bash|sh|python|python3|node|perl|ruby|php)\b|\.(exe|ps1|bat|cmd|sh|py|js)\b`)
 	networkProgRe   = regexp.MustCompile(`(?i)\b(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm)\b`)

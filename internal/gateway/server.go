@@ -33,36 +33,46 @@ import (
 
 // Server is the loopback-only HTTP server.
 type Server struct {
-	cfg         config.Config
-	mcp         *mcp.Client
-	roots       *files.Roots
-	guard       *files.Guard
-	tokens      *token.Store
-	act         *activity.Store
-	jobs        *exec.JobStore
-	audit       *audit.Logger
-	runner      *exec.Runner
-	plugins     *plugins.Store
-	elev        *elevated.Store
-	cpMu        sync.Mutex
-	cps         map[string]checkpoint.Info
-	execSlots   map[string]chan struct{}
-	unauth      unauthLimiter
-	pair        *pairStore
-	nodes       *nodeStore
-	nodesOnce   sync.Once
-	signing     *signingStore
-	signingErr  error
-	signingOnce sync.Once
-	mesh        *meshStore
-	meshOnce    sync.Once
-	http        *http.Server
-	ln          net.Listener
-	extraMu     sync.Mutex
-	extraLn     net.Listener
-	extraOff    bool
-	session     string
-	policy      *policy.Manager
+	cfg       config.Config
+	mcp       *mcp.Client
+	roots     *files.Roots
+	guard     *files.Guard
+	tokens    *token.Store
+	act       *activity.Store
+	jobs      *exec.JobStore
+	audit     *audit.Logger
+	runner    *exec.Runner
+	plugins   *plugins.Store
+	elev      *elevated.Store
+	cpMu      sync.Mutex
+	cps       map[string]checkpoint.Info
+	execSlots map[string]chan struct{}
+	unauth    unauthLimiter
+	// reviewerAudit bounds audit lines from reviewer-role
+	// out-of-scope 403s (same aggregate limiter as unauth
+	// failures; the 403 itself is never rate-limited away).
+	reviewerAudit unauthLimiter
+	// reviewerProvisionMu serializes reviewer provision:
+	// resolve → mint/rotate → deliver → (disable on failure)
+	// must not interleave with a second provision, or the
+	// first delivery file could carry a credential the second
+	// rotation already killed while both report success.
+	reviewerProvisionMu sync.Mutex
+	pair                *pairStore
+	nodes               *nodeStore
+	nodesOnce           sync.Once
+	signing             *signingStore
+	signingErr          error
+	signingOnce         sync.Once
+	mesh                *meshStore
+	meshOnce            sync.Once
+	http                *http.Server
+	ln                  net.Listener
+	extraMu             sync.Mutex
+	extraLn             net.Listener
+	extraOff            bool
+	session             string
+	policy              *policy.Manager
 	// OpenMainWindow is set by main: the floating window's expand
 	// button asks the shell to show the main window.
 	OpenMainWindow func()

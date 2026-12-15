@@ -76,14 +76,13 @@ func (s *Server) tokensCreateHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Role == token.RoleReviewer {
-		// Reviewer identity: no scopes, no roots, no 1MCP root
-		// validation — the store forces all of that empty.
-		tok, plaintext, err := s.tokens.CreateWithRole(req.Name, token.Scopes{}, nil, token.RoleReviewer)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, tokenResponse{Public: tok.Public(), Plaintext: plaintext})
+		// The reviewer identity is minted ONLY by the Settings
+		// one-click provision, which delivers the plaintext to
+		// the chosen node as reviewer-token.txt and never puts
+		// it in an HTTP response. Minting one here would return
+		// the plaintext to the caller and could leave a second
+		// live reviewer — refuse, mint nothing.
+		writeAPIError(w, http.StatusConflict, "审查者身份只能在设置页一键启用/轮换并下发到节点，本地 tokens 接口不创建审查者、也不回明文")
 		return
 	}
 	if req.Role != "" && req.Role != token.RoleWorker {
@@ -117,6 +116,15 @@ func (s *Server) tokensCreateHandler(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tokensRotateHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if cur, err := s.tokens.Get(r.PathValue("id")); err == nil && cur.EffectiveRole() == token.RoleReviewer {
+		// Same rule as create: reviewer rotation goes through
+		// Settings provision (delivered as reviewer-token.txt);
+		// this endpoint must not rotate it and hand back the
+		// plaintext. Nothing is rotated, the live credential
+		// keeps working.
+		writeAPIError(w, http.StatusConflict, "审查者令牌只能在设置页一键轮换并下发到节点，本地 tokens 接口不轮换审查者、也不回明文")
 		return
 	}
 	tok, plaintext, err := s.tokens.Rotate(r.PathValue("id"))

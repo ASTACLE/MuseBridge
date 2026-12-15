@@ -428,12 +428,16 @@ func (m *Manager) AutoPaused() bool {
 }
 
 // ResumeAutoReview clears the circuit breaker (user action).
-func (m *Manager) ResumeAutoReview() {
+// Reports whether it was actually paused, so the caller can
+// audit a real recovery differently from a no-op resume.
+func (m *Manager) ResumeAutoReview() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	was := m.autoPaused
 	m.autoPaused = false
 	m.reviewRejectStreak = 0
 	m.stats.AutoReviewPaused = false
+	return was
 }
 
 func (m *Manager) addRecordLocked(r AutoReviewRecord) {
@@ -523,7 +527,8 @@ func (m *Manager) ReviewerStatus() ReviewerStatus {
 }
 
 // ReviewQueue lists grey approvals awaiting an independent
-// reviewer, excluding the caller's own requests (no self-review).
+// reviewer, excluding the caller's own requests (the requesting
+// token never sees or judges its own card; token-level only).
 func (m *Manager) ReviewQueue(excludeToken string) []Approval {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -553,7 +558,7 @@ func (m *Manager) ReviewVerdict(id, reviewerToken string, approve bool, reason s
 		return Approval{}, false, fmt.Errorf("approval not found")
 	}
 	if reviewerToken == "" || reviewerToken == a.Request.TokenID {
-		return cloneApproval(*a), false, fmt.Errorf("干活的 Muse 不能审查自己，要独立审查者")
+		return cloneApproval(*a), false, fmt.Errorf("申请这个动作的 token 不能裁决自己的卡，要换独立审查者身份")
 	}
 	if a.Status == "pending" && m.now().After(a.ExpiresAt) {
 		a.Status = "expired"

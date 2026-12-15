@@ -223,7 +223,14 @@ func (s *Server) accountsUpdateHandler(w http.ResponseWriter, r *http.Request) {
 		// Reviewer identity: rename only. Scopes/roots are
 		// forced empty in the store; never validate them as a
 		// worker account (that would refuse every rename) and
-		// never let this form widen it.
+		// never let this form widen it. Networking is refused
+		// outright (before any partial update): a reviewer is
+		// not a Link node. Turning it off stays allowed so
+		// legacy widened state can be cleared.
+		if req.NetworkEnabled != nil && *req.NetworkEnabled {
+			writeAPIError(w, http.StatusBadRequest, "审查者身份不能开启组网（network）：它不是节点，只能看审查队列和裁决")
+			return
+		}
 		scopes, roots = token.Scopes{}, []string{}
 	} else {
 		if err := token.ValidateCreate(name, scopes, roots); err != nil {
@@ -263,6 +270,12 @@ func (s *Server) accountAccessKeyHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	id := r.PathValue("id")
+	if s.tokens != nil {
+		if cur, err := s.tokens.Get(id); err == nil && cur.EffectiveRole() == token.RoleReviewer {
+			writeAPIError(w, http.StatusConflict, "审查者令牌不在这里显示：只能在设置页一键轮换并下发到节点")
+			return
+		}
+	}
 	s.pair.mu.Lock()
 	key := ""
 	for _, pr := range s.pair.byID {
@@ -285,6 +298,12 @@ func (s *Server) accountAccessKeyHandler(w http.ResponseWriter, r *http.Request)
 func (s *Server) accountAccessKeyResetHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if cur, err := s.tokens.Get(r.PathValue("id")); err == nil && cur.EffectiveRole() == token.RoleReviewer {
+		// Rotating here would hand the reviewer plaintext back
+		// in the response — the exact leak provision avoids.
+		writeAPIError(w, http.StatusConflict, "审查者令牌只能在设置页一键轮换并下发到节点，这里不重置、也不回明文")
 		return
 	}
 	_, plaintext, err := s.tokens.Rotate(r.PathValue("id"))

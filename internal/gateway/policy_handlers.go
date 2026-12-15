@@ -2,9 +2,11 @@ package gateway
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ASTACLE/MuseBridge/internal/activity"
 	"github.com/ASTACLE/MuseBridge/internal/audit"
@@ -310,14 +312,22 @@ func (s *Server) localSecurityStatsHandler(w http.ResponseWriter, r *http.Reques
 // isolated context (2026-12-15; no second Muse account). A
 // different worker token with exec scope can still review via
 // the old path.
-// The reviewer sees ONLY the user's original instruction (+ latest
-// follow-up), the current plan step and the full action — never
-// the worker's narration or tool outputs (isolated context). The
-// requesting token is refused as reviewer (no self-review), deny
-// and never-class approvals never enter the queue, and if nobody
-// reviews, the card waits for the user (no unreviewed release).
+// The reviewer sees ONLY the card face: the user's original
+// instruction (+ latest follow-up), the current plan step and
+// the full action — never the worker's narration or tool
+// outputs (isolated context). The requesting token is refused
+// as reviewer (token-level separation, not cryptographic
+// isolation from a same-user local shell on the cloud node;
+// reviewer-token.txt is a protected path on the gateway path),
+// deny/never are re-checked server-side at verdict time and
+// never enter the queue, and if nobody reviews, the card waits
+// for the user (no unreviewed release).
 
 func (s *Server) reviewQueueHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
+	if r.Method != http.MethodGet {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
 	// Polling is the reviewer's heartbeat: without a consumer the
 	// grey queue silently waits for the user, so record who polled
 	// and when for the local visibility fields. Only polls that
@@ -360,25 +370,57 @@ func (s *Server) reviewQueueHandler(w http.ResponseWriter, r *http.Request, tok 
 	writeJSON(w, http.StatusOK, map[string]any{"queue": items})
 }
 
+// Verdict body/reason caps: a verdict is one boolean plus a
+// short justification. Anything larger is a bug or abuse, and
+// the reason lands in the approval record, audit log and
+// activity stream, so it is bounded before it gets there.
+const (
+	maxReviewVerdictBodyBytes = 16 << 10
+	maxReviewReasonRunes      = 2000
+)
+
 func (s *Server) reviewVerdictHandler(w http.ResponseWriter, r *http.Request, tok *token.Token) {
-	var req struct {
-		Approve bool   `json:"approve"`
-		Reason  string `json:"reason"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeAPIError(w, http.StatusBadRequest, "bad json")
+	if r.Method != http.MethodPost {
+		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	// Reviewer-role tokens (cloud independent-review process)
 	// judge without any operation scope — that is their whole
 	// job. The old path stays: a different worker token with
-	// exec scope may also review. Self-review is refused in
-	// ReviewVerdict either way.
+	// exec scope may also review. The requesting token is
+	// refused in ReviewVerdict either way.
 	if tok.EffectiveRole() != token.RoleReviewer && !tok.Scopes.Exec {
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "审查需要审查者身份，或另一个带执行权限的账号"})
 		return
 	}
-	if !req.Approve && strings.TrimSpace(req.Reason) == "" {
+	var req struct {
+		// Approve is a pointer on purpose: a missing field is a
+		// malformed verdict (400), never a silent reject — a
+		// reject feeds the circuit breaker, so a client bug
+		// omitting the field must not pause auto-review.
+		Approve *bool  `json:"approve"`
+		Reason  string `json:"reason"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxReviewVerdictBodyBytes)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "裁决请求体太大")
+			return
+		}
+		writeAPIError(w, http.StatusBadRequest, "bad json")
+		return
+	}
+	if req.Approve == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "approve 字段必填（true 批准 / false 拒绝），缺失不算拒绝、也不计熔断"})
+		return
+	}
+	approve := *req.Approve
+	if utf8.RuneCountInString(req.Reason) > maxReviewReasonRunes {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "审查理由太长，最多 2000 字"})
+		return
+	}
+	if !approve && strings.TrimSpace(req.Reason) == "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "审查拒绝必须写理由"})
 		return
 	}
@@ -389,30 +431,30 @@ func (s *Server) reviewVerdictHandler(w http.ResponseWriter, r *http.Request, to
 	id := r.PathValue("id")
 	// Re-classify at verdict time: a never/deny action must not be
 	// approvable even if it somehow reached the queue.
-	if a, ok := s.policyMgr().Get(id); ok && req.Approve {
+	if a, ok := s.policyMgr().Get(id); ok && approve {
 		if class, _ := policy.ClassifyAuto(a.Request, a.Decision, s.act.NetAllowlist()); class != policy.AutoGrey {
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": "这类动作永不自批，只能等小文"})
 			return
 		}
 	}
-	a, pausedNow, err := s.policyMgr().ReviewVerdict(id, tok.ID, req.Approve, req.Reason)
+	a, pausedNow, err := s.policyMgr().ReviewVerdict(id, tok.ID, approve, req.Reason)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error()})
 		return
 	}
 	if s.audit != nil {
 		verdict := "review_rejected_to_user"
-		if req.Approve {
+		if approve {
 			verdict = "review_approved"
 		}
 		s.audit.LogEvent(audit.Event{
 			TokenID: a.Request.TokenID, Op: audit.OpApproval, Result: verdict,
 			Detail: req.Reason + " (reviewer " + tok.ID + ")", TaskID: a.Request.TaskID,
 			Tool: a.Request.Tool, Params: a.FullText,
-			Policy: string(a.Decision.Verdict) + ":" + a.Decision.Rule, Security: !req.Approve,
+			Policy: string(a.Decision.Verdict) + ":" + a.Decision.Rule, Security: !approve,
 		})
 	}
-	if req.Approve {
+	if approve {
 		s.act.Record(activity.Event{
 			TokenID: a.Request.TokenID, TaskID: a.Request.TaskID, Tool: "auto-review",
 			Category: "auto-review", Target: "独立审查已批准：" + a.FullText,
@@ -426,6 +468,14 @@ func (s *Server) reviewVerdictHandler(w http.ResponseWriter, r *http.Request, to
 		})
 	}
 	if pausedNow {
+		if s.audit != nil {
+			s.audit.LogEvent(audit.Event{
+				TokenID: tok.ID, Op: audit.OpApproval, Result: "auto_review_paused",
+				Detail: "连续 3 次审查拒绝，自动审查熔断暂停，等小文在设置页恢复",
+				TaskID: a.Request.TaskID, Tool: a.Request.Tool, Params: a.FullText,
+				Policy: string(a.Decision.Verdict) + ":" + a.Decision.Rule, Security: true,
+			})
+		}
 		s.act.Record(activity.Event{
 			TokenID: a.Request.TokenID, TaskID: a.Request.TaskID, Tool: "auto-review",
 			Category: "auto-review", Target: "独立审查连续拒绝 3 次，自动审查已暂停，等小文处理",
@@ -442,6 +492,11 @@ func (s *Server) localAutoReviewResumeHandler(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	s.policyMgr().ResumeAutoReview()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "auto_paused": false})
+	wasPaused := s.policyMgr().ResumeAutoReview()
+	result := "auto_review_resumed"
+	if !wasPaused {
+		result = "auto_review_resume_noop"
+	}
+	s.auditLog("local", audit.OpApproval, "auto-review resume requested from settings", result)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "auto_paused": false, "was_paused": wasPaused})
 }

@@ -88,3 +88,89 @@ func TestCreateOrRotateReviewerSingleLive(t *testing.T) {
 		t.Fatalf("live reviewers = %d, want 1", live)
 	}
 }
+
+func TestReviewerSingleLiveOnCreateAndEnable(t *testing.T) {
+	s := NewStore(filepath.Join(t.TempDir(), "tokens.json"))
+	first, firstPlain, err := s.CreateWithRole("rev-1", Scopes{}, nil, RoleReviewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Minting a second reviewer disables the first: one live.
+	second, secondPlain, err := s.CreateWithRole("rev-2", Scopes{}, nil, RoleReviewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(firstPlain); err == nil {
+		t.Fatal("first reviewer must be disabled when a second is minted")
+	}
+	if _, err := s.Authenticate(secondPlain); err != nil {
+		t.Fatalf("second reviewer must be live: %v", err)
+	}
+	// Re-enabling the first disables the second atomically.
+	if _, err := s.SetStatus(first.ID, StatusActive); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Authenticate(firstPlain); err != nil {
+		t.Fatalf("re-enabled reviewer must be live: %v", err)
+	}
+	if _, err := s.Authenticate(secondPlain); err == nil {
+		t.Fatal("enabling one reviewer must disable the other")
+	}
+	_ = second
+	list, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := 0
+	for _, p := range list {
+		if p.Role == RoleReviewer && p.Status == StatusActive {
+			live++
+		}
+	}
+	if live != 1 {
+		t.Fatalf("live reviewers = %d, want 1", live)
+	}
+}
+
+func TestReviewerCannotHoldNetworkOrMesh(t *testing.T) {
+	s := NewStore(filepath.Join(t.TempDir(), "tokens.json"))
+	rev, _, err := s.CreateWithRole("rev", Scopes{}, nil, RoleReviewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetNetworkEnabled(rev.ID, true); err == nil {
+		t.Fatal("reviewer must not enable networking")
+	}
+	if err := s.SetMesh(rev.ID, MeshPerms{Role: MeshRoleFile}.Normalized()); err == nil {
+		t.Fatal("reviewer must not hold mesh permissions")
+	}
+	if err := s.SetVirtualIP(rev.ID, "10.0.0.99"); err == nil {
+		t.Fatal("reviewer must not hold a virtual IP")
+	}
+	if _, err := s.AllocateVirtualIP(rev.ID, nil); err == nil {
+		t.Fatal("reviewer must not be allocated a virtual IP")
+	}
+	// Clearing stays allowed (heals legacy widened state).
+	if err := s.SetNetworkEnabled(rev.ID, false); err != nil {
+		t.Fatalf("clearing network must stay allowed: %v", err)
+	}
+	if err := s.SetMesh(rev.ID, MeshPerms{Role: MeshRoleReport}.Normalized()); err != nil {
+		t.Fatalf("clearing mesh must stay allowed: %v", err)
+	}
+	got, err := s.Get(rev.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NetworkEnabled || got.VirtualIP != "" || !got.Mesh.Empty() {
+		t.Fatalf("reviewer widened: %+v", got)
+	}
+	// Public projection never advertises widened reviewer state,
+	// even for a hand-edited record.
+	widened := &Token{ID: rev.ID, Role: RoleReviewer, Scopes: Scopes{Exec: true},
+		Roots: []string{`D:\x`}, NetworkEnabled: true, VirtualIP: "10.0.0.99",
+		Mesh: MeshPerms{Role: MeshRoleExec}.Normalized()}
+	pub := widened.Public()
+	if pub.Scopes.Any() || len(pub.Roots) != 0 || pub.NetworkEnabled || pub.VirtualIP != "" || !pub.Mesh.Empty() {
+		t.Fatalf("reviewer public projection widened: %+v", pub)
+	}
+}

@@ -2,6 +2,15 @@
 
 ## v0.8.8
 
+- 独立审查 P1/P2 修复：reviewer-token.txt 列为受保护路径
+  （经网关读/写拦截，命令提及走 ask.protected/deny，never
+  服务端裁决复检），设置页文案如实说明同机同用户非密码学
+  隔离；provision 全程互斥、下发失败禁用失败时如实报错不
+  假称已禁用；裁决 body/reason 上限、queue/verdict 验
+  method、approve 缺失 400 不计熔断，reviewer 越界 403 审计
+  限流聚合，熔断触发/恢复补审计；本地 tokens 建/轮换
+  reviewer 拒绝回明文（只走设置页下发）、单活约束落存储层，
+  reviewer 不能设 network/mesh 权限。
 - 撤 GitHub 同步工具（社区共识）：工具页入口与后端
   /local/v1/github-sync 接口删除，不留应用内同步。同步改
   标准 git 推分支 + tag，CI（main/v*）与 release（v*）

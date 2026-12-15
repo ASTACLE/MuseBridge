@@ -157,6 +157,17 @@ func (s *Store) CreateWithRole(name string, scopes Scopes, roots []string, role 
 		return nil, "", err
 	}
 	now := time.Now().UTC()
+	if role == RoleReviewer {
+		// Single-live invariant, enforced in the store so no
+		// caller can leave two reviewer credentials active:
+		// minting a reviewer disables every other reviewer.
+		for _, other := range f.Tokens {
+			if other.EffectiveRole() == RoleReviewer && other.Status != StatusDisabled {
+				other.Status = StatusDisabled
+				other.UpdatedAt = now
+			}
+		}
+	}
 	tok := &Token{
 		ID: id, Name: name, Hash: HashPlaintext(plaintext), Role: role,
 		Scopes: scopes, Roots: CleanRoots(roots),
@@ -219,6 +230,11 @@ func (s *Store) CreateOrRotateReviewer(name string) (*Token, string, bool, error
 	target.Hash = HashPlaintext(plaintext)
 	target.Scopes = Scopes{}
 	target.Roots = []string{}
+	// A reviewer is never a network/mesh node: clear any
+	// widened state a stray record accumulated.
+	target.NetworkEnabled = false
+	target.VirtualIP = ""
+	target.Mesh = MeshPerms{}
 	target.Status = StatusActive
 	target.UpdatedAt = now
 	if err := s.save(f); err != nil {
@@ -267,18 +283,32 @@ func (s *Store) SetStatus(id, status string) (*Token, error) {
 	if err != nil {
 		return nil, err
 	}
+	var target *Token
 	for _, tok := range f.Tokens {
-		if tok.ID != id {
-			continue
+		if tok.ID == id {
+			target = tok
 		}
-		tok.Status = status
-		tok.UpdatedAt = time.Now().UTC()
-		if err := s.save(f); err != nil {
-			return nil, err
-		}
-		return tok, nil
 	}
-	return nil, ErrTokenNotFound
+	if target == nil {
+		return nil, ErrTokenNotFound
+	}
+	now := time.Now().UTC()
+	if status == StatusActive && target.EffectiveRole() == RoleReviewer {
+		// Single-live invariant: re-enabling one reviewer
+		// disables every other reviewer atomically.
+		for _, other := range f.Tokens {
+			if other != target && other.EffectiveRole() == RoleReviewer && other.Status != StatusDisabled {
+				other.Status = StatusDisabled
+				other.UpdatedAt = now
+			}
+		}
+	}
+	target.Status = status
+	target.UpdatedAt = now
+	if err := s.save(f); err != nil {
+		return nil, err
+	}
+	return target, nil
 }
 
 // Revoke deletes a token from disk. After this its plaintext matches
@@ -352,6 +382,9 @@ func (s *Store) Update(id, name string, scopes Scopes, roots []string) (*Token, 
 				return nil, err
 			}
 			scopes, roots = Scopes{}, []string{}
+			tok.NetworkEnabled = false
+			tok.VirtualIP = ""
+			tok.Mesh = MeshPerms{}
 		} else if err := ValidateCreate(name, scopes, roots); err != nil {
 			return nil, err
 		}
@@ -379,14 +412,29 @@ func (s *Store) SetDevice(id, device string) error {
 }
 
 // SetNetworkEnabled flips the per-account networking switch (may
-// the Osaka gateway auto-issue this Muse a Link config).
+// the Osaka gateway auto-issue this Muse a Link config). A
+// reviewer can never enable networking (clearing is allowed so
+// legacy widened state can be healed).
 func (s *Store) SetNetworkEnabled(id string, enabled bool) error {
-	return s.setProfile(id, func(tok *Token) { tok.NetworkEnabled = enabled })
+	return s.setProfileGuarded(id, func(tok *Token) error {
+		if enabled && tok.EffectiveRole() == RoleReviewer {
+			return fmt.Errorf("reviewer token cannot enable networking")
+		}
+		tok.NetworkEnabled = enabled
+		return nil
+	})
 }
 
 // SetVirtualIP records the Link address assigned to one account.
+// A reviewer never gets a Link address (clearing is allowed).
 func (s *Store) SetVirtualIP(id, ip string) error {
-	return s.setProfile(id, func(tok *Token) { tok.VirtualIP = ip })
+	return s.setProfileGuarded(id, func(tok *Token) error {
+		if ip != "" && tok.EffectiveRole() == RoleReviewer {
+			return fmt.Errorf("reviewer token cannot hold a virtual IP")
+		}
+		tok.VirtualIP = ip
+		return nil
+	})
 }
 
 // AllocateVirtualIP assigns the lowest free 10.0.0.21–10.0.0.254
@@ -414,6 +462,9 @@ func (s *Store) AllocateVirtualIP(id string, extraUsed map[string]bool) (string,
 	if self == nil {
 		return "", ErrTokenNotFound
 	}
+	if self.EffectiveRole() == RoleReviewer {
+		return "", fmt.Errorf("reviewer token cannot hold a virtual IP")
+	}
 	if self.VirtualIP != "" {
 		return self.VirtualIP, nil
 	}
@@ -436,8 +487,37 @@ func (s *Store) AllocateVirtualIP(id string, extraUsed map[string]bool) (string,
 }
 
 // SetMesh replaces the MuseMesh matrix switches for one account.
+// A reviewer can never hold mesh permissions (clearing to the
+// empty/report tier is allowed so legacy state can be healed).
 func (s *Store) SetMesh(id string, mesh MeshPerms) error {
-	return s.setProfile(id, func(tok *Token) { tok.Mesh = mesh })
+	return s.setProfileGuarded(id, func(tok *Token) error {
+		if !mesh.Empty() && tok.EffectiveRole() == RoleReviewer {
+			return fmt.Errorf("reviewer token cannot hold mesh permissions")
+		}
+		tok.Mesh = mesh
+		return nil
+	})
+}
+
+// setProfileGuarded is setProfile with a veto: apply may refuse
+// the change, in which case nothing is saved.
+func (s *Store) setProfileGuarded(id string, apply func(*Token) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f, err := s.load()
+	if err != nil {
+		return err
+	}
+	for _, tok := range f.Tokens {
+		if tok.ID == id {
+			if err := apply(tok); err != nil {
+				return err
+			}
+			tok.UpdatedAt = time.Now().UTC()
+			return s.save(f)
+		}
+	}
+	return ErrTokenNotFound
 }
 
 func (s *Store) setProfile(id string, apply func(*Token)) error {

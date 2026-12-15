@@ -195,6 +195,16 @@ describe("Settings unknown state", () => {
     expect(await screen.findByText(/只有一个在线节点，已默认选「云端节点」/)).toBeInTheDocument();
     expect(screen.getByText(/审查者是云端独立审查进程（不用副账号）/)).toBeInTheDocument();
     expect(screen.queryByText(/独立 Muse 身份/)).not.toBeInTheDocument();
+    // Honest boundary copy: independent process/context and
+    // card-face only, token file protected on the gateway path,
+    // but same-machine same-user is NOT cryptographic isolation,
+    // and never/deny are re-checked server-side. No absolute
+    // "cannot review itself" claim.
+    expect(screen.getByText(/独立进程、独立上下文，只看卡面/)).toBeInTheDocument();
+    expect(screen.getByText(/reviewer-token\.txt 已列为受保护路径，经网关读\/写该令牌文件会被拦截/)).toBeInTheDocument();
+    expect(screen.getByText(/同一个用户下运行，这不是密码学隔离/)).toBeInTheDocument();
+    expect(screen.getByText(/deny\/never 类动作服务端会在裁决时复检，审查者批不了/)).toBeInTheDocument();
+    expect(screen.queryByText(/不能审自己/)).not.toBeInTheDocument();
     const select = screen.getByLabelText("审查进程下发节点") as HTMLSelectElement;
     expect(select.value).toBe("tok_b");
     await userEvent.click(screen.getByRole("button", { name: "一键启用/轮换审查者" }));

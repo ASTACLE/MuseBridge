@@ -98,14 +98,26 @@ func (t *Token) EffectiveRole() string {
 	return RoleWorker
 }
 
-// Public returns the token without its hash.
+// Public returns the token without its hash. A reviewer is
+// always projected with no scopes, roots, networking or mesh
+// permissions, even if a legacy/hand-edited record carries
+// some: the projection must not advertise widened state the
+// gateway will never honour.
 func (t *Token) Public() Public {
 	roots := make([]string, len(t.Roots))
 	copy(roots, t.Roots)
-	return Public{
+	p := Public{
 		ID: t.ID, Name: t.Name, Role: t.EffectiveRole(), Scopes: t.Scopes, Roots: roots,
 		Status: t.Status, Avatar: t.Avatar, Device: t.Device, NetworkEnabled: t.NetworkEnabled, VirtualIP: t.VirtualIP, Mesh: t.Mesh.Normalized(), CreatedAt: t.CreatedAt, UpdatedAt: t.UpdatedAt,
 	}
+	if t.EffectiveRole() == RoleReviewer {
+		p.Scopes = Scopes{}
+		p.Roots = []string{}
+		p.NetworkEnabled = false
+		p.VirtualIP = ""
+		p.Mesh = MeshPerms{Role: MeshRoleReport}.Normalized()
+	}
+	return p
 }
 
 // NewID returns a random token id ("tok_" + 16 hex chars).
@@ -274,6 +286,14 @@ func (m MeshPerms) CanFolderRead() bool   { return m.roleAtLeast(MeshRoleFile) &
 func (m MeshPerms) CanFolderWrite() bool  { return m.CanFolderRead() && m.FolderWrite }
 func (m MeshPerms) CanFolderDelete() bool { return m.CanFolderRead() && m.FolderDelete }
 func (m MeshPerms) CanCrossExec() bool    { return m.roleAtLeast(MeshRoleExec) && m.CrossExec }
+
+// Empty reports whether the mesh permissions grant nothing:
+// report tier (or unset) with every switch off and no whitelist.
+func (m MeshPerms) Empty() bool {
+	return (m.Role == "" || m.Role == MeshRoleReport) &&
+		!m.FileTransfer && !m.RemoteFolder && !m.FolderWrite &&
+		!m.FolderDelete && !m.CrossExec && len(m.ExecWhitelist) == 0
+}
 
 // shellMetaChars can never appear in a whitelisted command or entry:
 // matching is exact argv words, there is no shell to interpret them,

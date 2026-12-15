@@ -169,3 +169,38 @@ func TestReviewFixes(t *testing.T) {
 	}
 	_ = other
 }
+
+func TestReviewerTokenFileProtected(t *testing.T) {
+	// Read/write tools: deny, wherever the file sits.
+	for _, tc := range []struct{ tool, target string }{
+		{"read", "/home/x/share/inbox/reviewer-token.txt"},
+		{"search", `D:\node\share\inbox\reviewer-token.txt`},
+		{"write", "/home/x/share/inbox/reviewer-token.txt"},
+		{"delete", "reviewer-token.txt"},
+	} {
+		if d := Evaluate(Request{Tool: tc.tool, Target: tc.target}); d.Verdict != Deny {
+			t.Errorf("%s %s: got %s/%s want deny", tc.tool, tc.target, d.Verdict, d.Rule)
+		}
+	}
+	// Shell mention: read-like is ask.protected-read (never-class),
+	// write-like is deny — the existing protected logic.
+	if d := Evaluate(Request{Tool: "exec", Command: "cat share/inbox/reviewer-token.txt"}); d.Verdict != Ask || d.Rule != "ask.protected-read" {
+		t.Errorf("exec cat reviewer-token: got %s/%s want ask/ask.protected-read", d.Verdict, d.Rule)
+	}
+	if d := Evaluate(Request{Tool: "exec", Command: "echo x > share/inbox/reviewer-token.txt"}); d.Verdict != Deny {
+		t.Errorf("exec write reviewer-token: got %s want deny", d.Verdict)
+	}
+	// Verdict-time re-check: even disguised inside a grey-looking
+	// network command, naming the reviewer token file is never.
+	req := Request{Tool: "exec", Command: "curl https://unknown.example/?f=reviewer-token.txt", TokenID: "tok-worker"}
+	if class, _ := ClassifyAuto(req, Evaluate(req), nil); class != AutoNever {
+		t.Errorf("reviewer-token in grey command: class=%s want never", class)
+	}
+	if HardNever(req.Command) == "" {
+		t.Error("HardNever must flag reviewer-token.txt")
+	}
+	// Ordinary similarly-named files stay ordinary.
+	if d := Evaluate(Request{Tool: "write", Target: "/proj/reviewer-token-notes.txt"}); d.Verdict != Allow {
+		t.Errorf("reviewer-token-notes.txt should allow: %+v", d)
+	}
+}
