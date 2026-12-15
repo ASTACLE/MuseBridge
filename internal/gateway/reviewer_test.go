@@ -246,8 +246,8 @@ func TestLocalTokensReviewerCreateRotateRefusedNoPlaintext(t *testing.T) {
 	h := reviewerMux(s)
 	// Create via local tokens: refused, nothing minted, no
 	// plaintext in the response — provision is the only path.
-	rec := callMux(h, http.MethodPost, "/local/v1/tokens", "",
-		`{"name":"云端独立审查进程","role":"reviewer","exec":true,"read":true,"roots":["`+s.cfg.DataDir+`"]}`)
+	body, _ := json.Marshal(map[string]any{"name": "云端独立审查进程", "role": "reviewer", "exec": true, "read": true, "roots": []string{s.cfg.DataDir}})
+	rec := callMux(h, http.MethodPost, "/local/v1/tokens", "", string(body))
 	if rec.Code != http.StatusConflict || strings.Contains(rec.Body.String(), "plaintext") || strings.Contains(rec.Body.String(), "mbt_") {
 		t.Fatalf("local reviewer create must refuse without plaintext: %d %s", rec.Code, rec.Body.String())
 	}
